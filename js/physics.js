@@ -50,6 +50,9 @@ const UPV = new V3(0, 1, 0), _n = new V3();
 const GEARS = [15, 25, 36, 48, 62, 78, 105]; // top speed of each gear, m/s
 export const DEFAULT_TUNE = { power: 1, stiff: 1, damp: 1, height: 0, downforce: 1, steer: 1, grip: 1 };
 
+// how hard a slide turns, as a share of the tyres' grip: steering in on open ground (slow, fast), hands off, steering against it; in a bend, steering in turns
+// `over` times what the bend needs, between `lo` and `in1`. pull and slow cap the sideways and braking force (m/s²); scrub is the speed lost steering in
+export const DRIFT = { in0: 1.1, in1: 2.4, mid: 0.5, out: 0.05, lo: 0.75, over: 1.35, pull: 36, scrub: 8, slow: 12, wait: 0.12, fade: 2.5 };
 export class Car {
   constructor(spec, tune = DEFAULT_TUNE) {
     this.pos = new V3(); this.p0 = new V3(); this.q0 = new Q(); this.pr = new V3(); this.qr = new Q(); this.vel = new V3(); this.q = new Q(); this.w = new V3();
@@ -283,7 +286,7 @@ export class Car {
     else if (this.driftT > 0.4 && (ang < 0.09 && A < 0.12) || speed < 9 || !road && this.airTime > 0.15 || this.shock > 0.89 && this.hit?.v > 7) {
       const st = Math.floor(this.charge + 0.02); if (st > 0 && speed > 12 && road && inp.throttle > 0.5 && !(this.shock > 0.89)) { this.kick = [0, 0.45, 0.8, 1.2][st]; this.kickA = [0, 7, 8.5, 10][st]; this.burst = st; } this.charge = 0; this.dd = 0; this.aim = 0; } // straightened up: the charge fires
     this.nitro = Math.min(1, this.nitro + dt * 0.2 * Math.min(1, Math.abs(beta) / 0.55)); // sliding fills the boost tank
-    return { ...inp, handbrake: inp.handbrake && this.driftT < 0.18, brake: this.dd && inp.throttle > 0.5 ? 0 : inp.brake, throttle: inp.handbrake || this.offT < 0.5 ? Math.max(inp.throttle, 0.9) : inp.throttle, into };
+    return { ...inp, handbrake: inp.handbrake && this.driftT < 0.18, brake: this.dd && inp.throttle > 0.5 ? 0 : inp.brake, scrub: inp.brake, throttle: inp.handbrake || this.offT < 0.5 ? Math.max(inp.throttle, 0.9) : inp.throttle, into };
   }
   slideForces(dt, inp, speed, beta, up, F, T, mu) {
     const m = this.mass, vd = _t1.copy(this.vel).addScaledVector(up, -this.vel.dot(up)).normalize(), side = _t2.crossVectors(up, vd), k = Math.min(1, dt * 20), into = inp.steer * this.dd;
@@ -291,10 +294,12 @@ export class Car {
     const yr = this.w.dot(up); if (!this.dd) { T.addScaledVector(up, (this.pathR + 5 * beta - yr) * this.I.y * 11 * this.drift); this.push = 0; return; }
     this.hold = this.aim > 0.15 && this.driftT > 0.9 ? Math.max(0, Math.min(0.35, (this.hold || 0) + (this.aim + beta * this.dd) * dt * 3)) : 0; // keeps the angle steady against the self-centring of the front tyres
     const want = Math.max(-2.8, Math.min(2.8, this.pathR + 4.4 * (beta + this.dd * (this.aim + this.hold)))); T.addScaledVector(up, Math.max(-26, Math.min(26, (want - yr) * 13)) * this.I.y);
-    // the bend the slide follows: tighter when steering into it, opening out when steering away. Only the arrows shape it: the road never pulls the car round
-    let rate = this.dd * mu * Math.max(this.load, G * 0.6) * Math.max(0.05, 0.6 + (into > 0 ? 0.5 : 0.38) * into) / Math.max(9, speed);
-    F.addScaledVector(side, m * Math.max(-9, Math.min(9, (rate - this.pathR) * speed * 2.2)));
-    const goal = (speed < 25 ? 2.6 : speed < 45 ? 0.4 : -0.6) - 0.9 * Math.max(0, into) + (this.nitroOn ? 8 : 0) - G * 0.5 * vd.y; this.push = Math.max(0, Math.min(17, this.push + (goal * inp.throttle - this.accV) * dt * 10)); F.addScaledVector(vd, m * this.push);
+    // the bend the slide follows: tighter when steering into it, opening out when steering away. Only the arrows shape it: the road never pulls the car round.
+    // Steering in, a slide turns harder than the tyres could alone, more so at speed, and scrubs speed off until the car fits the bend. BRAKE scrubs more
+    const D = DRIFT, mid = D.mid * Math.max(0, 1 - Math.max(0, this.idleT - D.wait) * D.fade), fast = Math.max(0, Math.min(1, (speed - 22) / 20)), brk = this.driftT > 0.3 ? inp.scrub || 0 : 0, full = mu * Math.max(this.load, G * 0.6), bend = this.road * this.dd * speed / full, tight = (this.roadK > 0 ? Math.max(D.lo, Math.min(D.in1, bend * D.over)) : D.in0 + (D.in1 - D.in0) * fast) + 0.2 * brk;
+    const rate = this.dd * full * Math.max(0, into > 0 ? mid + (tight - mid) * into : mid + (mid - Math.min(mid, D.out)) * into) / Math.max(9, speed);
+    F.addScaledVector(side, m * Math.max(-D.pull, Math.min(D.pull, (rate * speed - F.dot(side) / m) * this.drift))); // makes up the difference between what the tyres give and what this slide needs
+    const goal = (speed < 24 ? 2.6 : Math.max(-1.5, 2.6 - (speed - 24) * 0.25)) - (0.9 + D.scrub * Math.max(0, Math.min(1, (speed - 27) / 15))) * Math.max(0, into) - 9 * brk + (this.nitroOn ? 8 : 0) - G * 0.5 * vd.y; this.push = Math.max(-D.slow, Math.min(17, this.push + (goal * inp.throttle - this.accV) * dt * 10)); F.addScaledVector(vd, m * this.push);
   }
   // for drawing: the pose part way between the last two physics steps, so motion is even whatever the frame rate
   showAt(a) { this.pr.copy(this.pos); this.qr.copy(this.q); this.pos.lerpVectors(this.p0, this.pr, a); this.q.slerpQuaternions(this.q0, this.qr, a); }

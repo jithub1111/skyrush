@@ -220,6 +220,21 @@ document.querySelectorAll('#touch button').forEach((b) => {
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, (e) => { if (e.pointerId !== id) return; id = null; touch.steering = false; touch.steer = 0; L.classList.remove('down'); R.classList.remove('down'); });
   pad.addEventListener('contextmenu', (e) => e.preventDefault());
 }
+// iPhones zoom the page on a quick double tap, whatever the style sheet says, and with the driving buttons over the whole screen there is
+// then no way to pinch back out. So on the driving buttons and the picture no touch reaches the browser's own gestures, and in the menus
+// the second tap of a quick pair is turned into a plain click.
+{ let last = 0, lx = 0, ly = 0, start = null; const stop = { passive: false };
+  const driving = (el) => el === canvas || !!el.closest?.('#touch') || mode === 'race' && !el.closest?.('button,a,input,select,label');
+  addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; start = [t.clientX, t.clientY]; if (e.cancelable && driving(e.target)) e.preventDefault(); }, stop);
+  addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0], now = performance.now(), quick = now - last < 400 && Math.hypot(t.clientX - lx, t.clientY - ly) < 60, still = start && Math.hypot(t.clientX - start[0], t.clientY - start[1]) < 10; last = now; lx = t.clientX; ly = t.clientY;
+    if (!e.cancelable) return; if (driving(e.target)) e.preventDefault(); else if (quick && still && !e.target.closest('input,select,textarea,label')) { e.preventDefault(); e.target.closest('button,a')?.click(); }
+  }, stop);
+  for (const ev of ['gesturestart', 'gesturechange']) addEventListener(ev, (e) => { if (mode === 'race') e.preventDefault(); }, stop); // two thumbs on the buttons are not a pinch
+  addEventListener('dblclick', (e) => e.preventDefault());
+  const view = document.querySelector('meta[name=viewport]'), fit = view?.content; // a page that is zoomed already goes back to its own size
+  window.visualViewport?.addEventListener('resize', () => { if (window.visualViewport.scale > 1.02 && view && view.content === fit) { view.content = fit + ', minimum-scale=1, user-scalable=no'; setTimeout(() => (view.content = fit), 400); } });
+}
 if (matchMedia('(pointer:coarse)').matches) { $('touch').classList.add('on'); document.body.classList.add('touchmode'); }
 let padPrev = {};
 const wheel = new Wheel();
@@ -685,7 +700,7 @@ function mainRival() { // the one with the closest or the longest score against 
 // a sign for bends that need a lower speed: which way, how sharp, and the speed to aim for. It only tells, it never brakes or steers.
 const SIGNS = ['M20 50V34C20 22 30 16 42 16M34 8l9 8-9 8', 'M20 50V18H42M34 9l9 9-9 9', 'M16 50V24a12 12 0 0 1 24 0v18M31 34l9 9 9-9']; let signT = 0, signOn = 0;
 function turnSign(dt) {
-  if ((signT -= dt) > 0) return; signT = 0.08; const E = $('turn'), off = () => { if (signOn) { signOn = 0; E.classList.remove('on', 'hot'); } }; if (profile.turns === false || race.done || race.count > 0 || race.rew > 0 || !race.plan || car.contacts < 2) return off();
+  if ((signT -= dt) > 0) return; signT = 0.08; const E = $('turn'), off = () => { if (signOn) { signOn = 0; E.classList.remove('on', 'hot'); } }; if (profile.turns === false || race.done || race.count > 0 || race.rew > 0 || !race.plan || car.contacts < 2 || car.dd) return off();
   const S = path.samples, n = S.length, v = car.speed, M = race.plan.max; let need = 0, at = -1; for (let k = 4; k < Math.min(260, v * v / 9 + v * 0.7 + 12); k += 2) { let i = race.idx + k; if (path.closed) i %= n; else if (i >= n) break; if (S[i].brk) break; const m = M[i]; if (S[i].pipe || !(m < v * 0.93)) continue; const a = (v * v - m * m) / (2 * Math.max(3, k - v * 0.45)); if (a > need) { need = a; at = i; } }
   if (need < (signOn ? 2.6 : 5)) return off(); let j = at, turn = 0; for (let k = 0; k < 90; k += 6) { const a = S[(j + k) % n], b = S[(j + k + 6) % n]; if (!path.closed && j + k + 6 >= n) break; const d = _v.crossVectors(a.T, b.T).dot(a.U); if (k && d * turn < 0) break; turn += d; } for (let k = 0; k < 60; k += 6) { const a = S[(j - k - 6 + n) % n], b = S[(j - k + n) % n], d = _v.crossVectors(a.T, b.T).dot(a.U); if (d * turn < 0) break; turn += d; } if (Math.abs(turn) < 0.25) return off();
   const sharp = Math.abs(turn) > 2.05 ? 2 : Math.abs(turn) > 1.05 ? 1 : 0, key = `${turn > 0 ? 'L' : 'R'}${sharp}`; if (E._k !== key) { E._k = key; E.firstElementChild.firstElementChild.setAttribute('d', SIGNS[sharp]); E.firstElementChild.style.transform = turn > 0 ? 'scaleX(-1)' : ''; } set(E.children[1], Math.round(M[at] * (profile.units === 'mph' ? 2.237 : 3.6) / 5) * 5); const hot = need > (signOn === 2 ? 8 : 9.5); if (hot && signOn !== 2) cue([880], 0.05, 0.05); signOn = hot ? 2 : 1; E.className = (turn > 0 ? 'l' : 'r') + (hot ? ' on hot' : ' on');

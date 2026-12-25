@@ -18,6 +18,7 @@ export function readRoad(car, path, idx, _v) {
   const S = path.samples, n = S.length, v = car.speed || 0, at = (k) => S[path.closed ? (idx + k + n) % n : Math.min(n - 1, idx + k)]; car.road = 0; car.roadK = 0;
   const m = Math.round(10 + v * 0.34), a = at(Math.round(2 + v * 0.06)), b = at(m); if (car.contacts < 3 || v < 9 || a.pipe || b.pipe || a.T.y > 0.6) return;
   for (let k = 0; k < m; k += 2) if (at(k).brk || at(k + 1).brk) return;
-  if (car.fw(_v).dot(at(0).T) < 0.75) return; const d = Math.max(4, b.dist - a.dist);
+  if ((car.dd ? _v.copy(car.vel).normalize() : car.fw(_v)).dot(at(0).T) < 0.7) return; // a sliding car points away from where it goes
+  const d = Math.max(4, b.dist - a.dist);
   car.road = -_v.copy(b.T).sub(a.T).dot(a.R) / d * v; car.roadK = 0.7;
 }
