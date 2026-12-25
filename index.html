@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyrush Stunt Racing</title>
+<meta name="claude:search" content="Skyrush: a realistic 3D stunt racing game in the browser. Race supercars through a detailed city by day, at sunset or on rain-soaked neon-lit nights, over loops, tubes, ramps and wall rides. Drive a career of 33 events with medals: races, duels, knockouts, drift, speed traps, rush-hour traffic and police getaways. Chain driving skills, rewind mistakes, tune, upgrade and paint cars in the garage, and build and share your own tracks. Works with keyboard, touch and gamepad.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Russo+One&display=swap" rel="stylesheet">
+<style>
+/* VOICE: loud, sunset-lit arcade racer
+   IDEA: a stunt-race broadcast overlay sitting on top of a living 3D city
+   PICTURE: the game canvas itself fills the screen; panels float over it
+   COLOUR and TYPE: deep navy glass panels, hot orange accent, cyan for boost; Russo One titles, Chakra Petch UI
+   LAYOUT: full-bleed canvas, left-docked panels, HUD in corners */
+:root{--ink:#f3f5fa;--dim:#9aa6bd;--panel:rgba(10,16,32,.78);--line:rgba(255,255,255,.12);--hot:#ff6a1f;--cy:#36e2ff;--ok:#3df59a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0a1020;color:var(--ink);font:16px/1.45 "Chakra Petch",system-ui,sans-serif;user-select:none}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.screen{position:fixed;inset:0;display:none;pointer-events:none}
+.screen.on{display:block}
+.panel{pointer-events:auto;background:var(--panel);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px;padding:18px}
+h1,h2,h3{font-family:"Russo One",sans-serif;font-weight:400;margin:0;line-height:1.05;letter-spacing:.01em}
+h1{font-size:clamp(40px,7vw,76px)}h2{font-size:30px}h3{font-size:19px}
+button,.btn{font:600 16px "Chakra Petch",sans-serif;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer;transition:background .15s,transform .1s}
+a.btn{display:block;text-align:center;text-decoration:none;font-size:18px;line-height:24px}button:hover{background:rgba(255,255,255,.16)}button:active{transform:scale(.98)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+button.pri,.btn.pri{background:var(--hot);border-color:var(--hot);color:#160700}button.pri:hover{background:#ff8442}
+button.sm{min-height:34px;padding:5px 10px;font-size:14px}
+input,select,textarea{font:16px "Chakra Petch",sans-serif;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+input[type=range]{padding:0;accent-color:var(--hot);width:100%}
+input[type=color]{width:44px;height:36px;padding:2px}
+label{color:var(--dim);font-size:14px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--dim)}
+/* menu */
+#menu .wrap{position:absolute;left:max(4vw,16px);top:50%;transform:translateY(-50%);width:min(440px,92vw)}
+#menu h1 span{color:var(--hot)}
+#menu .tag{margin:10px 0 22px;color:#dfe6f5;font-size:18px;max-width:30em;text-shadow:0 2px 10px #000}
+#menu .stack{display:grid;gap:10px}
+#menu .stack button{font-size:20px;text-align:left;padding:14px 18px}#menu .stack small{display:block;font:600 14px 'Chakra Petch';opacity:.8}
+#menu .keys{margin-top:18px;font-size:14px;color:var(--dim)}
+/* phones: the menu sits low and compact, so the car behind it stays in view */
+@media (max-width:640px) and (orientation:portrait){
+#menu .wrap{top:auto;bottom:max(14px,env(safe-area-inset-bottom));transform:none;padding:14px}
+#menu .tag{display:none}#menu #mWallet{margin-top:8px}
+#menu .stack{grid-template-columns:1fr 1fr;gap:8px}#menu .stack button{font-size:18px;padding:11px 14px}
+#menu .stack [data-go=career],#menu .stack [data-go=mp]{grid-column:1/-1}#menu .stack [data-go=mp]{order:-1}#menu .stack [data-go=career]{order:-2}
+}
+@media (orientation:landscape) and (max-height:540px){
+#menu .wrap{width:min(420px,52vw);padding:12px 14px;max-height:96vh;overflow:auto}#menu h1{font-size:34px}#menu .tag,#menu .keys{display:none}
+#menu .stack{grid-template-columns:1fr 1fr;gap:7px}#menu .stack button{font-size:16px;padding:8px 12px}#menu .stack small{font-size:12px}
+}
+/* lists */
+.side{position:absolute;left:max(2vw,10px);top:max(2vh,10px);bottom:max(2vh,10px);width:min(470px,96vw);overflow:auto}
+.cards{display:grid;gap:10px;margin-top:12px}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:rgba(255,255,255,.04);cursor:pointer}
+.card:hover,.card.sel{border-color:var(--hot);background:rgba(255,106,31,.1)}
+.card .k{font-size:12px;color:var(--cy);text-transform:uppercase;letter-spacing:.08em}
+.card p{margin:4px 0 0;color:var(--dim);font-size:14px}
+.best{float:right;color:var(--ok);font-size:14px}
+.sw{width:30px;height:30px;border-radius:8px;border:2px solid transparent;cursor:pointer;padding:0;min-height:0}
+.sw.sel{border-color:#fff}
+.bar{height:6px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--hot)}
+.stat{display:grid;grid-template-columns:90px 1fr;gap:8px;align-items:center;font-size:14px;margin:3px 0}
+.tune{display:grid;grid-template-columns:120px 1fr 46px;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.tune small{grid-column:1/-1;color:var(--dim);margin-top:-6px;font-size:12.5px}
+section{margin-top:16px}
+/* HUD */
+#hud{font-family:"Russo One",sans-serif;text-shadow:0 2px 8px rgba(0,0,0,.85)}
+#hud .tl{position:absolute;left:18px;top:12px;min-width:150px}
+#hud .tl::before{content:'';position:absolute;inset:-14px -46px auto -22px;height:190px;z-index:-1;background:radial-gradient(100% 100% at 0 0,rgba(5,8,18,.74),rgba(5,8,18,.4) 48%,transparent)}
+#hPos{font-size:54px;line-height:.95}#hPos i{font-style:normal;font-size:24px;opacity:.7}#hPos.up{animation:kick .4s}#hPos:empty{display:none}
+@keyframes kick{0%{transform:scale(1.35);color:var(--cy)}100%{transform:none}}
+#hLap{font-size:16px;color:#dfe6f5}#hTime{font-size:28px;font-variant-numeric:tabular-nums;line-height:1.15}#hBest{font:600 13px "Chakra Petch";opacity:.8}
+#board{list-style:none;margin:8px 0 0;padding:0;font:600 14px "Chakra Petch";display:grid;gap:2px;width:168px}
+#board li{border-radius:0 4px 4px 0;display:flex;gap:7px;align-items:center;padding:2px 8px 2px 6px;background:linear-gradient(90deg,rgba(8,12,24,.62),rgba(8,12,24,.12));border-left:3px solid var(--c,#fff)}#board li b{font:400 13px "Russo One";width:12px}#board li span{margin-left:auto;font-variant-numeric:tabular-nums;opacity:.85}#board li.me{background:linear-gradient(90deg,rgba(255,106,31,.75),rgba(255,106,31,.1))}#board li.out{opacity:.4;text-decoration:line-through}
+.solo #board{display:none}
+#evt{position:absolute;left:50%;top:12px;transform:translateX(-50%);text-align:center;min-width:150px;display:none}#evt.on{display:block}#evt .l{font:600 13px "Chakra Petch";color:#dfe6f5}#evt .v{font-size:30px;line-height:1.05;font-variant-numeric:tabular-nums}#evt .s{font:600 12px "Chakra Petch";opacity:.85}#evt .b{height:5px;border-radius:3px;background:rgba(255,255,255,.2);overflow:hidden;margin-top:4px}#evt .b i{display:block;height:100%;width:0;background:var(--cy)}#evt.hot .b i{background:#ff3344}#evt.hot .v,#evt.hot .l{color:#ff6a6a}
+#split{position:absolute;left:50%;top:92px;transform:translateX(-50%);font-size:22px;opacity:0;transition:opacity .25s;white-space:nowrap;text-align:center}#split.on{opacity:1}#split em{font-style:normal;margin-left:8px}#split .f{color:var(--ok)}#split .s{color:#ff6a6a}
+#turn{position:absolute;top:118px;transform:scale(.7);display:flex;align-items:center;gap:7px;padding:5px 13px 5px 8px;border-radius:10px;background:rgba(16,12,2,.72);border:2px solid #ffc53d;color:#ffc53d;opacity:0;transition:opacity .14s,transform .14s;pointer-events:none}#turn.l{left:25%}#turn.r{right:25%}#turn.on{opacity:1;transform:none}#turn svg{width:40px;height:40px}#turn b{font:400 26px "Russo One";font-variant-numeric:tabular-nums;color:#fff}#turn.hot{background:rgba(150,10,14,.85);border-color:#ff5a4d;color:#fff;animation:tsign .32s ease-in-out infinite alternate}@keyframes tsign{to{transform:scale(1.12)}}
+.down #chain,.down #pops,.down #split{opacity:0!important}#msg .td{display:inline-block;font-size:1.05em;letter-spacing:.01em;transform:skewX(-9deg);padding:.02em .35em;background:linear-gradient(100deg,#ff2d2d,#ff7a1f);box-shadow:0 8px 34px rgba(255,60,20,.45);animation:slam .26s cubic-bezier(.2,1.6,.4,1) both}#msg .td+small{margin-top:9px;font-size:19px}#msg .td+small b{margin-right:7px}@keyframes slam{from{transform:skewX(-9deg) scale(2.1);opacity:0}}
+.mates span{text-align:left}.vs small{display:block;font:500 13px "Chakra Petch",sans-serif;opacity:.75;margin-top:1px}.vs b{font:400 15px "Russo One";width:12px}.vs .out{opacity:.55}#results .vs li{padding:7px 10px}#intro .riv{display:flex;justify-content:center;align-items:center;gap:8px;font-weight:600}#intro .riv i{width:12px;height:12px;border-radius:50%}
+#chain{position:absolute;left:50%;top:18%;transform:translateX(-50%);text-align:center;opacity:0;transition:opacity .2s}#chain.on{opacity:1}#chain b{font-weight:400;font-size:34px;font-variant-numeric:tabular-nums}#chain u{text-decoration:none;font-size:24px;color:#160700;background:var(--hot);border-radius:7px;padding:1px 8px 2px;margin-left:8px;text-shadow:none;display:inline-block}#chain u.bump{animation:kick2 .3s}@keyframes kick2{0%{transform:scale(1.5) rotate(-6deg)}100%{transform:none}}#chain i{display:block;height:4px;border-radius:2px;background:var(--hot);margin:6px auto 0;width:140px;transform-origin:50% 0}#chain.lost b{color:#ff5566;text-decoration:line-through}#chain.lost u,#chain.lost i{opacity:0}#chain.bank b{color:var(--ok)}#chain.bank i{opacity:0}
+#hud .br{position:absolute;right:26px;bottom:20px;width:210px;text-align:center}
+#tach{display:block;width:210px;height:157px;filter:drop-shadow(0 3px 10px rgba(0,0,0,.45))}#revs.red{stroke:#ff3b30}#sweet{opacity:0}.grid #sweet{opacity:1}#boostarc.on{stroke:#d6fbff;filter:drop-shadow(0 0 6px #36e2ff)}
+#spd{position:absolute;left:0;right:0;top:63px;font-size:45px;line-height:1;font-variant-numeric:tabular-nums}#unit{position:absolute;left:0;right:0;top:107px;font:600 12px "Chakra Petch";opacity:.8}#gear{position:absolute;left:50%;transform:translateX(-50%);top:127px;font-size:19px;line-height:26px;width:30px;color:#160700;background:var(--hot);border-radius:7px;text-shadow:none}
+#intro{position:absolute;left:0;right:0;bottom:13%;text-align:center;opacity:0;transition:opacity .4s;pointer-events:none;padding:0 16px}#intro.on{opacity:1}#intro .k{font:600 15px "Chakra Petch";color:var(--cy);display:inline-flex;gap:7px;align-items:center}#intro h2{font-size:clamp(34px,7vw,64px);margin:2px 0 6px}#intro p{margin:0 auto;font:600 16px/1.4 "Chakra Petch";max-width:34em}#intro .goals{justify-content:center;margin-top:12px}
+#bars i{position:fixed;left:0;right:0;height:0;background:#000;transition:height .5s;z-index:3;pointer-events:none}#bars i:first-child{top:0}#bars i:last-child{bottom:0}#bars.on i{height:9vh}
+.cine #hud .tl,.cine #hud .br,.cine #mini,.cine #touch,.cine #hint,.cine #evt,.cine #chain,.cine #pops,.cine #split,.cine #turn,.cine #draft{opacity:0!important;pointer-events:none!important}.cine #touch *{pointer-events:none!important}
+#rwd{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .15s;background:repeating-linear-gradient(0deg,rgba(160,220,255,.07) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 140px rgba(54,226,255,.4)}#rwd.on{opacity:1}#rwd b{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);font-size:34px;color:var(--cy)}
+#dmeter{position:absolute;left:0;top:0;display:flex;gap:4px;opacity:0;transition:opacity .25s;--c:#4fd8ff}#dmeter.on,#dmeter.fire{opacity:1}#dmeter i{display:block;width:44px;height:8px;margin-left:-3px;transform:translateX(-68px) skewX(-24deg);border-radius:2px;background:linear-gradient(90deg,var(--c) calc(var(--f,0)*100%),rgba(6,10,22,.62) calc(var(--f,0)*100%));box-shadow:0 0 0 1px rgba(255,255,255,.28)}#dmeter i:nth-child(2){--c:#ff9a2e}#dmeter i:nth-child(3){--c:#ff4fc0}#dmeter.s1 i:nth-child(1),#dmeter.s2 i:nth-child(-n+2),#dmeter.s3 i{box-shadow:0 0 0 1px #fff,0 0 14px var(--c)}#dmeter.fire i{animation:dfire .42s ease-out forwards}@keyframes dfire{30%{filter:brightness(2.4)}100%{transform:translateX(-68px) skewX(-24deg) scale(1.7,.2);opacity:0}}
+#pops{position:absolute;left:50%;top:22%;transform:translateX(-50%);display:grid;gap:4px;justify-items:center;pointer-events:none}
+#pops div{animation:pop 2.1s ease-out forwards;font-size:22px;text-shadow:0 2px 10px rgba(0,0,0,.8);white-space:nowrap}#pops span{margin-left:10px;color:var(--cy);font-size:18px}
+@keyframes pop{0%{opacity:0;transform:translateY(12px) scale(.9)}12%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}
+#draft{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);opacity:0;transition:opacity .2s;font:600 15px "Chakra Petch";color:var(--cy)}#draft.on{opacity:1}
+.times{display:flex;gap:6px}.times .sel{background:var(--ink);color:#0a1020}
+#msg{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font-size:clamp(28px,6vw,64px);text-shadow:0 4px 18px #000;text-align:center;white-space:nowrap}
+#msg small{display:block;font:600 18px "Chakra Petch"}
+.lights{display:inline-flex;gap:12px;padding:9px 14px;border-radius:16px;background:rgba(6,8,14,.72);border:1px solid rgba(255,255,255,.16);margin-bottom:6px}.lights i{width:26px;height:26px;border-radius:50%;background:#2a0b0d;box-shadow:inset 0 2px 5px rgba(0,0,0,.7)}.lights .on{background:radial-gradient(circle at 40% 35%,#ff9a90,#ff2a22 55%,#a80c0c);box-shadow:0 0 22px #ff2a22}.lights.go i{background:radial-gradient(circle at 40% 35%,#c9ffe0,#1fe07a 55%,#07803c);box-shadow:0 0 26px #1fe07a}
+#msg .n{display:block;font-weight:400;font-size:2.2em;line-height:1;animation:cnt .9s ease-out both}@keyframes cnt{0%{transform:scale(1.6);opacity:0}25%{opacity:1}100%{transform:none}}.touchmode #msg{top:42%}.touchmode #msg small{white-space:normal;font-size:16px;width:76vw;margin:6px auto 0}.touchmode .grid #board{opacity:0}
+#mini{position:absolute;right:14px;top:14px;width:170px;height:170px;filter:drop-shadow(0 2px 5px rgba(0,0,0,.6))}
+#hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);font:600 13px "Chakra Petch";color:#dfe6f5;opacity:.8;text-shadow:0 1px 4px #000;text-align:center}
+#touch{display:none}
+#touch.on{display:block}
+#touch,#touch *{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#touch button{position:absolute;pointer-events:auto;font:700 15px "Chakra Petch";letter-spacing:.06em;border-radius:20px;border:1.5px solid rgba(255,255,255,.3);background:linear-gradient(170deg,rgba(255,255,255,.13),rgba(10,16,32,.42) 46%);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 5px 16px rgba(0,0,0,.35);color:#fff;transition:transform .07s;padding:0}
+#touch button.down{background:rgba(255,106,31,.55);border-color:#ff6a1f;transform:scale(.96)}
+#tGas{right:14px;bottom:22px;width:116px;height:160px;border-color:rgba(61,245,154,.75)!important;background:repeating-linear-gradient(0deg,rgba(61,245,154,.13) 0 5px,transparent 5px 15px),linear-gradient(170deg,rgba(61,245,154,.32),rgba(8,50,30,.55))!important}
+#tGas.down{background:rgba(61,245,154,.6)!important}
+#tBrake{right:14px;bottom:198px;width:116px;height:104px;border-color:rgba(255,92,100,.75)!important;background:repeating-linear-gradient(0deg,rgba(255,92,100,.13) 0 5px,transparent 5px 15px),linear-gradient(170deg,rgba(255,70,80,.34),rgba(60,8,16,.55))!important}
+#tBrake.down{background:rgba(255,60,70,.65)!important}
+#tDrift{right:14px;bottom:318px;width:116px;height:56px}
+#tNitro{left:14px;bottom:172px;width:min(calc(100vw - 170px),300px);height:62px;border-radius:22px!important;background:linear-gradient(to top,rgba(0,229,255,.55) var(--fill,100%),rgba(10,16,32,.45) var(--fill,100%))!important}
+#touch.air #tGas,#touch.air #tBrake,#touch.air #tDrift{border-color:var(--cy);background:rgba(0,150,190,.5)!important;line-height:1.15}
+#tNitro.down{border-color:#7ff9ff;box-shadow:0 0 18px #00e5ff}#tNitro.empty{opacity:.5}
+#tCam{right:14px;top:262px;width:54px;height:54px;border-radius:50%!important;font-size:12px!important}
+#tPause{right:76px;top:262px;width:54px;height:54px;border-radius:50%!important}
+#tReset{right:14px;top:198px;width:54px;height:54px;border-radius:50%!important;font-size:22px!important}
+#steerPad{position:absolute;left:14px;bottom:22px;width:min(calc(100vw - 170px),300px);height:140px;display:flex;gap:14px;pointer-events:auto}
+#steerPad span{flex:1;display:grid;place-items:center;border-radius:20px;border:1.5px solid rgba(255,255,255,.3);background:linear-gradient(170deg,rgba(255,255,255,.13),rgba(10,16,32,.42) 46%);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 5px 16px rgba(0,0,0,.35);color:#fff;transition:transform .07s}#steerPad svg{width:46px;height:46px;fill:none;stroke:#fff;stroke-width:4.5;stroke-linecap:round;stroke-linejoin:round}
+#steerPad span.down{background:rgba(255,106,31,.6);border-color:#ff6a1f;transform:scale(.96)}
+#touch.on ~ #hint,.touchmode #hint{display:none}
+.touchmode #board li.far{display:none}.touchmode #pops{top:34%}.touchmode #draft{bottom:auto;top:30%}
+#tRew{right:76px;top:198px;width:54px;height:54px;border-radius:50%!important;font-size:13px!important;padding:0}#tRew small{display:block;font-size:11px;opacity:.85;line-height:1}#tRew.none{opacity:.35}#tRew.pulse{animation:pl 1s infinite}@keyframes pl{50%{box-shadow:0 0 0 7px rgba(54,226,255,.35);border-color:var(--cy)}}
+.touchmode #menu .keys{display:none}
+/* career, tracks, parts, results */
+.wallet{display:flex;gap:14px;align-items:center;font-family:"Russo One";font-size:18px;margin-bottom:12px}.wallet small{font:600 12px "Chakra Petch";color:var(--dim);margin-left:3px}.wallet .lvl{position:relative;width:38px;height:38px;border-radius:50%;display:grid;place-items:center}.wallet .lvl i{position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--cy) var(--p),rgba(255,255,255,.14) 0);-webkit-mask:radial-gradient(closest-side,transparent 82%,#000 84%);mask:radial-gradient(closest-side,transparent 82%,#000 84%)}.wallet .lvl b{font-weight:400}.wallet .st{margin-left:auto;display:flex;gap:5px;align-items:center}.wallet svg{width:18px;fill:#ffc53d}
+.chaps{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -4px;padding:4px}.chaps button{flex:none;display:flex;gap:8px;align-items:center;padding:8px 13px;font-size:14px}.chaps button b{font:400 15px "Russo One";color:var(--hot)}.chaps .sel{background:var(--ink);color:#0a1020}.chaps .locked{opacity:.5}
+.chead{margin-top:12px}.chead h3{font-size:24px}.chead p{margin:2px 0 0;font-size:14px}
+.card{position:relative;display:flex;gap:12px;align-items:center;text-align:left;width:100%;font-weight:400;min-height:0}.card .tx{flex:1;display:block}.card .shp{flex:none;width:74px;height:74px}.shape{width:100%;height:100%;display:block}.card .k{display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-weight:600;font-size:13px}.card p{line-height:1.3}.card .ft{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:14px;gap:8px}.card .best{float:none}.card .acts{display:flex;gap:6px;position:relative;z-index:2}.card .hit{position:absolute;inset:0;background:none;border:0;border-radius:12px;padding:0}.card.locked{opacity:.4}.card.next{border-color:var(--hot);box-shadow:inset 3px 0 0 var(--hot)}.pay{color:var(--ok);font-weight:600}
+.ico{width:17px;height:17px}.stars{display:inline-flex;gap:2px}.stars svg{width:19px;fill:rgba(255,255,255,.16)}.stars .on{fill:#ffc53d}.stars.big svg{width:64px}.stars.big .on{filter:drop-shadow(0 0 14px rgba(255,197,61,.7));animation:star .5s backwards cubic-bezier(.2,1.6,.4,1)}.stars.big svg:nth-child(1){animation-delay:.15s}.stars.big svg:nth-child(2){animation-delay:.35s;transform:translateY(-10px)}.stars.big svg:nth-child(3){animation-delay:.55s}@keyframes star{0%{transform:scale(0) rotate(-50deg);opacity:0}}
+.card.day{width:100%;margin:10px 0 6px;min-height:112px!important;border-color:var(--hot)!important}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -4px;padding:4px}.chips button{flex:none;display:flex;gap:6px;align-items:center;min-height:40px;padding:6px 12px;font-size:14px}.chips .sel,.seg .sel{background:var(--ink);color:#0a1020}
+.opts{display:grid;gap:8px;margin-top:10px;font-size:14px}.opts>div{display:flex;gap:8px;align-items:center;justify-content:space-between}.seg{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}.seg button{min-height:36px;padding:5px 11px;font-size:14px}
+.goals{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.goals span{background:rgba(0,0,0,.4);border-radius:8px;padding:4px 11px;font:600 14px "Chakra Petch";border-bottom:3px solid #b9773f;text-shadow:none}.goals b{display:block;font-size:12px;opacity:.75}.goals .g1{border-color:#c5ced8}.goals .g2{border-color:#ffc53d}.goals .got b::after{content:" ✓";color:var(--ok)}
+.parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}.part{display:grid;grid-template-columns:1fr auto;gap:0 6px;text-align:left;padding:10px 12px}.part small{grid-column:1/-1;color:var(--dim);font-weight:400;font-size:12.5px}.part .cost{grid-column:1/-1;font-size:14px;margin-top:4px}.part em{font-style:normal;color:var(--ok);margin-left:5px}.part[aria-disabled]{opacity:.55}.part.no{animation:no .3s}@keyframes no{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}.pips{display:flex;gap:3px;align-items:center}.pips i{width:14px;height:7px;border-radius:2px;background:rgba(255,255,255,.16)}.pips .on{background:var(--hot)}
+.rate{display:inline-flex;align-items:center;font:400 16px "Russo One";border-radius:7px;overflow:hidden;background:rgba(255,255,255,.12)}.rate b{font-weight:400;padding:2px 8px;background:var(--cy);color:#04141a}.rate span{padding:2px 8px}.rate .S{background:#c77dff}.rate .A{background:#ff5d5d}.rate .B{background:#ffa53d}.rate .C{background:#ffe14d}.rate .D{background:#7dd3fc}
+#results .side{text-align:center}#results .rmed{height:78px;margin-top:6px}.rbig{font:400 40px "Russo One";font-variant-numeric:tabular-nums;margin:2px 0 8px}.rrows{margin:0;text-align:left;font-size:15px}.rrows div{display:flex;justify-content:space-between;padding:4px 2px;border-bottom:1px solid var(--line)}.rrows dt{color:var(--dim)}.rrows dd{margin:0;font-weight:600}.rrows .hi dd{color:var(--ok)}
+.pay2{margin-top:10px;text-align:left}.pay2 div{display:flex;justify-content:space-between;animation:slide .35s backwards;font-size:15px;padding:2px}.pay2 b{color:var(--ok)}.pay2 .tot{font:400 21px "Russo One";margin-top:4px}@keyframes slide{0%{opacity:0;transform:translateX(-18px)}}.xpbar{display:flex;gap:10px;align-items:center;font-size:14px;margin-top:8px}.xpbar i{flex:1;height:7px;background:rgba(255,255,255,.14);border-radius:4px;overflow:hidden}.xpbar u{display:block;height:100%;background:var(--cy)}
+#photo{pointer-events:none}#photo.on~canvas{touch-action:none}#photo .row{position:absolute;left:0;right:0;bottom:18px;justify-content:center;pointer-events:auto}
+@media (prefers-reduced-motion:reduce){#hud *,#results *{animation-duration:.01s!important}}
+#cut{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;}#cut.on{animation:cut .18s ease-out}@keyframes cut{0%{opacity:.4}100%{opacity:0}}
+.rpTop{position:absolute;left:max(4vw,16px);top:14px;display:flex;gap:14px;align-items:baseline;font:400 18px "Russo One";font-variant-numeric:tabular-nums;text-shadow:0 2px 8px #000}.rpTop b{font-weight:400;color:#fff;background:#d6202f;border-radius:5px;padding:2px 9px;text-shadow:none}
+.rpBar{position:absolute;left:50%;transform:translateX(-50%);bottom:max(14px,2vh);width:min(640px,94vw);pointer-events:auto;display:grid;gap:8px}.rpBar .row{justify-content:center;flex-wrap:wrap}.rpBar button{padding:10px 13px;background:rgba(8,12,24,.7)}.rpBar button.pri{background:var(--hot)}.rpBar .sel{background:var(--ink);color:#0a1020}#rpCam{min-width:104px}
+.card[style*="--pic"]{min-height:128px;align-items:flex-end;padding:14px;background:linear-gradient(0deg,rgba(6,9,20,.93) 0%,rgba(6,9,20,.72) 34%,rgba(6,9,20,.06) 72%),var(--pic) center/cover;overflow:hidden;border-color:rgba(255,255,255,.18);text-shadow:0 1px 5px rgba(0,0,0,.9)}.card[style*="--pic"] h3{font-size:22px}.card[style*="--pic"] p{color:#d5dcec}.card[style*="--pic"] .shp{position:absolute;top:12px;right:14px;width:56px;height:56px;filter:drop-shadow(0 1px 3px #000)}.card.evc[style*="--pic"]{min-height:196px}.card.trk[style*="--pic"]{min-height:226px}.card[style*="--pic"] .k{color:#7ff0ff}.card[style*="--pic"]:active{transform:scale(.985)}.card.next[style*="--pic"]{box-shadow:0 0 0 2px var(--hot)}
+.evpic{padding:104px 14px 12px;margin:-4px -4px 0;border-radius:12px;background:linear-gradient(0deg,rgba(6,9,20,.94) 4%,rgba(6,9,20,.5) 38%,rgba(6,9,20,.03) 70%),var(--pic,none) center/cover;text-shadow:0 1px 5px rgba(0,0,0,.9)}
+/* modal */
+.modal{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.55);z-index:20}
+.modal.on{display:grid}.modal .panel{width:min(640px,94vw)}
+.modal textarea{width:100%;height:240px;font:13px/1.4 ui-monospace,monospace}
+/* editor */
+#ed .side{width:min(400px,96vw)}
+/* garage on tall screens: bottom sheet so the car stays visible above it */
+@media (max-aspect-ratio:1/1){#garage .side{top:auto;height:50vh;left:2vw;width:96vw}#results .side{top:auto;bottom:max(2vh,10px)!important;left:2vw;width:96vw;max-height:66vh}#results .stars.big svg{width:46px}#results .rmed{height:54px;margin-top:0}#results .rbig{font-size:32px;margin:0 0 4px}#results h2{font-size:23px}#results .side{padding:12px 14px}#results .rrows,#results .pay2{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;font-size:14px}#results .pay2 .tot{grid-column:1/-1}#results section{margin-top:12px}#results section button{padding:10px 12px}}
+#ed .pieces{display:grid;gap:4px;max-height:28vh;overflow:auto;margin-top:8px}
+#ed .pc{display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:8px;border:1px solid transparent;cursor:pointer;font-size:14px;background:rgba(255,255,255,.03)}
+#ed .pc.sel{border-color:var(--hot);background:rgba(255,106,31,.14)}
+#ed .pc b{color:var(--dim);width:24px}
+#ed .pal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#ed .pal button{font-size:13.5px;padding:6px;min-height:38px}
+#ed .flags label{display:inline-flex;gap:6px;align-items:center;margin-right:12px;color:var(--ink)}
+#edbar{position:absolute;right:14px;top:14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:60vw}
+#edstats{position:absolute;right:14px;bottom:14px;font-size:14px;color:#dfe6f5;text-shadow:0 1px 6px #000;text-align:right}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#0a1020;z-index:50;font:600 18px "Chakra Petch"}
+@media (max-width:700px){#mini{width:110px;height:110px}#edbar{max-width:100vw;left:8px;right:8px;top:auto;bottom:8px}#ed .side{bottom:auto;max-height:55vh}#edstats{bottom:112px!important;text-shadow:0 1px 4px #000}}
+/* phone held upright: keep the read-outs and the thumbs apart */
+.carpick{flex-wrap:nowrap!important}.carpick button{flex:none}
+@media (max-width:600px){
+#hud .tl{left:12px;top:10px;min-width:0}#hPos{font-size:40px}#hPos i{font-size:19px}#hLap{font-size:13px}#hTime{font-size:23px}
+.touchmode #hud .br{right:auto;left:calc((100vw - 32px)/2);bottom:170px;transform:translateX(-50%) scale(.72);transform-origin:50% 100%}#board{margin-top:10px;width:142px;font-size:12.5px}#tReset,#tRew,#tPause,#tCam{top:130px!important;width:46px!important;height:46px!important}#tPause{right:14px!important}#tCam{right:66px!important}#tReset{right:118px!important}#tRew{right:170px!important}
+#turn{top:180px}#turn.l{left:12px}#turn.r{right:12px}#evt{top:10px;min-width:112px;left:49%}#evt .v{font-size:24px}#split{top:86px;font-size:18px}#chain{top:21.5%}#chain b{font-size:29px}.touchmode #pops{top:28.5%}
+#tNitro{right:auto;left:14px;bottom:176px;width:84px;height:84px;border-radius:50%!important}
+}
+/* phone on its side: steering and boost under the left thumb, pedals under the right, everything else along the top */
+@media (orientation:landscape) and (max-height:540px){
+.touchmode #steerPad{left:14px;bottom:14px;width:264px;height:116px}.touchmode #tNitro{left:14px;bottom:140px;width:264px;height:54px}
+.touchmode #tGas{right:14px;bottom:14px;width:112px;height:128px}.touchmode #tBrake{right:136px;bottom:14px;width:96px;height:104px}.touchmode #tDrift{right:14px;bottom:152px;width:112px;height:62px}
+.touchmode #mini{width:108px;height:108px;top:10px;right:14px}
+.touchmode #tPause,.touchmode #tCam,.touchmode #tReset,.touchmode #tRew{top:10px;width:46px;height:46px}.touchmode #tPause{right:132px}.touchmode #tCam{right:184px;font-size:11px!important}.touchmode #tReset{right:236px}.touchmode #tRew{right:288px}
+.touchmode #hud .tl{left:16px;top:8px}.touchmode #hPos{font-size:42px}.touchmode #hPos i{font-size:20px}.touchmode #hTime{font-size:22px}
+.touchmode #board{position:absolute;top:4px;left:128px;width:150px;margin:0;font-size:12px}
+.touchmode #hud .br{top:auto;bottom:4px;left:auto;right:246px;transform:scale(.7);transform-origin:100% 100%}
+.touchmode #evt{left:46%;top:8px}.touchmode #turn{top:78px}.touchmode #turn.l{left:144px}.touchmode #turn.r{right:150px}.touchmode #turn svg{width:34px;height:34px}.touchmode #turn b{font-size:23px}.touchmode #chain{top:22%}.touchmode #pops{top:30%;left:auto;right:150px}.touchmode #msg{top:34%}.touchmode #msg small{width:60vw}
+}
+@media (orientation:landscape) and (max-height:540px){#results .side{width:min(400px,46vw);padding:10px 14px}#results .stars.big svg{width:38px}#results .rmed{height:44px;margin-top:0}#results h2{font-size:20px}#results .rbig{font-size:27px;margin:0 0 2px}#results .rrows,#results .pay2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;font-size:13px}#results .rrows div{padding:2px}#results .pay2{margin-top:6px}#results .pay2 div{font-size:13px}#results .pay2 .tot{grid-column:1/-1;font-size:17px;margin:2px 0 0}#results .xpbar{margin-top:4px}#results section{margin:8px 0 0;position:sticky;bottom:-2px;gap:7px;flex-wrap:nowrap}#results section button{padding:8px 10px;font-size:14px;min-height:42px}}
+#mpBody{display:grid;gap:12px;margin-top:12px}#mpBody p{margin:0}.mates{list-style:none;margin:6px 0;padding:0;display:grid;gap:6px}.mates li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.07)}.mates li.me{background:rgba(255,106,31,.22)}.mates i{width:16px;height:16px;border-radius:50%;flex:none;border:2px solid rgba(255,255,255,.4)}.mates span{flex:1;font-weight:700;overflow-wrap:anywhere}.mates em{font-style:normal;opacity:.8;font-size:14px}.roomb{display:flex;justify-content:space-between;gap:10px;text-align:left}.nextrace{display:flex;justify-content:space-between;align-items:center;padding:14px;border-radius:12px;background:rgba(0,229,255,.1);border:1px solid rgba(0,229,255,.35)}.warn{color:#ffb84d}
+</style>
+</head>
+<body>
+<div id="loading">Building the city…</div>
+<canvas id="gl"></canvas><div id="cut"></div>
+
+<div id="menu" class="screen">
+  <div class="wrap panel">
+    <h1>SKY<span>RUSH</span></h1>
+    <div class="tag">Street racing that leaves the street. Loops, tubes, rush hour and blue lights, in a city that never dries out.</div>
+    <div id="mWallet"></div>
+    <div class="stack">
+      <button class="pri" data-go="career">Career<small id="mNext"></small></button>
+      <button data-go="tracks">Quick race</button>
+      <button data-go="mp">Race with friends<small>Send a link, race live</small></button>
+      <button data-go="garage">Garage</button>
+      <button data-go="editor">Track builder</button>
+      <button data-go="settings">Settings</button>
+    </div>
+    <div class="keys">W/S or arrows: drive and brake · A/D: steer · Space: handbrake, hold with steering to drift · Shift: boost · Z: rewind · R: respawn · C: camera · M: mute · Esc: pause. In the air, W/S pitch and A/D roll. Gamepads work too: A boosts, B is the handbrake.</div>
+  </div>
+</div>
+
+<div id="tracks" class="screen"><div class="side panel">
+  <div class="row" style="justify-content:space-between"><h2>Choose a track</h2><button class="sm" data-go="menu">Back</button></div>
+  <section style="margin-top:12px"><div class="chips" id="qType" role="tablist" aria-label="Kind of event"></div><p class="muted" id="qDesc" style="margin:4px 0 0;font-size:14px"></p>
+    <div class="opts"><div><label>Time of day</label><div class="times"></div></div><div id="qGridRow"><label>Rivals</label><div class="seg" id="qGrid"></div></div><div><label>Difficulty</label><div class="seg diff"></div></div></div></section>
+  <div class="cards" id="trackList"></div>
+  <section class="row"><button id="importBtn">Import a shared track</button></section>
+</div></div>
+
+<div id="mp" class="screen"><div class="side panel">
+  <div class="row" style="justify-content:space-between"><h2>Race with friends</h2><button class="sm" data-go="menu">Back</button></div>
+  <section><label for="mpName">Your name</label> <input id="mpName" maxlength="14" autocomplete="off" style="width:180px"></section>
+  <div id="mpBody"></div>
+</div></div>
+
+<div id="career" class="screen"><div class="side panel">
+  <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>Career</h2><button class="sm" data-go="menu">Back</button></div>
+  <div id="careerBody"></div>
+</div></div>
+
+<div id="garage" class="screen"><div class="side panel">
+  <button class="pri" id="gLobby" style="display:none;width:100%;margin-bottom:10px">Back to the room</button>
+  <section id="gNext" style="display:none"><div id="gRes" style="font-size:16px"></div>
+    <div class="row" style="margin-top:10px"><button class="pri" id="gRace" style="flex:1;font-size:20px">Race again with this car</button><button id="gTracks">Choose another event</button></div><div class="row" style="margin-top:12px"><label>Time of day</label><div class="times"></div></div></section>
+  <div class="row" style="justify-content:space-between"><h2 style="margin-top:4px">Garage</h2><button class="sm" data-go="menu">Done</button></div>
+  <section class="row carpick" style="justify-content:space-between"><button id="carPrev" aria-label="Previous car">◀</button><div style="text-align:center"><h3 id="carName"></h3><div id="carRate" style="margin:5px 0"></div><div class="muted" id="carBlurb" style="font-size:14px"></div></div><button id="carNext" aria-label="Next car">▶</button></section>
+  <section id="carStats"></section>
+  <section><div class="row" style="justify-content:space-between"><h3>Parts</h3><span id="gCr" class="pay"></span></div><div id="partsBody"></div></section>
+  <div class="muted" id="carCredit" style="font-size:12px"></div>
+  <section><h3>Paint</h3><div class="row" id="paints" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:10px"><label>Custom <input type="color" id="pColor"></label><label>Accent <input type="color" id="pAccent"></label><label>Rims <input type="color" id="pRims"></label>
+    <label>Finish <select id="pFinish"></select></label></div>
+    <div class="row" style="margin-top:10px"><label><input type="checkbox" id="pSpoiler"> Spoiler</label><label><input type="checkbox" id="pNeon"> Underglow</label><input type="color" id="pNeonC" aria-label="Underglow colour"></div></section>
+  <section><div class="row" style="justify-content:space-between"><h3>Tuning</h3><button class="sm" id="tuneReset">Reset</button></div><div id="tuning"></div></section>
+</div></div>
+
+<div id="settings" class="screen"><div class="side panel" style="bottom:auto;max-height:96vh">
+  <div class="row" style="justify-content:space-between"><h2>Settings</h2><button class="sm" data-go="menu">Back</button></div>
+  <section><label>Graphics <select id="sQuality"><option value="high">High (bloom, sharp shadows)</option><option value="low">Low (faster)</option></select></label></section>
+  <section><label>Speed units <select id="sUnits"><option value="kmh">km/h</option><option value="mph">mph</option></select></label></section>
+  <section><h3>Driving</h3><div class="opts"><div><label>Difficulty</label><div class="seg diff"></div></div>
+    <div><label for="sLine">Driving line</label><select id="sLine"><option value="0">Off</option><option value="1">Braking only</option><option value="2">Full line</option></select></div>
+    <div><label for="sAGas">Accelerate automatically</label><input type="checkbox" id="sAGas"></div>
+    <div><label for="sIntro">Fly-in before each race</label><input type="checkbox" id="sIntro"></div></div></section>
+  <section><h3>Sound</h3><div class="opts"><div><label for="sFx">Cars and effects</label><input type="range" id="sFx" min="0" max="1" step="0.05" style="width:55%"></div><div><label for="sMus">Music</label><input type="range" id="sMus" min="0" max="1" step="0.05" style="width:55%"></div></div></section>
+  <section><label><input type="checkbox" id="sGhost"> Race against my best-run ghost in time trials</label></section>
+  <section><label><input type="checkbox" id="sSound"> Sound on</label></section>
+  <section><label><input type="checkbox" id="sBuzz"> Vibrate on kerbs, knocks and boost</label></section>
+  <section><label><input type="checkbox" id="sTurns"> Show a sign before sharp turns, with the speed to aim for</label></section>
+  <section><label><input type="checkbox" id="sTags"> Show rivals' names over their cars</label></section>
+  <section class="muted" style="font-size:12px">Skies, city and street furniture are made for Skyrush. Road surface: "Asphalt Texture 3D scan" by grafi (Sketchfab), CC BY 4.0. Park grass made from "Patch of Grass" by assetfactory (Sketchfab). Car model credits are shown in the Garage.</section>
+</div></div>
+
+<div id="hud" class="screen">
+  <div id="rwd"><b>◀◀ Rewind</b></div><div id="bars"><i></i><i></i></div>
+  <div class="tl"><div id="hPos"></div><div id="hLap"></div><div id="hTime">0:00.00</div><div id="hBest"></div><ol id="board"></ol></div>
+  <div id="evt"><div class="l"></div><div class="v"></div><div class="b"><i></i></div><div class="s"></div></div>
+  <canvas id="mini" width="340" height="340"></canvas><div id="split" aria-live="polite"></div><div id="turn" aria-hidden="true"><svg viewBox="0 0 60 60" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"><path/></svg><b></b></div>
+  <div id="chain"><b></b><u></u><i></i></div><div id="pops"></div><div id="draft">Slipstream</div><div id="dmeter"><i></i><i></i><i></i></div><div id="intro"></div>
+  <div class="br"><svg id="tach" viewBox="0 0 200 150" aria-hidden="true"><defs><linearGradient id="gRev" x1="0" x2="1"><stop offset="0" stop-color="#36e2ff"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#ff5a1f"/></linearGradient><mask id="seg"><path d="M41.3 128.7 A70 70 0 1 1 158.7 128.7" pathLength="100" fill="none" stroke="#fff" stroke-width="20" stroke-dasharray="2.1 .5"/></mask></defs>
+      <circle cx="100" cy="90" r="66" fill="rgba(6,9,18,.5)"/><g mask="url(#seg)" fill="none" stroke-width="13"><path d="M41.3 128.7 A70 70 0 1 1 158.7 128.7" stroke="rgba(255,255,255,.2)"/><path id="sweet" d="M41.3 128.7 A70 70 0 1 1 158.7 128.7" pathLength="100" stroke="#3df59a" stroke-dasharray="20 100" stroke-dashoffset="-64"/><path id="revs" d="M41.3 128.7 A70 70 0 1 1 158.7 128.7" pathLength="100" stroke="url(#gRev)" stroke-dasharray="100" stroke-dashoffset="100"/></g>
+      <path d="M55.6 118.7 A53 53 0 1 1 144.4 118.7" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="5" stroke-linecap="round"/><path id="boostarc" d="M55.6 118.7 A53 53 0 1 1 144.4 118.7" pathLength="100" fill="none" stroke="#36e2ff" stroke-width="5" stroke-dasharray="100" stroke-dashoffset="0"/></svg>
+    <div id="spd">0</div><div id="unit">km/h</div><div id="gear">1</div></div>
+  <div id="msg"></div>
+  <div id="hint"></div>
+  <div id="touch">
+    <div id="steerPad" aria-label="Steer left or right"><span id="tL"><svg viewBox="0 0 40 40"><path d="M24 8 12 20l12 12"/></svg></span><span id="tR"><svg viewBox="0 0 40 40"><path d="M16 8l12 12-12 12"/></svg></span></div>
+    <button data-k="hb" id="tDrift">DRIFT</button>
+    <button data-k="brake" id="tBrake">BRAKE</button>
+    <button data-k="gas" id="tGas">GAS</button>
+    <button data-k="reset" id="tReset" aria-label="Respawn">↺</button>
+    <button data-k="nitro" id="tNitro">BOOST</button>
+    <button data-k="cam" id="tCam" aria-label="Change camera">CAM</button>
+    <button data-k="rew" id="tRew" aria-label="Rewind">◀◀<small id="rewN">3</small></button>
+    <button data-k="pause" id="tPause" aria-label="Pause"><svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" style="vertical-align:middle"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+  </div>
+</div>
+
+<div id="pause" class="screen"><div class="side panel" style="bottom:auto">
+  <h2>Paused</h2>
+  <section class="cards"><button class="pri" id="pzResume">Resume</button><button id="pzRestart">Restart</button><button id="pzPhoto">Photo mode</button><button id="pzExit">Quit to menu</button></section>
+</div></div>
+
+<div id="photo" class="screen"><div class="row"><button class="pri" id="phSave">Save picture</button><button id="phDone">Back</button></div></div>
+
+<div id="results" class="screen"><div class="side panel" style="bottom:auto;max-height:96vh">
+  <div id="rBody"></div><div id="rMates"></div>
+  <section class="row" style="justify-content:center"><button class="pri" id="rNext" style="flex:1">Continue</button><button id="rRetry">Try again</button><button id="rReplay">Watch replay</button></section>
+</div></div>
+
+<div id="replay" class="screen"><div class="rpTop"><b>Replay</b><span id="rpTime"></span><span id="rpSpd"></span></div>
+  <div class="rpBar"><input type="range" id="rpSeek" min="0" max="1" step="0.05" aria-label="Position in the replay"><div class="row"><button id="rpPlay">Pause</button><button id="rpSlow">Slow-mo</button><button id="rpCam" aria-label="Camera">Auto</button><button class="pri" id="rpDone">Close</button></div></div></div>
+<div id="ed" class="screen">
+  <div class="side panel">
+    <div class="row" style="justify-content:space-between"><h2>Track builder</h2><button class="sm" id="edExit">Exit</button></div>
+    <section class="row"><label style="flex:1">Name <input id="edName" style="width:100%"></label><label>Laps <input id="edLaps" type="number" min="1" max="9" style="width:60px"></label></section>
+    <section><h3>Add piece</h3><div class="pal" id="edPal" style="margin-top:8px"></div></section>
+    <section><div class="row" style="justify-content:space-between"><h3>Pieces</h3><span class="muted" style="font-size:13px">New pieces go after the selected one</span></div><div class="pieces" id="edList"></div></section>
+    <section id="edProps"></section>
+    <section><details><summary class="muted" style="cursor:pointer">Start position and track style</summary><div id="edStart" style="margin-top:8px"></div></details></section>
+  </div>
+  <div id="edbar"><button class="pri" id="edTest">Test drive</button><button id="edTestHere">Drive from selected</button><button id="edSave">Save</button><button id="edExport">Share / export</button><button id="edUndo">Undo</button></div>
+  <div id="edstats"></div>
+</div>
+
+<div class="modal" id="modal"><div class="panel"><h3 id="mTitle"></h3><p class="muted" id="mText" style="margin:8px 0"></p><textarea id="mArea" spellcheck="false"></textarea>
+  <div class="row" style="margin-top:10px;justify-content:flex-end"><span id="mNote" class="muted" style="margin-right:auto"></span><button id="mCopy">Copy</button><button class="pri" id="mOk">OK</button><button id="mCancel">Close</button></div></div></div>
+
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/"}}</script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

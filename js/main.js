@@ -1,0 +1,952 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Environment, SKIES, U } from './env.js'; // first: it patches the shared shader code
+import { buildPath, buildTrackMeshes, trackMaterials, setGateMat } from './track.js';
+import { World, Car, DEFAULT_TUNE } from './physics.js';
+import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel } from './cars.js';
+import { City } from './city.js';
+import { PRESETS } from './tracks.js';
+import { Editor } from './editor.js';
+import { Bot } from './bots.js';
+import { collideCars } from './collide.js';
+import { planSpeeds, racingLine, LineGuide } from './raceline.js';
+import { Wheel, readRoad } from './steer.js';
+import { Skills } from './skills.js';
+import { flight } from './air.js';
+import { Net, WEB, NetCar, pack, skin, newCode, clean, CODE } from './net.js';
+import { Traffic, openRoad } from './traffic.js';
+import { Police } from './police.js';
+import { Rewind } from './rewind.js';
+import { Replay } from './replay.js';
+import { Director, INTRO } from './director.js';
+import { Career, allEvents, targets, medal, pace } from './career.js';
+import * as events from './events.js';
+import { TYPES, icon, renderCareer, renderTracks, renderParts, renderResults, badge, goalsHtml, goalText, fitted, rating, pic } from './ui.js';
+import { Effects, Streaks } from './effects.js';
+import { Rings } from './rings.js';
+import { Takedowns } from './takedown.js';
+import { WetPass, Rain, Storm, SOUND } from './weather.js';
+import { Show, planStands } from './show.js';
+import { Sound } from './sound.js';
+import { Showroom } from './garage.js';
+
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('skyrush.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('skyrush.' + k, JSON.stringify(v)); } catch { } },
+};
+const profile = Object.assign({ car: 'comet', custom: {}, tune: {}, quality: 'high', units: 'kmh', ghost: true, sound: true, fx: 1, mus: 0.6, line: 1, diff: 'normal', autoGas: false, intro: true, qType: 'race', grid: 3 }, store.get('profile', {}));
+{ // progress carried over from the claude.ai version, see packMe. It never replaces progress that is further along.
+  const m = /^#me=([\w-]{8,90000})$/.exec(location.hash); if (m) { try { const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))), (k, v) => (typeof v === 'string' ? v.replace(/[<>"'&`]/g, '') : v)), xp = (c) => (c && typeof c.xp === 'number' ? c.xp : 0); if (o && typeof o === 'object' && xp(o.career) >= xp(store.get('career', null))) { for (const k of ['profile', 'career', 'best', 'tracks']) if (o[k] && typeof o[k] === 'object') store.set(k, o[k]); Object.assign(profile, store.get('profile', {})); } } catch { /* not a link of ours */ } history.replaceState(null, '', location.pathname); globalThis.__toMp = true; }
+}
+const career = new Career(store);
+const saveProfile = () => store.set('profile', profile);
+const fmt = (t) => { if (t == null || !isFinite(t)) return '–'; const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- renderer & scene ----------
+const canvas = $('gl');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { $('loading').textContent = 'This game needs WebGL. Try a recent Chrome, Edge, Firefox or Safari with hardware acceleration on.'; throw e; }
+renderer.toneMapping = THREE.NoToneMapping; // tone mapping happens once, in the final pass
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const PHONE = matchMedia('(pointer:coarse)').matches;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(65, 1, 0.3, 14000);
+const env = new Environment(scene, renderer);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+for (const t of [composer.renderTarget1, composer.renderTarget2]) t.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
+composer.addPass(new RenderPass(scene, camera));
+const wetPass = new WetPass(camera); composer.addPass(wetPass);
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.16, 0.66, 1.0); composer.addPass(bloom);
+{ const m = bloom.materialHighPassFilter; m.fragmentShader = m.fragmentShader.replace('varying vec2 vUv;', 'varying vec2 vUv; ' + SOUND).replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = vec4(sound(texture2D( tDiffuse, vUv ).rgb), 1.0);'); }
+// final pass: speed blur towards the edges, filmic tone curve, colour grade, vignette and a little film grain
+const finalPass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, exposure: { value: 1 }, blur: { value: 0 }, time: { value: 0 }, aspect: { value: 1 }, sat: { value: 1.14 }, con: { value: 0.22 }, wetLens: { value: 0 }, lift: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) }, sunP: { value: new THREE.Vector3() }, px: { value: new THREE.Vector2() } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float con, exposure, blur, time, aspect, sat; uniform float wetLens; uniform vec3 lift, gain, sunP; uniform vec2 px; varying vec2 vUv;
+    vec3 aces(vec3 c) { c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c; c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
+      return clamp(mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c, 0.0, 1.0); }
+    float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    void main(){ vec2 d = vUv - vec2(0.5, 0.52); float r = length(d * vec2(min(aspect, 1.6), 1.0)); float k = blur * smoothstep(0.22, 0.95, r);
+      vec2 uv = vUv; float dr = 0.0; if (wetLens > 0.01) { vec2 q = vUv * vec2(11.0 * aspect, 11.0); q.y += time * 0.05; vec2 i = floor(q), f = fract(q) - 0.5; float a = h(i + 3.1), b = h(i + 17.7), life = fract(time * 0.23 + a * 7.0); f -= (vec2(a, b) - 0.5) * 0.5; float R = (0.05 + 0.08 * b) * step(0.74, h(i + 41.0)) * smoothstep(1.0, 0.75, life) * smoothstep(0.0, 0.03, life), l = length(f * vec2(1.0, 0.85)); // drops on the camera glass, kept to the edges
+        if (l < R) { float m = wetLens * smoothstep(0.38, 0.62, r); float e = smoothstep(R, R * 0.35, l); dr = m * e; uv = vUv - f / R * e * 0.022 * m; } }
+      vec3 c = mix(texture2D(tDiffuse, vUv).rgb, texture2D(tDiffuse, uv).rgb, 0.6 * step(0.01, dr)); float ca = r * r * 0.0022; c.r = mix(c.r, texture2D(tDiffuse, uv - d * ca * 2.0).r, step(dr, 0.01)); c.b = mix(c.b, texture2D(tDiffuse, uv + d * ca * 2.0).b, step(dr, 0.01));
+      if (k > 0.002 && dr < 0.01) { float j = h(gl_FragCoord.xy + time) - 0.5, w = 1.0; for (int i = 1; i < 8; i++) { vec2 u = vUv - d * k * (float(i) + j) / 7.0; c += min(texture2D(tDiffuse, u).rgb, vec3(2.2)); w += 1.0; } c /= w; }
+      if (k <= 0.004 && dr < 0.01) { vec3 bl = texture2D(tDiffuse, vUv + px).rgb + texture2D(tDiffuse, vUv - px).rgb + texture2D(tDiffuse, vUv + vec2(px.x, -px.y)).rgb + texture2D(tDiffuse, vUv + vec2(-px.x, px.y)).rgb; vec3 lo = min(c, 4.0 - 0.0 * c); c = max(c + clamp((lo - min(bl * 0.25, vec3(4.0))) * 0.45, -0.25 * c, 0.25 * c + 0.01), 0.0); } // crisper detail
+      if (sunP.z > 0.01) { vec2 sd = (sunP.xy - vUv); float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); vec3 sh = vec3(0.0); float w = 1.0; for (int i = 0; i < 16; i++) { vec2 u = vUv + sd * (float(i) + j) / 16.0; if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) sh += clamp(texture2D(tDiffuse, u).rgb - 1.5, 0.0, 3.0) * w; w *= 0.93; }
+        c += sh / 16.0 * sunP.z * exp(-length(sd * vec2(aspect, 1.0)) * 1.4); } // light shafts from a low sun
+      c = aces(c * exposure * 1.55); c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(0.41666)) - 0.055, step(0.0031308, c));
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, sat); c = mix(c, c * c * (3.0 - 2.0 * c), con);
+      c = c * gain + lift * (1.0 - l) + mix(vec3(-0.008, 0.001, 0.010), vec3(0.010, 0.003, -0.008), l); c *= mix(0.80, 1.0, smoothstep(0.98, 0.35, r)); c += (h(gl_FragCoord.xy + fract(time) * 91.0) - 0.5) * 0.014;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }`,
+});
+composer.addPass(finalPass);
+let resScale = Math.max(0.55, Math.min(1, profile.res || 1)); // the sharpness this device managed last time
+function applyQuality() {
+  const hi = profile.quality === 'high';
+  const sm = hi ? (PHONE ? 2048 : 4096) : 1024, fm = hi && !PHONE ? 4096 : 2048; if (env.sm !== sm) { env.sm = sm; env.setShadowSize(sm, fm); }
+  bloom.enabled = hi; wetPass.enabled = hi; wetPass.m.defines.STEPS = PHONE ? 15 : 22; wetPass.m.needsUpdate = true; wetPass.ao.defines.N = PHONE ? 6 : 9; wetPass.ao.needsUpdate = true; city.near = hi ? (PHONE ? 520 : 900) : 300; city.fine = hi ? (PHONE ? 75 : 130) : 45; for (const t of [composer.renderTarget1, composer.renderTarget2]) smooth(t); sized = false;
+}
+const smooth = (t) => { const n = profile.quality === 'high' && !lite ? (PHONE ? 2 : 4) : 0; if (t.samples !== n) { t.samples = n; t.dispose(); } };
+// Changing the size of the canvas wipes it. That only ever happens at the start of a frame, which then draws the picture
+// again before the screen shows it. Doing it after drawing, or between frames, shows as a black flash.
+let sized = false;
+function resize() {
+  const w = innerWidth, h = innerHeight; sized = true; renderer.setPixelRatio(Math.min(devicePixelRatio, profile.quality === 'high' ? (PHONE ? 1.6 : 2) : 1) * resScale); renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix(); finalPass.uniforms.aspect.value = w / h;
+}
+addEventListener('resize', () => { sized = false; });
+// keep it smooth: if frames stay slow, draw fewer pixels. It never sharpens again during a race, only before the next one,
+// so the picture cannot swing back and forth between two sizes.
+let ftAvg = 16, ftT = 0, lite = false; // lite: reflections and edge smoothing off, the last step for a slow phone
+function autoResolution(ms) {
+  if (mode !== 'race' || ms > 200 || race?.count > 0 || race?.intro > 0) return; ftAvg += (ms - ftAvg) * 0.04; ftT += ms; if (ftT < 2500) return;
+  if (ftAvg > 23 && resScale > 0.55) { profile.resTop = resScale - 0.04; resScale = Math.max(0.55, resScale - 0.18); sized = false; } else if (ftAvg > 30 && !lite) { lite = true; [composer.renderTarget1, composer.renderTarget2].forEach(smooth); } else return;
+  ftT = 0; profile.res = resScale; saveProfile();
+}
+function sharpen() { // before a race: a little sharper again when the last one ran with time to spare
+  if (ftT > 2500 && ftAvg < 18 && resScale < 1) { const top = Math.min(1, (profile.resTop || 1)); if (resScale < top) { resScale = Math.min(top, resScale + 0.08); sized = false; } else profile.resTop = Math.min(1, top + 0.02); profile.res = resScale; saveProfile(); } ftT = 0; ftAvg = 16;
+}
+
+const city = new City(scene);
+city.baking = () => env.far.shadow.needsUpdate;
+const world = new World(), show3d = new Show(scene), rings = new Rings(scene);
+trackMaterials();
+
+// ---------- reflections ----------
+// Photographs of the real surroundings taken along the track (one per frame until done); the cars reflect the nearest one.
+const probes = {
+  list: [], cam: null, cur: null,
+  reset() { this.list.forEach((p) => p.rt?.dispose()); this.list = []; this.cur = this.job = null; if (!path) return; const S = path.samples, n = PHONE ? 8 : 12; for (let i = 0; i < n; i++) { const s = S[Math.min(S.length - 1, Math.floor((i + 0.12) * S.length / n))]; this.list.push({ p: s.p.clone().addScaledVector(s.U, 1.6), rt: null }); } },
+  update() {
+    const pose = mode === 'menu' && carMesh?.visible; if ((mode !== 'race' && !pose) || !env.scene.environment || app.skip) return;
+    let best = null, bd = 1e12; for (const p of this.list) { const d = p.p.distanceToSquared(car.pos); if (d < bd) { bd = d; best = p; } }
+    const todo = this.job || (best && !best.rt ? best : pose ? null : this.list.find((p) => !p.rt)); if (todo) this.shoot(todo);
+    if (best?.rt && this.cur !== best) { this.cur = best; for (const m of [carMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh)]) this.apply(m); }
+  },
+  apply(mesh) { if (!mesh || !this.cur) return; mesh.traverse((o) => { if (!o.isMesh) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) { if (!m.defines.LOCAL_PROBE) { m.defines.LOCAL_PROBE = 1; m.needsUpdate = true; } m.envMap = this.cur.rt.texture; } }); },
+  shoot(p) {
+    if (!this.cam) { this.crt = new THREE.WebGLCubeRenderTarget(PHONE ? 128 : 256, { type: THREE.HalfFloatType, generateMipmaps: false }); this.cam = new THREE.CubeCamera(1, 9000, this.crt); }
+    // one side of the cube per frame, so taking the pictures never holds up the race
+    if (this.job !== p) { this.job = p; this.face = 0; this.cam.position.copy(p.p); this.cam.updateMatrixWorld(); if (this.cam.coordinateSystem !== renderer.coordinateSystem) { this.cam.coordinateSystem = renderer.coordinateSystem; this.cam.updateCoordinateSystem(); } this.cam.updateMatrixWorld(true); }
+    if (this.face < 6) {
+      const hide = [carMesh, ghostMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh), ...traffic.mesh, traffic.glow, guide.o].filter((m) => m?.visible); hide.forEach((m) => (m.visible = false)); const au = env.near.shadow.autoUpdate; env.near.shadow.autoUpdate = false;
+      renderer.setRenderTarget(this.crt, this.face); renderer.clear(); renderer.render(scene, this.cam.children[this.face]); renderer.setRenderTarget(null); this.face++; env.near.shadow.autoUpdate = au; hide.forEach((m) => (m.visible = true)); return;
+    }
+    this.job = null;
+    p.rt = env.pmrem.fromCubemap(this.crt.texture);
+  },
+};
+
+// ---------- track handling ----------
+const app = { scene, camera, renderer, world, city, store, $, esc, fmt, profile };
+let path = null, trackGroup = null, curTrack = null, curMats = null;
+function disposeGroup(g) { if (!g) return; scene.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+function loadTrack(track, opts = {}) {
+  disposeGroup(trackGroup);
+  const mats = curMats = trackMaterials(track.theme);
+  path = buildPath(track, { runoff: opts.runoff }); curTrack = track;
+  trackGroup = buildTrackMeshes(path, mats, opts); scene.add(trackGroup);
+  world.path = path; path.stands = planStands(path); world.setBuildings(city.cull(path)); show3d.build(path, world, track.theme || { a: '#ff7b00', b: '#00e5ff' }); rings.build(path, track.theme || { a: '#ff7b00', b: '#00e5ff' }); env.coverTrack(path); probes.reset();
+  drawMiniBase();
+  return path;
+}
+app.loadTrack = loadTrack; app.getPath = () => path;
+
+// recordings and split times made on an older layout of a track no longer fit the road
+if ((profile.layout || 0) < 2) { for (const id of ['harbor', 'skyline', 'loops', 'insane', 'grandprix', 'descent', 'rooftops', 'gravity']) store.set('ghost.' + id, null); store.set('splits', {}); profile.layout = 2; saveProfile(); }
+
+// ---------- car ----------
+if (!profile.name) profile.name = 'Driver ' + (100 + Math.floor(Math.random() * 900));
+if (!profile.realCar) { profile.car = 'vortex'; if (/^#race-/.test(location.hash)) { const any = (l) => l[Math.floor(Math.random() * l.length)]; profile.car = any(WEB ? ['brute', 'ridge'] : ['vortex', 'comet', 'brute', 'wasp', 'ridge']); (profile.custom ||= {})[profile.car] = { ...profile.custom[profile.car], color: any(['#0b5cff', '#f2b705', '#12a150', '#e8ecf2', '#ff6a1f', '#7a2cff']) }; } profile.realCar = 1; // a friend arriving by link starts in a car of their own look
+  try { localStorage.setItem('skyrush.profile', JSON.stringify(profile)); } catch { } }
+let carSpec = CARS.find((c) => c.id === profile.car) || CARS[0];
+const custom = () => ({ ...DEFAULT_CUSTOM, ...(profile.custom[carSpec.id] || {}) });
+const tune = () => ({ ...DEFAULT_TUNE, ...(profile.tune[carSpec.id] || {}) });
+const liveSpec = () => fitted(carSpec, career.ups(carSpec.id)); // the car with its bought parts
+const car = new Car(liveSpec(), tune()); car.pro = 1;
+let carMesh = null;
+function rebuildCar() {
+  if (carMesh) { scene.remove(carMesh); if (!carMesh.userData.shared) carMesh.traverse((o) => o.geometry?.dispose()); }
+  carMesh = buildCarMesh(carSpec, custom()); scene.add(carMesh); if (typeof probes === 'object') probes.cur = null;
+  car.configure(liveSpec(), tune());
+}
+rebuildCar();
+// detailed car models load in the background; the coded body shows until then
+// only the chosen car's model is downloaded (they are large); others load when picked in the garage
+function ensureModel(c) {
+  if (!c.model) return;
+  loadCarModel(c).then(() => {
+    if (carSpec !== c || carMesh.userData.shared) return;
+    rebuildCar(); if (mode === 'garage') renderGarage(); else syncCarMesh(carMesh, car);
+  }).catch((e) => { console.warn('car model failed to load, using coded body', e); if (carSpec === c && mode === 'garage') $('carCredit').textContent = 'The detailed 3D model could not load, showing the simple body.'; });
+}
+ensureModel(carSpec);
+const ghostMesh = (() => { const g = buildCarMesh(CARS[0], { ...DEFAULT_CUSTOM, neonOn: false, color: '#9fe8ff' }); g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.28; o.material.depthWrite = false; o.castShadow = false; } }); g.visible = false; scene.add(g); return g; })();
+
+// ---------- input ----------
+const keys = {}; const touch = {};
+addEventListener('keydown', (e) => {
+  if (e.target.matches?.('input,textarea,select')) return;
+  keys[e.code] = true;
+  if (mode === 'race') {
+    if (race?.intro > 0) { skipIntro(); return; }
+    if (e.code === 'KeyR') respawn();
+    if (e.code === 'KeyZ' || e.code === 'Backspace') startRewind();
+    if (e.code === 'KeyC') cycleCam();
+    if (e.code === 'KeyM') { profile.sound = !profile.sound; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); }
+    if (e.code === 'Escape' || e.code === 'KeyP') pause(true);
+    if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  } else if (mode === 'paused' && e.code === 'Escape') pause(false);
+});
+addEventListener('keyup', (e) => (keys[e.code] = false));
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+document.querySelectorAll('#touch button').forEach((b) => {
+  const k = b.dataset.k;
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); touch[k] = true; b.classList.add('down'); if (k === 'reset') respawn(); if (k === 'cam') cycleCam(); if (k === 'rew') startRewind(); if (k === 'pause') { touch[k] = false; b.classList.remove('down'); pause(true); } });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { touch[k] = false; b.classList.remove('down'); });
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+});
+{ // arrow buttons: one touch area, so a thumb can roll from one arrow to the other without lifting
+  const pad = $('steerPad'), L = $('tL'), R = $('tR'); let id = null;
+  const set = (e) => { const r = pad.getBoundingClientRect(); const left = e.clientX < r.left + r.width / 2; touch.steer = left ? 1 : -1; L.classList.toggle('down', left); R.classList.toggle('down', !left); };
+  pad.addEventListener('pointerdown', (e) => { e.preventDefault(); id = e.pointerId; pad.setPointerCapture?.(id); touch.steering = true; set(e); });
+  pad.addEventListener('pointermove', (e) => { if (e.pointerId === id) set(e); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, (e) => { if (e.pointerId !== id) return; id = null; touch.steering = false; touch.steer = 0; L.classList.remove('down'); R.classList.remove('down'); });
+  pad.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+if (matchMedia('(pointer:coarse)').matches) { $('touch').classList.add('on'); document.body.classList.add('touchmode'); }
+let padPrev = {};
+const wheel = new Wheel();
+function readInput(dt = 1 / 60) {
+  const k = (...c) => c.some((x) => keys[x]);
+  const inp = {
+    throttle: k('KeyW', 'ArrowUp') || touch.gas ? 1 : 0, brake: k('KeyS', 'ArrowDown') || touch.brake ? 1 : 0,
+    steer: touch.steering ? touch.steer : (k('KeyA', 'ArrowLeft') ? 1 : 0) - (k('KeyD', 'ArrowRight') ? 1 : 0),
+    handbrake: k('Space') || !!touch.hb, nitro: k('ShiftLeft', 'ShiftRight', 'KeyN') || !!touch.nitro, yaw: (k('KeyQ') ? 1 : 0) - (k('KeyE') ? 1 : 0),
+  };
+  const gp = navigator.getGamepads?.()[0];
+  if (gp) {
+    const ax = gp.axes[0] || 0; if (Math.abs(ax) > 0.12) { inp.steer = -ax; inp.analog = true; }
+    const rt = gp.buttons[7]?.value || 0, lt = gp.buttons[6]?.value || 0;
+    inp.throttle = Math.max(inp.throttle, rt); inp.brake = Math.max(inp.brake, lt); if (gp.buttons[0]?.pressed || gp.buttons[5]?.pressed) inp.nitro = true; // A (or RB): boost
+    if (gp.buttons[1]?.pressed) inp.handbrake = true; // B: handbrake
+    const ay = gp.axes[1] || 0; if (Math.abs(ay) > 0.3 && car.contacts === 0) { inp.throttle = Math.max(0, -ay); inp.brake = Math.max(0, ay); }
+    if (gp.buttons[3]?.pressed && !padPrev.y) respawn(); if (gp.buttons[4]?.pressed && !padPrev.lb) startRewind();
+    if (gp.buttons[9]?.pressed && !padPrev.start) pause(mode === 'race');
+    padPrev = { on: gp.buttons.some((b) => b.pressed) || Math.abs(ax) > 0.12 || padPrev.on, lb: gp.buttons[4]?.pressed, y: gp.buttons[3]?.pressed, start: gp.buttons[9]?.pressed };
+  }
+  // buttons and keys are on/off, so the wheel eases in and out. The game never steers or brakes for the player
+  if (!inp.analog) inp.steer = wheel.turn(inp.steer, car.vel.length(), car.dd !== 0, dt); else wheel.set(inp.steer);
+  if (race && !race.done) { readRoad(car, path, race.idx, _v); if (profile.autoGas && race.count <= 0 && car.contacts > 0 && !inp.brake) inp.throttle = 1; }
+  return inp;
+}
+
+// ---------- audio ----------
+let audio = null, songN = Math.floor(Math.random() * 4);
+function initAudio() { if (audio) { audio.ctx.resume?.(); return; } try { audio = new Sound(); audio.volumes(profile.fx, profile.sound ? profile.mus : 0); audio.setCar(carSpec.id); audio.music.play(songN, 0.12); } catch (e) { console.warn('no sound', e); audio = null; } }
+document.addEventListener('visibilitychange', () => { if (!audio) return; if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume(); });
+const ear = { p: new THREE.Vector3(), r: new THREE.Vector3() }, world3 = { listener: ear };
+function updateAudio(inp, dt = 1 / 60) {
+  if (!audio) return; const racing = mode === 'race' && !(race?.intro > 0) || mode === 'replay' && !replay.paused; ear.p.copy(camera.position); ear.r.setFromMatrixColumn(camera.matrixWorld, 0); const M = audio.music, w = world3;
+  if (mode === 'race') { const s = path.samples[race.idx], half = path.W / 2, lat = Math.abs(_v.subVectors(car.pos, s.p).dot(s.R)); w.pipe = !!s.pipe; w.echo = env.p.night > 0.2 && car.pos.y < 25; w.wet = env.p.wet; w.kerb = car.contacts > 1 && !s.pipe && lat > half - 1.5 && lat < half + 0.4; const near = Math.min(...[0, ...path.cps].map((i) => path.samples[i].p.distanceTo(car.pos))); w.crowd = race.count > 0 || race.done ? 1 : Math.max(0, 1 - near / 110) * 0.7; w.siren = police.units.length && !race.done ? Math.max(0, 1 - (police.close ?? 200) / 260) : 0;
+    M.energy += ((race.count > 0 ? 0.3 : race.done ? 0.35 : Math.min(1, 0.5 + car.speed / 160 + (skills.s.mult > 2 ? 0.12 : 0) + (car.nitroOn ? 0.1 : 0))) - M.energy) * Math.min(1, dt * 0.8); M.muffle = race.rew > 0; } else { M.muffle = mode === 'paused'; M.energy += ((mode === 'garage' ? 0.24 : 0.14) - M.energy) * Math.min(1, dt); }
+  if (mode === 'replay') { _v.subVectors(car.pos, camera.position); const d = Math.max(1, _v.length()); w.near = Math.max(0.12, 1 / (1 + (d / 26) ** 1.4)); w.dop = 1 / (1 + Math.max(-0.35, Math.min(0.35, _v.dot(car.vel) / d / 343))); } else { w.near = 1; w.dop = 1; }
+  audio.update(profile.sound && racing, car, inp, w, dt);
+}
+const cue = (...a) => { if (audio && profile.sound) audio.tone(...a); };
+
+// ---------- screens ----------
+let mode = 'menu';
+const screens = ['menu', 'mp', 'tracks', 'career', 'photo', 'garage', 'settings', 'hud', 'pause', 'results', 'replay', 'ed'];
+function show(name) { if (name !== 'hud') document.body.classList.remove('cine'); if (name !== 'garage') showroom.show(null, false); screens.forEach((s) => $(s).classList.toggle('on', s === name)); }
+document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
+function go(where) {
+  initAudio();
+  if (where !== 'garage') $('gNext').style.display = 'none'; else audio?.setCar(carSpec.id);
+  if (where !== 'garage' && where !== 'mp' && net.code) mpLeave();
+  clearBots(); traffic.stop(); police.stop(); guide.o.visible = false; if (where === 'mp') { mode = 'menu'; show('mp'); menuTrack(); net.connect(); renderMp(); }
+  $('gLobby').style.display = net.code && where === 'garage' ? '' : 'none';
+  if (where !== 'garage') { pendingTrack = null; }
+  if (where === 'career') { mode = 'menu'; show('career'); renderCareer($('careerBody'), careerCtx); }
+  if (where === 'menu') { mode = 'menu'; show('menu'); $('mWallet').innerHTML = badge(career); { const e = career.next(); $('mNext').textContent = e ? `Next: ${e.name}` : 'Every medal won'; } ghostMesh.visible = false; menuTrack(); }
+  if (where === 'tracks') { mode = 'menu'; show('tracks'); renderTrackList(); }
+  renderTimes(); renderDiff(); if (where === 'garage') { mode = 'garage'; show('garage'); renderGarage(); }
+  if (where === 'settings') { mode = 'menu'; show('settings'); }
+  if (where === 'editor') { mode = 'editor'; show('ed'); editor.enter(); }
+}
+app.go = go; app.show = show; app.setMode = (m) => (mode = m);
+function menuTrack() { if (!curTrack) loadTrack(PRESETS[2]); heroPose(); }
+// behind the main menu the chosen car stands on the start line of the last track, engine running, with the city around it
+let hero = null;
+function heroPose() { const i = Math.min(path.samples.length - 2, 34); placeAt(i, 0, 0.6); for (let k = 0; k < 200; k++) { car.step(DT, HOLD, world); car.park(); } car.steer = 0.32; hero = { p: car.pos.clone(), f: car.fw(new THREE.Vector3()), path }; }
+function heroCam(dt) {
+  if (hero?.path !== path) heroPose(); carMesh.visible = true; car.hit = null; syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); const tall = camera.aspect < 0.9, a = Math.atan2(hero.f.x, hero.f.z) + 0.62 + 0.34 * Math.sin(menuT * 0.16), d = (tall ? 9.6 : 6.4) + 0.5 * Math.sin(menuT * 0.11);
+  camera.up.set(0, 1, 0); camera.fov = tall ? 52 : 38; camera.position.set(hero.p.x + Math.sin(a) * d, hero.p.y + 0.62 + 0.25 * Math.sin(menuT * 0.13), hero.p.z + Math.cos(a) * d); camera.lookAt(hero.p.x, hero.p.y + 0.25, hero.p.z);
+  const r = $($('mp').classList.contains('on') ? 'mp' : 'menu').querySelector('.panel').getBoundingClientRect(); if (tall) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - Math.max(innerHeight * 0.13, r.top * 0.62), innerWidth, innerHeight); else camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight);
+  car.fw(_fw); car.up(_up); fx.car(car, carMesh, { throttle: 0, brake: 1 }, dt, 'p', false); for (const b of carMesh.userData.fx?.beam || []) b.visible = false; if (env.p.night > 0.2) { const H = U.head.value; H[3] = 1; _d.copy(car.pos).addScaledVector(_fw, carSpec.look.l / 2 + 0.1); H[0] = _d.x; H[1] = _d.y; H[2] = _d.z; _d.copy(_fw).addScaledVector(_up, -0.045).normalize(); U.headDir.value.set([_d.x, _d.y, _d.z]); } env.follow(car.pos); fx.update(dt, renderer.domElement.height, sunTint);
+}
+
+// track list
+const userTracks = () => store.get('tracks', []);
+app.userTracks = userTracks; app.saveUserTracks = (l) => store.set('tracks', l);
+const careerCtx = { career, esc, presets: PRESETS, pick: (ev) => pickEvent(ev) };
+function pickEvent(ev) { const t = PRESETS.find((p) => p.id === ev.track), o = { type: ev.type, ev, laps: ev.laps, oncoming: ev.oncoming, traffic: ev.traffic, bots: { race: 3, traffic: 3, knockout: 3, duel: 1, wreck: 5 }[ev.type] || 0 }; app.setTime(ev.time); offer(t, o); }
+function offer(t, o, head = '') { // the garage step before a race: what it is, what it takes to win, and the car
+  const b = buildPath(t), laps = b.closed ? Math.max(1, (o.laps || t.laps) | 0) : 1, T = targets(o.type, b, laps, o.bots), ev = o.ev;
+  pickCarFor(t, `${head}<div class="evpic"${pic(t)}><div class="k" style="display:flex;gap:6px;align-items:center;color:var(--cy);font-weight:600">${icon(o.type)}${TYPES[o.type].name}</div><h3 style="font-size:24px">${esc(ev ? ev.name : t.name)}</h3><div class="muted" style="font-size:14px">${ev ? esc(t.name) + '. ' : ''}${TYPES[o.type].desc}</div></div>${goalsHtml(T, ev ? career.d.stars[ev.id] || 0 : 0, fmt)}`, 'Start', o);
+}
+const quick = () => { const type = TYPES[profile.qType] ? profile.qType : 'race'; return { type, bots: type === 'duel' ? 1 : type === 'knockout' ? Math.max(2, profile.grid) : type === 'wreck' ? 5 : type === 'race' || type === 'traffic' ? profile.grid : 0 }; };
+const seg = (el, opts, cur, on) => { el.innerHTML = opts.map(([k, n]) => `<button class="${k === cur ? 'sel' : ''}" aria-pressed="${k === cur}" data-k="${k}">${n}</button>`).join(''); el.querySelectorAll('button').forEach((b, i) => (b.onclick = () => on(opts[i][0]))); };
+function renderDiff() { document.querySelectorAll('.diff').forEach((e) => seg(e, [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard'], ['expert', 'Expert']], profile.diff, (k) => { profile.diff = k; saveProfile(); renderDiff(); })); }
+function renderTrackList() {
+  const q = quick(); seg($('qType'), Object.entries(TYPES).map(([k, v]) => [k, icon(k) + v.name]), q.type, (k) => { profile.qType = k; saveProfile(); const x = $('qType').scrollLeft; renderTrackList(); $('qType').scrollLeft = x; }); $('qDesc').textContent = TYPES[q.type].desc;
+  $('qGridRow').style.display = ['race', 'traffic', 'knockout'].includes(q.type) ? '' : 'none'; seg($('qGrid'), [1, 2, 3, 4, 5].map((n) => [n, n]), profile.grid, (n) => { profile.grid = n; saveProfile(); renderTrackList(); }); renderDiff();
+  const roads = !['traffic', 'getaway'].includes(q.type) ? null : (t) => { const p = buildPath(t), o = openRoad(p); return o.filter((x) => x > 130).length / o.length > 0.4; }; // traffic and police need ordinary road
+  const all = [...PRESETS.map((t) => ({ t, user: false })), ...userTracks().map((t) => ({ t, user: true }))].filter(({ t }) => !roads || roads(t));
+  renderTracks($('trackList'), { list: all, best: store.get('best', {}), fmt, esc, act(a, t, user) {
+    if (a === 'race') offer(t, quick());
+    if (a === 'edit') { mode = 'editor'; show('ed'); editor.enter(user ? t : { ...structuredClone(t), id: 'custom-' + Date.now().toString(36), name: t.name + ' (copy)', kind: 'Custom' }); }
+    if (a === 'del') { app.saveUserTracks(userTracks().filter((x) => x.id !== t.id)); renderTrackList(); }
+  } });
+}
+$('importBtn').addEventListener('click', () => modal({ title: 'Import a shared track', text: 'Paste a track code that someone shared with you (from Share / export in the track builder).', value: '', ok: 'Import',
+  onOk: (v) => { const t = parseTrack(v); if (!t) return 'That does not look like a track code.'; const l = userTracks().filter((x) => x.id !== t.id); l.push(t); app.saveUserTracks(l); renderTrackList(); } }));
+function parseTrack(v) {
+  try { const t = JSON.parse(v.trim()); if (!Array.isArray(t.pieces) || !t.start) return null;
+    t.id = t.id && String(t.id).startsWith('custom-') ? t.id : 'custom-' + Date.now().toString(36); t.kind = 'Custom'; t.name = String(t.name || 'Imported track').slice(0, 60); return t; } catch { return null; }
+}
+app.parseTrack = parseTrack;
+
+// modal
+let modalCfg = null;
+function modal(cfg) {
+  modalCfg = cfg; $('mTitle').textContent = cfg.title; $('mText').textContent = cfg.text || ''; $('mArea').value = cfg.value || ''; $('mNote').textContent = '';
+  $('mArea').readOnly = !cfg.onOk; $('mOk').style.display = cfg.onOk ? '' : 'none'; $('mOk').textContent = cfg.ok || 'OK'; $('modal').classList.add('on');
+}
+app.modal = modal;
+$('mCancel').onclick = () => $('modal').classList.remove('on');
+$('mOk').onclick = () => { const err = modalCfg.onOk($('mArea').value); if (err) $('mNote').textContent = err; else $('modal').classList.remove('on'); };
+$('mCopy').onclick = async () => { try { await navigator.clipboard.writeText($('mArea').value); $('mNote').textContent = 'Copied.'; } catch { $('mArea').select(); $('mNote').textContent = 'Press Ctrl+C to copy.'; } };
+
+// ---------- garage ----------
+const garagePos = new THREE.Vector3(2600, 0.5, 2600);
+const showroom = new Showroom(scene, env, garagePos);
+function staticPose() { // car resting on the platform with static sag
+  const rest = car.wheels[0].rest, sag = (car.mass * 9.81 / 4) / car.wheels[0].k;
+  const ground = car.wheels[0].local.y - (rest - sag) - car.spec.wheelR;
+  car.pos.copy(garagePos).y -= ground; car.q.identity(); car.steer = 0;
+  car.wheels.forEach((w) => (w.len = rest - sag));
+}
+const TUNES = [
+  ['power', 'Engine power', 0.7, 1.25, 0.01, 'More power, harder to put down in corners.'],
+  ['stiff', 'Spring stiffness', 0.5, 2, 0.05, 'Stiff: sharp and flat. Soft: absorbs landings and bumps.'],
+  ['damp', 'Damping', 0.5, 2, 0.05, 'How quickly bounces settle after jumps.'],
+  ['height', 'Ride height (m)', -0.1, 0.2, 0.01, 'Higher clears big drops; lower is more stable.'],
+  ['downforce', 'Downforce', 0, 2.5, 0.05, 'Presses the car into banks and loops at speed. Costs nothing here.'],
+  ['grip', 'Tyre grip', 0.8, 1.2, 0.01, 'Lower makes the car slide and drift.'],
+  ['steer', 'Steering', 0.6, 1.4, 0.05, 'Steering lock and response.'],
+];
+function renderGarage() {
+  staticPose(); syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); showroom.show(carMesh, true);
+  $('carName').textContent = carSpec.name; const ls = liveSpec(), rt = rating(ls); $('carRate').innerHTML = `<span class="rate"><b class="${rt.c}">${rt.c}</b><span>${rt.n}</span></span>`; $('gCr').textContent = career.d.credits.toLocaleString('en') + ' cr'; renderParts($('partsBody'), { career, spec: carSpec, buy(k) { if (career.buy(carSpec.id, k)) { cue([660, 880, 1320], 0.18, 0.16, 0.06); car.configure(liveSpec(), tune()); renderGarage(); } } }); $('carBlurb').textContent = carSpec.blurb;
+  $('carCredit').textContent = carSpec.model ? (carMesh.userData.shared ? carSpec.model.credit : 'Loading the detailed 3D model…') : '';
+  const st = [['Power', ls.power / 780], ['Grip', (ls.grip - 0.9) / 0.72], ['Downforce', ls.downforce / 3.1], ['Lightness', 1.25 - ls.mass / 1900], ['Brakes', (ls.brake - 0.7) / 0.9]];
+  $('carStats').innerHTML = st.map(([n, v]) => `<div class="stat"><span>${n}</span><div class="bar"><i style="width:${Math.round(Math.min(1, v) * 100)}%"></i></div></div>`).join('');
+  const c = custom();
+  $('paints').innerHTML = PAINTS.map((p) => `<button class="sw${p === c.color ? ' sel' : ''}" style="background:${p}" data-p="${p}" aria-label="Paint ${p}"></button>`).join('');
+  $('paints').querySelectorAll('button').forEach((b) => (b.onclick = () => setCustom({ color: b.dataset.p })));
+  $('pColor').value = c.color; $('pAccent').value = c.accent; $('pRims').value = c.rims; $('pNeonC').value = c.neon;
+  $('pFinish').innerHTML = Object.entries(FINISHES).map(([k, v]) => `<option value="${k}"${k === c.finish ? ' selected' : ''}>${v}</option>`).join('');
+  $('pSpoiler').checked = c.spoiler; $('pNeon').checked = c.neonOn;
+  const t = tune();
+  $('tuning').innerHTML = TUNES.map(([k, n, a, b, s, d]) => `<div class="tune"><label for="t_${k}">${n}</label><input type="range" id="t_${k}" min="${a}" max="${b}" step="${s}" value="${t[k]}"><span id="tv_${k}">${(+t[k]).toFixed(2)}</span><small>${d}</small></div>`).join('');
+  TUNES.forEach(([k]) => ($(`t_${k}`).oninput = (e) => { const v = +e.target.value; $(`tv_${k}`).textContent = v.toFixed(2); profile.tune[carSpec.id] = { ...tune(), [k]: v }; saveProfile(); car.configure(liveSpec(), tune()); staticPose(); syncCarMesh(carMesh, car); showroom.show(carMesh, true); }));
+}
+function setCustom(patch) { profile.custom[carSpec.id] = { ...custom(), ...patch }; saveProfile(); rebuildCar(); renderGarage(); }
+$('pColor').oninput = (e) => setCustom({ color: e.target.value });
+$('pAccent').oninput = (e) => setCustom({ accent: e.target.value });
+$('pRims').oninput = (e) => setCustom({ rims: e.target.value });
+$('pNeonC').oninput = (e) => setCustom({ neon: e.target.value });
+$('pFinish').onchange = (e) => setCustom({ finish: e.target.value });
+$('pSpoiler').onchange = (e) => setCustom({ spoiler: e.target.checked });
+$('pNeon').onchange = (e) => setCustom({ neonOn: e.target.checked });
+$('tuneReset').onclick = () => { delete profile.tune[carSpec.id]; saveProfile(); car.configure(liveSpec(), tune()); renderGarage(); };
+const pickCar = (d) => { const i = (CARS.indexOf(carSpec) + d + CARS.length) % CARS.length; carSpec = CARS[i]; profile.car = carSpec.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(carSpec); audio?.setCar(carSpec.id); };
+$('carPrev').onclick = () => pickCar(-1); $('carNext').onclick = () => pickCar(1);
+
+// time of day: day, sunset or night, chosen beside the car or in the track list
+function renderTimes() { document.querySelectorAll('.times').forEach((e) => { e.innerHTML = Object.entries(SKIES).map(([k, v]) => `<button class="sm${env.key === k ? ' sel' : ''}" data-t="${k}" aria-pressed="${env.key === k}">${v.name}</button>`).join(''); e.querySelectorAll('button').forEach((b) => (b.onclick = () => { app.setTime(b.dataset.t); renderTimes(); })); }); }
+// settings
+$('sQuality').value = profile.quality; $('sUnits').value = profile.units; $('sGhost').checked = profile.ghost; $('sSound').checked = profile.sound; $('sBuzz').checked = profile.buzz !== false; $('sTags').checked = profile.tags !== false; $('sTurns').checked = profile.turns !== false; $('sTurns').onchange = (e) => { profile.turns = e.target.checked; saveProfile(); };
+$('sQuality').onchange = (e) => { profile.quality = e.target.value; saveProfile(); applyQuality(); };
+$('sUnits').onchange = (e) => { profile.units = e.target.value; saveProfile(); };
+for (const [id, k, num] of [['sLine', 'line', 1], ['sAGas', 'autoGas'], ['sIntro', 'intro'], ['sFx', 'fx', 1], ['sMus', 'mus', 1]]) { const e = $(id); if (e.type === 'checkbox') e.checked = !!profile[k]; else e.value = profile[k]; e.oninput = () => { profile[k] = num ? +e.value : e.checked; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); }; }
+$('sGhost').onchange = (e) => { profile.ghost = e.target.checked; saveProfile(); };
+$('sBuzz').onchange = (e) => { profile.buzz = e.target.checked; saveProfile(); if (profile.buzz) navigator.vibrate?.(30); }; $('sTags').onchange = (e) => { profile.tags = e.target.checked; saveProfile(); };
+$('sSound').onchange = (e) => { profile.sound = e.target.checked; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); };
+
+// ---------- race ----------
+let race = null, camMode = 0, acc = 0;
+// cameras: 0 chase, 1 hood (looking over the bonnet), 2 far chase, 3 bumper
+const CAM_NAMES = ['Chase camera', 'Hood camera', 'Far chase camera', 'Bumper camera'];
+function cycleCam() { camMode = (camMode + 1) % 4; snapCam = true; flash(CAM_NAMES[camMode], 0.9); }
+const DT = 1 / 240;
+function sampleFrameQuat(s) { const left = s.R.clone().negate(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(left, s.U, s.T)); }
+function placeAt(idx, speed, lat = 0) {
+  const s = path.samples[Math.max(0, Math.min(path.samples.length - 1, idx))];
+  car.reset(s.p.clone().addScaledVector(s.U, 1.1).addScaledVector(s.R, lat), sampleFrameQuat(s), speed);
+  camUp.copy(s.U); snapCam = true;
+}
+// ---------- bots ----------
+let bots = [];
+const traffic = new Traffic(scene, city.mats.prop, null), guide = new LineGuide(scene), rewind = new Rewind(), director = new Director(camera);
+const skills = new Skills({ car, on: skillPop }), replay = (app.replay = new Replay()), MOMENTS = { Takedown: 9, 'Stuck the landing': 8, Loop: 5, 'Insane drift': 6, 'Huge drift': 5, 'Great drift': 3, Overtake: 3, 'Near miss': 2, 'Paint swap': 3, 'Big air': 4 };
+// how hard the rivals drive: pace, where they aim to be around the player (metres), and how far the game may help them stay there
+const LEVELS = { easy: { skill: 0.9, goal: [-6, -24, -42, -60, -75], min: 0.78, max: 1.3 }, normal: { skill: 1, goal: [18, 2, -14, -30, -46], min: 0.86, max: 1.5 }, hard: { skill: 1.03, goal: [40, 22, 5, -12, -30], min: 0.93, max: 1.6 }, expert: { skill: 1.06, goal: [75, 50, 28, 8, -12], min: 0.98, max: 1.75 } };
+function clearBots() { bots.forEach((b) => b.dispose()); bots = []; if (race) race.bots = []; }
+const BOT_CARS = ['brute', 'ridge', 'comet', 'aurora', 'wasp', 'vortex'];
+function spawnBots(n, gridIdx, duel) {
+  const D = LEVELS[profile.diff] || LEVELS.normal;
+  const pool = BOT_CARS.filter((id) => id !== carSpec.id).map((id) => CARS.find((c) => c.id === id)).filter(Boolean);
+  const slots = [[gridIdx, 3.3], [gridIdx - 12, -3.3], [gridIdx - 12, 3.3], [gridIdx - 24, -3.3], [gridIdx - 24, 3.3]];
+  for (let i = 0; i < n; i++) {
+    const b = new Bot(pool[i % pool.length], i, path, world, scene, ([1.0, 0.96, 0.92, 0.9, 0.88][i] ?? 0.88) * D.skill * (duel ? 1.03 : 1)); b.goal = D.goal[i] + (duel ? 14 : 0); b.levels = D; if (duel && CARS.length) b.name = duel;
+    b.foe = car; b.wait = b.way.react * (0.7 + Math.random() * 0.6); b.addTag(); b.lane = slots[i][1] * 0.25; b.place(Math.max(1, slots[i][0]), slots[i][1]); syncCarMesh(b.mesh, b.car); bots.push(b);
+  }
+  const cars = [car, ...bots.map((b) => b.car)]; for (const b of bots) b.setRivals(cars);
+}
+function carMaterials(mesh) { // sets the car up for local reflections and lists its textures
+  const tex = new Set(); mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) { if (t.isMeshStandardMaterial) { if (!t.defines.LOCAL_PROBE) { t.defines.LOCAL_PROBE = 1; t.needsUpdate = true; } if (probes.cur) t.envMap = probes.cur.rt.texture; } for (const k in t) if (t[k]?.isTexture && !t[k].isRenderTargetTexture) tex.add(t[k]); } });
+  return tex;
+}
+Bot.prepare = async (mesh) => {
+  for (const t of carMaterials(mesh)) { renderer.initTexture(t); await new Promise((r) => setTimeout(r, 30)); }
+  for (const map of [probeMap(), null]) { if (!probes.cur || map) setEnv(mesh, map || null); const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); const done = renderer.compileAsync(mesh, camera, scene); renderer.setRenderTarget(rt); await done; }
+  if (probes.cur) setEnv(mesh, probes.cur.rt.texture);
+};
+// cars switch from the sky's reflections to local ones a moment into the race; that needs its own shader, so it is built ahead with a stand-in picture
+let standIn = null;
+function probeMap() { if (!standIn) { const c = new THREE.WebGLCubeRenderTarget(PHONE ? 128 : 256, { type: THREE.HalfFloatType, generateMipmaps: false }); standIn = env.pmrem.fromCubemap(c.texture).texture; c.dispose(); } return standIn; }
+function setEnv(mesh, map) { mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) if (t.isMeshStandardMaterial) t.envMap = map; }); }
+// build every shader and redraw the city shadows during the countdown, so nothing new has to be prepared at speed
+function warmUp() {
+  probes.cur = null; fx.dress(carMesh, carSpec); for (const b of [...bots, ...police.units]) if (b.car && b.mesh) fx.dress(b.mesh, b.car.spec); /* flames and glows are part of what gets built ahead */ const cars = [carMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh)].filter(Boolean); for (const m of cars) carMaterials(m);
+  const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); for (const map of [probeMap(), null]) { for (const m of cars) setEnv(m, map); if (map) for (const m of cars) renderer.compile(m, camera, scene); else renderer.compile(scene, camera); } renderer.setRenderTarget(rt);
+}
+let lineWas = null;
+function startRace(track, opts = {}) {
+  if (opts.laps) track = { ...track, laps: opts.laps };
+  sharpen(); initAudio(); clearBots(); traffic.stop(); police.stop(); loadTrack(track, { runoff: !opts.fromPiece }); const spec = liveSpec(); car.configure(spec, tune()); car.assist = 1;
+  const mp = opts.mp || null, nb = mp ? mp.others.length : opts.test ? 0 : (opts.bots | 0), type = opts.test ? 'time' : opts.type || (nb ? 'race' : 'time'), ev = opts.ev || null;
+  const startIdx = opts.fromPiece != null ? Math.max(0, path.pieceRange[opts.fromPiece]?.[0] ?? 0) : nb || type === 'getaway' ? 42 : 2;
+  const order = [...path.cps.filter((i) => i > startIdx || path.closed && i > 50), path.finish], laps = path.closed ? Math.max(1, track.laps | 0) : 1;
+  race = { track, opts, type, ev, t: 0, lap: 1, laps, order, next: 0, idx: startIdx, lastCp: startIdx, count: opts.test ? 0.6 : 3.2, done: false, test: !!opts.test, mp, T: targets(type, path, laps, nb), plan: planSpeeds(path, spec, 0.93 * tune().grip, racingLine(path)), splits: [], lapTimes: [], rewinds: mp ? 0 : 3, rew: 0, rate: 1, rev: 0.16, hits: 0, wrong: 0, place: 0,
+    intro: profile.intro && !mp && !opts.test && !opts.fromPiece && !app.lite ? INTRO : 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, best: store.get('best', {})[track.id], bestSplits: store.get('splits', {})[track.id] || [], ghost: (type === 'time' && !opts.test && profile.ghost) ? store.get('ghost.' + track.id, null) : null, msgT: 0, bots };
+  if (opts.fromPiece) race.next = order.findIndex((i) => i > startIdx); if (race.next < 0) race.next = order.length - 1;
+  if (mp) { const [si, sl] = mpSlot(startIdx, mp.slot); placeAt(si, 0, sl); race.idx = si; } else placeAt(startIdx, opts.fromPiece ? 15 : 0, nb ? -3.3 : 0); car.lastSample = path.samples[startIdx]; car.nitro = 1;
+  if (mp) spawnMates(mp, startIdx); else if (nb) spawnBots(nb, startIdx, type === 'duel' ? (ev?.name || 'Vex') : null);
+  if (type === 'getaway') police.start({ path, world, spec: CARS.find((c) => c.id === 'brute'), n: PHONE ? 2 : 3, skill: 1.02 * (LEVELS[profile.diff] || LEVELS.normal).skill, car, idx: startIdx });
+  const seed = track.pieces.length + laps; if (type === 'traffic') traffic.start(path, { density: 1.25, oncoming: !!opts.oncoming || track.kind === 'Highway' && !opts.ev, seed }); else if (type === 'getaway') traffic.start(path, { density: 0.55, blocks: true, seed }); else if (opts.traffic) traffic.start(path, { density: 0.8, seed });
+  for (const b of bots) b.traffic = traffic;
+  events.setup(race, X); if (!mp) takedowns.start(bots, car, type === 'wreck' ? (b) => b.place(Math.max(2, race.idx - 45), b.lane > 0 ? 3 : -3, Math.min(62, car.speed + 9)) : null); if (type === 'wreck') bots.forEach((b, i) => { b.goal = [16, 6, -4, -12, -22][i]; b.levels = { min: 0.72, max: 1.75 }; }); car.paint = custom().color; car.wrecked = false; skills.reset(); skills.only = type === 'drift' ? 'drift' : ''; rewind.clear(); replay.clear(); lineWas = path;
+  audio?.setCar(carSpec.id); audio?.setRivals([...bots, ...police.units].map((b) => ({ id: b.spec.id, car: b.car }))); if (audio) audio.music.play(++songN, 0.3);
+  warmUp(); fx.clear(); probes.cur = null; $('pops').innerHTML = ''; $('msg').innerHTML = ''; $('chain').className = ''; $('split').className = ''; showroom.show(null, false);
+  mode = 'race'; show('hud'); board.key = ''; $('hud').classList.toggle('solo', !nb); $('hPos').textContent = '';
+  $('hint').textContent = race.test ? 'Esc: back to the builder · R: respawn' : 'Shift: boost · Z: rewind · R: respawn · C: camera · Esc: pause'; $('tRew').style.display = race.test || mp ? 'none' : '';
+  $('intro').innerHTML = `<span class="k">${icon(type)}${TYPES[type].name}${laps > 1 ? ` · ${laps} laps` : ''}</span><h2>${esc(ev ? ev.name : track.name)}</h2><p>${ev ? esc(track.name) + '. ' : ''}${TYPES[type].desc}</p>${nb && !mp ? (() => { const r = mainRival(), v = r && career.versus(r.name); return r && v.w + v.l ? `<p class="riv"><i style="background:${r.custom.color}"></i>${esc(r.name)}: ${rivalry(r.name).toLowerCase()}</p>` : ''; })() : ''}${race.test ? '' : goalsHtml(race.T, ev ? career.d.stars[ev.id] || 0 : 0, fmt)}`; cine(race.intro > 0); $('intro').classList.toggle('on', race.intro > 0);
+  highlightGate();
+}
+app.startRace = startRace;
+function cine(on) { document.body.classList.toggle('cine', on); $('bars').classList.toggle('on', on); }
+function skipIntro() { if (race?.intro > 0) { race.intro = 0.001; } }
+addEventListener('pointerdown', () => { if (mode === 'race' && race?.intro > 0 && race.intro < INTRO - 0.4) skipIntro(); });
+// what the event rules may see and do
+const X = { car, skills, police: null, get bots() { return bots; }, get path() { return path; }, get idx() { return race.idx; }, fmt, cue: (...a) => cue(...a), flash: (...a) => flash(...a), progress: () => playerProgress(), finish: () => finish(), split: (h) => split(h), fail: (why, place) => finish(why, place), trap(v, par) { pop(`${profile.units === 'mph' ? Math.round(v / 1.609) + ' mph' : v + ' km/h'}`, v >= par ? 'Flying' : 'Trap'); cue([880, 1320], 0.2, 0.18); } };
+function respawn() {
+  if (mode !== 'race' || !race || race.done || race.count > 0) return; skills.lose();
+  placeAt(race.lastCp, race.lastCp > 45 ? 22 : 0); race.idx = race.lastCp; car.lastSample = path.samples[race.lastCp]; flash('Respawned', 0.8);
+}
+// ---------- rewind ----------
+const W = { car, get bots() { return [...bots, ...police.units]; }, get race() { return race; }, extra: () => ({ sk: { ...skills.s, count: { ...skills.s.count } }, tr: traffic.on ? traffic.save() : null, po: police.units.length ? police.save() : null, s: structuredClone(race.s), hits: race.hits }), restore(e) { skills.s = { ...e.sk, count: { ...e.sk.count } }; if (e.tr) traffic.load(e.tr); if (e.po) police.load(e.po); race.s = structuredClone(e.s); race.hits = e.hits; } };
+function startRewind() {
+  if (mode !== 'race' || !race || race.done || race.test || race.count > 0 || race.rew > 0 || race.rewinds < 1 || rewind.seconds < 1) return; race.rewinds--; race.rew = 1.1; $('rwd').classList.add('on'); $('msg').innerHTML = ''; audio?.whoosh(0.7);
+}
+function rewindStep(dt) { // at least a second of tape, and on for as long as the button is held
+  const more = rewind.back(dt * 2.4, W); replay.rewound(dt * 2.4); race.rew -= dt; if ((keys.KeyZ || keys.Backspace || touch.rew) && more) race.rew = Math.max(race.rew, 0.06); if (race.rew <= 0 || !more) { race.rew = 0; race.soft = 0.7; snapCam = true; acc = 0; wheel.set(0); $('rwd').classList.remove('on'); highlightGate(); audio?.whoosh(0.6, true); }
+  for (const b of W.bots) syncCarMesh(b.mesh, b.car); race.idx = findIdx(race.idx, 400);
+}
+function findIdx(from, span = 40) { const S = path.samples, n = S.length; let best = from, bd = 1e12; for (let k = -span; k <= span; k++) { let i = from + k; if (path.closed) i = ((i % n) + n) % n; else if (i < 0 || i >= n) continue; const d = S[i].p.distanceToSquared(car.pos); if (d < bd) { bd = d; best = i; } } return best; }
+function flash(text, t = 1.4, sub = '') { if (race?.intro > 0) return; $('msg').innerHTML = esc(text) + (sub ? `<small>${esc(sub)}</small>` : ''); $('hud').classList.remove('down'); race && (race.msgT = t); }
+function highlightGate() {
+  if (!path.cpMeshes) return; const nextIdx = race.order[race.next];
+  path.cpMeshes.forEach((g, i) => { const nx = path.cps[i] === nextIdx; setGateMat(g, nx ? curMats.cpNext : g.userData.mat); if (g.userData.beam) g.userData.beam.visible = nx; });
+  if (path.finishMesh?.userData.beam) path.finishMesh.userData.beam.visible = nextIdx === path.finish;
+}
+function pause(on) {
+  if (race?.mp && mode === 'race') { on = on && !race.menu; race.menu = on; show(on ? 'pause' : 'hud'); for (const id of ['pzRestart', 'pzPhoto']) $(id).style.display = 'none'; $('pzExit').textContent = 'Leave the race'; return; } // the others do not wait
+  for (const id of ['pzRestart', 'pzPhoto']) $(id).style.display = ''; $('pzExit').textContent = 'Quit to menu';
+  if (on && mode === 'race') { mode = 'paused'; show('pause'); }
+  else if (!on && mode === 'paused') { mode = 'race'; show('hud'); }
+}
+$('pzResume').onclick = () => pause(false);
+$('pzRestart').onclick = () => startRace(race.track, race.opts);
+$('pzExit').onclick = () => { if (race.mp) { if (!race.done) net.put({ f: -1 }); go('mp'); } else if (race.test) { mode = 'editor'; show('ed'); editor.resume(); } else go('menu'); };
+// ---------- replay ----------
+function openReplay() { mode = 'replay'; show('replay'); replay.start(false); $('rpSeek').max = replay.length.toFixed(2); $('rpCam').textContent = 'Auto'; $('rpPlay').textContent = 'Pause'; $('rpSlow').classList.remove('sel'); canvas.style.filter = ''; }
+function closeReplay() { mode = 'results'; show('results'); replay.start(true); }
+function replayBar() { if (document.activeElement !== $('rpSeek') || !replayBar.held) $('rpSeek').value = replay.t; set($('rpTime'), fmt(replay.t)); set($('rpSpd'), `${Math.round(car.speed * (profile.units === 'mph' ? 2.237 : 3.6))} ${profile.units === 'mph' ? 'mph' : 'km/h'}`); }
+$('rReplay').onclick = openReplay; $('rpDone').onclick = closeReplay;
+$('rpPlay').onclick = () => { replay.paused = !replay.paused; $('rpPlay').textContent = replay.paused ? 'Play' : 'Pause'; };
+$('rpSlow').onclick = () => { replay.rate = replay.rate < 1 ? 1 : 0.3; $('rpSlow').classList.toggle('sel', replay.rate < 1); };
+$('rpCam').onclick = () => { replay.pin = replay.pin >= 4 ? -1 : replay.pin + 1; replay.shot = null; $('rpCam').textContent = ['Auto', 'Trackside', 'Drone', 'Wheel', 'Nose', 'Chase'][replay.pin + 1]; };
+$('rpSeek').oninput = (e) => { replayBar.held = true; replay.seek(+e.target.value); }; $('rpSeek').onchange = () => { replayBar.held = false; $('rpSeek').blur(); };
+$('rRetry').onclick = () => startRace(race.track, race.opts);
+$('rNext').onclick = () => { if (race.mp) { go('mp'); return; } // always back to the garage, with the next event ready to go
+  const o = race.opts, t = race.track; if (o.ev) { const nx = career.next(); if (nx) pickEvent(nx); else go('career'); } else offer(PRESETS.find((p) => p.id === t.id) || t, { ...o, type: race.type });
+};
+$('pzPhoto').onclick = () => { mode = 'photo'; show('photo'); director.dist = 6.5; };
+$('phDone').onclick = () => { mode = 'paused'; show('pause'); };
+$('phSave').onclick = () => { composer.render(0); canvas.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'skyrush.jpg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/jpeg', 0.94); };
+let pendingTrack = null, pendingOpts = {};
+function pickCarFor(track, html, label, opts = {}) { // garage step before every race
+  pendingTrack = track; pendingOpts = opts; $('gRes').innerHTML = html; $('gRace').textContent = label; $('gNext').style.display = ''; const pt = track; go('garage'); pendingTrack = pt;
+  if (opts.type === 'getaway') loadCarModel(CARS.find((c) => c.id === 'brute')).catch(() => {});
+  if (opts.bots) BOT_CARS.filter((id) => id !== carSpec.id).slice(0, opts.bots).reduce((p, id) => p.then(() => loadCarModel(CARS.find((c) => c.id === id))).catch(() => {}), Promise.resolve()); // fetch the opponents' cars while the player is choosing
+}
+// ---------- racing with friends ----------
+/* the website where nobody needs an account; empty while there is none */ const SITE = 'https://jithub1111.github.io/skyrush/', LINK = WEB ? location.origin + location.pathname : SITE; let mpBoardT = 0, mpPrep = null;
+const net = new Net((what) => { if (what !== 'peers' || $('mp').classList.contains('on')) renderMp(); mpWatch(); });
+const mpSlot = (start, i) => [Math.max(1, start - Math.floor(i / 2) * 11), i % 2 ? 3.3 : -3.3];
+function mpMe() { net.put({ n: clean(profile.name), c: carSpec.id, u: skin(custom()) }); }
+function mpJoin(code, first) { mpMe(); net.invited = !first; net.join(code, first); net.first = null; mpPrep = null; if (first) mpCfg({}); try { history.replaceState(null, '', '#race-' + code); } catch { location.hash = 'race-' + code; } }
+function mpLeave() { net.leave(); mpPrep = null; try { history.replaceState(null, '', '#'); } catch { } }
+const mpCfgNow = () => { const k = net.host() && net.data(net.host()).k; return k && typeof k === 'object' ? k : {}; };
+function mpCfg(p) { net.put({ k: { t: 'harbor', m: profile.time || 'night', l: 1, ...mpCfgNow(), ...p } }); renderMp(); }
+function mpTrack(k) { if (k.d) { const t = parseTrack(JSON.stringify(k.d)); if (t) return t; } return PRESETS.find((t) => t.id === k.t) || PRESETS[0]; }
+// host: press start -> everyone loads the track -> once all have it, one shared start time
+function mpStart() { if (!net.isHost) return; const id = (net.me.g?.id | 0) + 1; net.put({ g: { id, at: 0, who: net.mates().map((p) => p.peer) } }); mpPrep = { id, t: net.now() }; mpWatch(); }
+function mpWatch() {
+  if (!net.code) return; const h = net.host(), g = h && net.data(h).g; if (!g || typeof g.id !== 'number') { if (net.first == null && h) net.first = 0; return; }
+  if (net.first == null) net.first = g.at ? g.id : g.id - 1; // came in while a race was on: wait for the next one
+  if (g.id > net.first && net.ran !== g.id + net.code) { net.ran = g.id + net.code; const k = mpCfgNow(), who = Array.isArray(g.who) ? g.who : [], me = who.indexOf(net.self()); if (me < 0) return; app.setTime(SKIES[k.m] ? k.m : 'night'); net.put({ f: null, s: null });
+    startRace(mpTrack(k), { type: 'race', laps: Math.max(1, Math.min(5, k.l | 0 || 1)), mp: { id: g.id, at: 0, slot: me, others: who.map((p, i) => [p, i]).filter(([p]) => p !== net.self()) } }); race.count = 9; net.put({ l: g.id }); }
+  if (race?.mp && race.mp.id === g.id && g.at && !race.mp.at) race.mp.at = g.at;
+  if (net.isHost && mpPrep && mpPrep.id === g.id && !g.at) { const rest = net.mates().filter((p) => g.who.includes(p.peer)); if (rest.every((p) => net.data(p).l === g.id) || net.now() - mpPrep.t > 20000) { mpPrep = null; net.put({ g: { ...g, at: Math.round(net.time() + 4300) } }); if (race?.mp) race.mp.at = net.me.g.at; } }
+}
+function mpCount() { mpWatch(); const a = race.mp.at; return a ? Math.max(-0.001, (a - net.time()) / 1000) : 9; }
+function spawnMates(mp, start) { for (const [peer, i] of mp.others) { const p = net.all().find((x) => x.peer === peer); if (!p) continue; const b = new NetCar(net, p, path, world, scene, Object.keys(FINISHES)), [si, sl] = mpSlot(start, i); b.place(si, sl); syncCarMesh(b.mesh, b.car); bots.push(b); } }
+function mpStandings() { // everyone in finishing order, then by distance
+  const l = [{ n: 'You', me: 1, t: race.done && race.place ? race.t : 0, p: 1e9, c: custom().color, out: false }, ...bots.map((b) => ({ n: b.name, t: b.done && !b.gone ? b.finishT : 0, p: b.prog, c: b.custom.color, out: b.gone }))]; return l.sort((a, b) => (a.out - b.out) || ((a.t || 1e6) - (b.t || 1e6)) || b.p - a.p);
+}
+function mpBoard(dt) { if (!race?.mp || (mpBoardT -= dt) > 0) return; mpBoardT = 0.4; for (const b of bots) b.read(); $('rMates').innerHTML = '<h3>Race result</h3><ol class="mates">' + mpStandings().map((e, i) => `<li class="${e.me ? 'me' : ''}"><b>${i + 1}</b><i style="background:${e.c}"></i><span>${esc(e.n)}</span><em>${e.out ? 'Left' : e.t ? fmt(e.t) : 'Still racing'}</em></li>`).join('') + '</ol>'; }
+function renderMp() {
+  const box = $('mpBody'); if (!box || !$('mp').classList.contains('on')) return; const st = net.state, inRoom = !!net.code, live = st === 'on' || st === 'lost';
+  $('mpName').value !== (profile.name || '') && document.activeElement !== $('mpName') && ($('mpName').value = profile.name || '');
+  let h = ''; if (st === 'wait' || st === 'off') h = '<p class="muted">Connecting…</p>';
+  else if (!WEB && SITE && !inRoom) h = `<p>Racing with friends happens on the Skyrush website. Nobody needs an account there: you send a link, they tap it, you race.</p><a class="btn pri" id="mpSite" target="_blank" rel="noopener" href="${SITE}#me=${packMe()}">Open the website</a><p class="muted">Your cars, credits and medals come along.</p>`;
+  else if (!live && !WEB) h = `<p><b>Live racing is not available in this view.</b></p><p class="muted">To race live, open the game's claude.ai link signed in to a Claude account that the owner of this game has invited. The owner does that once for each friend: Share, then add their email.</p>`;
+  else if (!live) h = '<p><b>Live racing did not start.</b></p><p class="muted">Check your internet connection and reload the page.</p>';
+  else if (!inRoom) { const o = net.open(); h = `<button class="pri" id="mpNew">Start a room</button>${o.length ? '<h3>Open rooms</h3>' + o.map((r) => `<button class="roomb" data-c="${r.code}"><b>${esc(r.name)}'s room</b><span>${r.n} ${r.n === 1 ? 'driver' : 'drivers'} · Join</span></button>`).join('') : `<p class="muted">${net.link ? 'Start a room and send the link. Your friends tap it and they are in. They need no account.' : 'No open rooms right now. Start one and send the link.'}</p>`}`; }
+  else { const k = mpCfgNow(), t = mpTrack(k), host = net.isHost, ms = net.mates(), hn = clean(net.host() && net.data(net.host()).n), g = net.data(net.host() || { presence: {} }).g, busy = g?.at && net.time() - g.at < 420000 && ms.some((p) => !p.sameTab && typeof net.data(p).f !== 'number' && net.data(p).l === g.id && Array.isArray(net.data(p).s));
+    h = `<ol class="mates">${ms.map((p, i) => { const d = net.data(p), c = Array.isArray(d.u) && /^#[0-9a-f]{6}$/i.test(d.u[0]) ? d.u[0] : '#888', s = CARS.find((x) => x.id === d.c); return `<li class="${p.sameTab ? 'me' : ''}"><i style="background:${c}"></i><span>${esc(clean(d.n))}${p.sameTab ? ' (you)' : ''}</span><em>${s ? esc(s.name) : ''}${i === 0 ? ' · Host' : ''}</em></li>`; }).join('')}</ol>
+      <div class="row"><button id="mpLink" class="${ms.length < 2 ? 'pri' : ''}" style="flex:1">${net.link && navigator.share ? 'Send invite link' : 'Copy invite link'}</button><button data-mp="car">Change car</button></div><p class="muted" id="mpNote" aria-live="polite">${ms.length < 2 ? (net.link && net.invited ? 'Looking for your friend. If nobody shows up, ask them to open the game again and send a new link.' : net.link ? 'Send the link to your friends. They tap it and they are in, with no account. Keep the game open while you wait.' : 'Send the link to a friend. Friends need a Claude account that you have invited once with Share on this page.') : ''}</p>
+      ${host ? `<div class="opts"><div><label for="mpT">Track</label><select id="mpT">${[...PRESETS, ...userTracks().filter((u) => JSON.stringify(u).length < 2200)].map((x) => `<option value="${esc(x.id)}"${x.id === t.id || (k.d && k.d.id === x.id) ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div><div><label for="mpM">Time of day</label><select id="mpM">${Object.entries(SKIES).map(([a, v]) => `<option value="${a}"${a === k.m ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div><div><label for="mpL">Laps on circuits</label><select id="mpL">${[1, 2, 3, 5].map((n) => `<option${n === k.l ? ' selected' : ''}>${n}</option>`).join('')}</select></div></div><button class="pri" id="mpGo" style="font-size:20px">${ms.length < 2 ? 'Start alone' : 'Start the race'}</button>` : `<div class="nextrace"><b>${esc(t.name)}</b><span>${SKIES[k.m]?.name || 'Night'}${t.kind !== 'Stunt' && (k.l | 0) > 1 ? ` · ${k.l | 0} laps` : ''}</span></div><p class="muted">${busy ? 'A race is on. You are in the next one.' : `Waiting for ${esc(hn)} to start the race.`}</p>`}
+      <button data-mp="leave" class="sm">Leave the room</button>`; }
+  if (st === 'lost') h = '<p class="warn">Connection lost. Trying again…</p>' + h; if (box._h === h || (box.contains(document.activeElement) && document.activeElement.tagName === 'SELECT')) return; box._h = h; box.innerHTML = h; const on = (id, f, e = 'onclick') => { const x = $(id); if (x) x[e] = f; };
+  on('mpNew', () => mpJoin(newCode(), true)); box.querySelectorAll('.roomb').forEach((b) => (b.onclick = () => CODE.test(b.dataset.c) && mpJoin(b.dataset.c)));
+  on('mpLink', async () => { const l = `${LINK}#race-${net.code}`; if (net.link && navigator.share) { try { await navigator.share({ title: 'Skyrush', text: 'Race me in Skyrush', url: l }); return; } catch (e) { if (e.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(l); $('mpNote').textContent = 'Link copied. Send it to your friend.'; } catch { $('mpNote').textContent = l; } }); on('mpGo', mpStart);
+  on('mpT', (e) => { const u = userTracks().find((x) => x.id === e.target.value); e.target.blur(); mpCfg({ t: e.target.value, d: u || null }); }, 'onchange'); on('mpM', (e) => { e.target.blur(); mpCfg({ m: e.target.value }); }, 'onchange'); on('mpL', (e) => { e.target.blur(); mpCfg({ l: +e.target.value }); }, 'onchange');
+  box.querySelectorAll('[data-mp]').forEach((b) => (b.onclick = () => (b.dataset.mp === 'car' ? go('garage') : (mpLeave(), renderMp()))));
+}
+$('mpName').oninput = (e) => { profile.name = clean(e.target.value); saveProfile(); mpMe(); }; $('gLobby').onclick = () => { mpMe(); go('mp'); };
+// the cars, credits and medals of the claude.ai version travel to the website inside the link itself, after the #
+function packMe() { const o = {}; for (const k of ['profile', 'career', 'best', 'tracks']) { const v = store.get(k, null); if (v != null) o[k] = v; } let s = JSON.stringify(o); if (s.length > 40000) { delete o.tracks; s = JSON.stringify(o); } return btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+const mpHash = () => { const m = /^#race-([a-z0-9]{4,8})$/.exec(location.hash); if (m && net.code !== m[1]) { go('mp'); mpJoin(m[1]); renderMp(); } };
+addEventListener('hashchange', mpHash);
+function mpFrame(dt) { if (!net.code) return; const racing = race?.mp && (mode === 'race' || mode === 'results'); net.tick(racing && race.mp.id ? pack(car, net.time(), race.idx, race.lap, playerProgress() % 1e9) : null); if (mode === 'results') mpBoard(dt); else if (mode === 'menu' && (mpRt = (mpRt || 0) - dt) < 0) { mpRt = 1; renderMp(); mpWatch(); } }
+let mpRt = 0;
+$('gRace').onclick = () => { $('gNext').style.display = 'none'; startRace(pendingTrack, pendingOpts); };
+$('gTracks').onclick = () => { const c = pendingOpts.ev; $('gNext').style.display = 'none'; go(c ? 'career' : 'tracks'); };
+
+function raceStep(dt, inp) {
+  if (race.intro > 0) { race.intro -= dt; if (race.intro <= 0) { race.intro = 0; cine(false); $('intro').classList.remove('on'); snapCam = true; } for (const b of [...bots, ...police.units]) b.hold(4, DT); for (let i = 0; i < 4; i++) { car.step(DT, HOLD, world); car.park(); } return; }
+  if (race.rew > 0) { rewindStep(dt); return; }
+  // slow motion for the last metres and after a rewind
+  race.soft = Math.max(0, (race.soft || 0) - dt); race.rate = race.done ? Math.min(1, race.rate + dt * 0.45) : race.soft > 0 ? 1 - race.soft * 0.9 : 1; dt *= race.rate;
+  if (race.count > 0) {
+    if (race.mp) { race.count = mpCount(dt); if (race.count > 3.2) { for (const b of bots) b.hold(4, DT); for (let i = 0; i < 4; i++) { car.step(DT, HOLD, world); car.park(); } $('msg').innerHTML = `<small>${race.mp.at ? 'Get ready' : 'Waiting for everyone to load'}</small>`; return; } }
+    race.count -= race.mp ? 0 : dt; const n = Math.ceil(race.count); if (n !== race.beep) { race.beep = n; cue([n > 0 ? 440 : 880], n > 0 ? 0.16 : 0.5, 0.2); }
+    race.rev = Math.max(0.16, Math.min(1, race.rev + (inp.throttle > 0.3 ? 0.5 : -0.9) * dt)); if (race.rev >= 1) race.rev = 0.93; // hold the revs in the green until the lights go out
+    if (n !== race.shown) { race.shown = n; const tip = career.d.races < 4 && !race.test && n > 0 ? `<small>${PHONE ? 'Hold GAS: needle' : 'Hold the gas so the needle is'} in the green at GO</small>` : ''; $('msg').innerHTML = n > 3 ? '' : `<span class="lights${n > 0 ? '' : ' go'}">${[3, 2, 1].map((k) => `<i class="${n <= k ? 'on' : ''}"></i>`).join('')}</span><b class="n">${n > 0 ? n : 'GO!'}</b>${tip}`; } // three red lamps, then green
+    if (race.count <= 0) { race.msgT = 0.8; if (env.p.night > 0.2) show3d.celebrate(car.pos, car.fw(_v)); const q = race.rev; if (!race.test) { if (q > 0.62 && q < 0.86) { car.boost = 0.75; skills.add('Perfect start', 150, 1); } else if (q >= 0.86) race.spin = 0.8; else if (q > 0.48) { car.boost = 0.3; pop('Good start'); } } }
+    inp = HOLD;
+  } else if (!race.done) race.t = race.mp ? Math.max(race.t, (net.time() - race.mp.at) / 1000) : race.t + dt;
+  if (race.spin > 0) { race.spin -= dt; inp = { ...inp, throttle: inp.throttle * 0.45 }; for (const w of car.wheels) if (w.driven && w.contact) w.slide = 0.7; if (race.spin <= 0) race.spin = 0; }
+  if (race.done) inp = afterFinish(); else if (race.menu) inp = { throttle: 0, brake: 0.3, steer: 0, handbrake: false, yaw: 0 };
+  // physics
+  car.safe = true; flight(car, path, race.idx, dt); acc += dt; let steps = 0;
+  while (acc >= DT && steps < 14) { car.step(DT, inp, world); if (race.count > 0) car.park(); acc -= DT; steps++; }
+  if (steps >= 14) acc = 0; if (race.count > 0) car.rpm = race.rev;
+  if (race.done && car.speed > 2) car.vel.multiplyScalar(Math.max(0, 1 - (path.closed ? 0.12 : 0.62) * dt));
+  race.idx = findIdx(race.idx); const units = police.units, all = [car, ...bots.filter((b) => !b.gone).map((b) => b.car), ...units.map((b) => b.car)];
+  for (const b of units) { if (race.count > 0) { b.hold(steps, DT); continue; } b.catchUp(playerProgress() % 1e8); if (race.done) b.done = true; b.step(dt, steps, DT); }
+  for (const b of bots) {
+    if (race.count > 0) { b.hold(steps, DT); continue; }
+    if (!race.done) b.catchUp(playerProgress()); const r0 = b.car.speed; b.step(dt, steps, DT); if (b.done && !path.closed && r0 > 2) b.car.vel.multiplyScalar(Math.max(0, 1 - 0.55 * dt));
+    if (b.live) { if (b.done && !b.told) { b.told = true; if (!race.done && !b.gone) flash(`${b.name} finished`, 1.2); } continue; }
+    if (!b.done && !b.gone && (path.closed ? b.lap > race.laps : b.idx >= path.finish - 2)) { b.done = true; b.finishT = race.t; if (!race.done) flash(`${b.name} finished`, 1); }
+  }
+  if (race.count <= 0 && !race.mp) replay.record(steps * DT, cast(), traffic); if (all.length > 1) collideCars(all, bump); traffic.update(race.count > 0 ? 0 : dt, race.idx, all, car, hitTraffic);
+  if (!race.mp) takedowns.step(dt, path.samples); for (const b of [...bots, ...units]) b.car.wrecked = b.out > 0;
+  if (race.done || race.count > 0) return;
+  if (car.hit && car.hit.v > 5 && !(race.hitT > race.t)) { race.hits++; race.hitT = race.t + 0.5; }
+  if (race.mp && race.t > 420) { finish('Out of time'); return; }
+  if (!race.test) events.step(race, X, dt); if (race.done) return;
+  rewind.record(dt, W);
+  // checkpoints
+  const S = path.samples, tgt = S[race.order[race.next]];
+  const rad = (tgt.pipe ? path.PR : path.W / 2) + 4;
+  const c = tgt.p.clone().addScaledVector(tgt.U, 2);
+  const minTime = race.order[race.next] === path.finish && path.closed ? 8 : 0;
+  // passed when the car crosses the gate plane inside the arch, or comes close to its centre
+  const rel = car.pos.clone().sub(c), along = rel.dot(tgt.T), hi = rel.dot(tgt.U), flown = car.contacts === 0 && hi > 0 && hi < 70 && Math.abs(race.idx - race.order[race.next]) < 45, across = flown ? Math.abs(rel.dot(tgt.R)) : rel.addScaledVector(tgt.T, -along).length(); // flying over the gate counts too
+  const crossed = race.prevAlong != null && race.prevAlong < 0 && along >= 0 && across < rad + 2;
+  race.prevAlong = across < rad + 30 ? along : null;
+  const past = (race.idx - race.order[race.next] + (path.closed ? S.length : 0)) % S.length, beyond = car.contacts > 2 && past >= 4 && past < (tgt.brk ? 330 : 90); // back on the road beyond the gate: it was passed, however the car got there
+  if ((crossed || beyond || car.pos.distanceTo(c) < rad) && race.t - race.lapStart > minTime) {
+    race.prevAlong = null; const k = race.splits.length; race.splits.push(+race.t.toFixed(2)); const ref = race.bestSplits[k], d = ref ? race.t - ref : null, sub = d == null ? '' : `<em class="${d <= 0 ? 'f' : 's'}">${d <= 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}</em>`;
+    if (race.order[race.next] !== path.finish) { race.lastCp = race.order[race.next]; race.next++; cue([660, 990]); split(fmt(race.t) + sub); highlightGate(); }
+    else { race.lapTimes.push(race.t - race.lapStart); if (race.lap < race.laps) { race.lap++; race.next = 0; race.lastCp = path.finish + 2; flash(race.lap === race.laps ? 'Final lap' : `Lap ${race.lap}`, 1.3, fmt(race.t - race.lapStart)); cue([660, 880, 1100], 0.2, 0.16); race.lapStart = race.t; highlightGate(); } else finish(); }
+  }
+  if (race.done) return;
+  // off-track / stuck detection
+  const ls = S[race.lastCp], here = S[race.idx];
+  const offTrack = car.contacts > 0 && car.pos.y < 3 && ls.p.y > 12 && !(car.lastSample && car.lastSample.p.y < 3);
+  const fell = car.pos.y < ls.p.y - 40 && car.contacts === 0 && !car.land; // a long jump down is no fall while there is road to land on
+  race.offT = offTrack || fell ? race.offT + dt : 0;
+  const upY = car.up(_v).dot(car.wheels[0].n);
+  race.flipT = (car.speed < 2.5 && (upY < 0.2 || car.contacts < 2)) ? race.flipT + dt : 0;
+  race.stuckT = (car.speed < 1 && inp.throttle > 0.5) ? (race.stuckT || 0) + dt : 0; // wedged against a rail or wall
+  race.wrong = car.contacts > 2 && car.speed > 6 && car.vel.dot(here.T) < -4 && here.p.distanceTo(car.pos) < 14 ? race.wrong + dt : 0; if (race.wrong > 1.2 && race.msgT <= 0) flash('Wrong way', 0.6);
+  $('tRew').classList.toggle('pulse', race.rewinds > 0 && (race.offT > 0.3 || race.flipT > 0.6 || car.shock > 0.6 && car.speed < 12));
+  if (race.stuckT > 3) { flash('Stuck: back to the last checkpoint', 1.2); respawn(); race.stuckT = 0; }
+  if (car.contacts > 2 && !race.test && car.pos.distanceTo(here.p) > path.W * 2.2) race.offT = Math.max(race.offT, (race.away = (race.away || 0) + dt) > 1.6 ? 1.31 : 0); else race.away = 0; // down in the streets beside the track
+  if (race.offT > 1.3 || race.flipT > 2.4) { const off = race.offT > 1.3; respawn(); if (off) flash('Off the track', 1, race.rewinds > 0 ? 'Rewind can bring you back' : ''); race.offT = race.flipT = 0; }
+  // loop failure message
+  if (car.contacts === 0 && car.airTime > 0.35 && car.lastSample && path.track.pieces[car.lastSample.piece]?.type === 'loop' && race.msgT <= 0) flash('Too slow for the loop', 1.4, 'Hit the boost pads and carry more speed');
+  // ghost recording
+  race.recT += dt; if (race.recT >= 0.05) { race.recT -= 0.05; race.rec.push(+car.pos.x.toFixed(2), +car.pos.y.toFixed(2), +car.pos.z.toFixed(2), +car.q.x.toFixed(3), +car.q.y.toFixed(3), +car.q.z.toFixed(3), +car.q.w.toFixed(3)); }
+}
+const HOLD = { throttle: 0, brake: 0, steer: 0, handbrake: true, yaw: 0 };
+function bump(a, b, v, n) { // paint is traded: sound, sparks, and police units that can be knocked out
+  const me = a === car || b === car; if (me) { const h = car.hit || (car.hit = { p: new THREE.Vector3(), n: new THREE.Vector3(), v: 0, scrape: 0 }); h.p.copy(a.pos).add(b.pos).multiplyScalar(0.5); h.n.copy(n); h.scrape = Math.max(h.scrape, 7); audio?.hit(v * 0.9); }
+  if (!race || race.done || race.mp) return; const t = police.units.length && police.hit(a, b, v); if (t) { const u = police.units.find((q) => q.car === a || q.car === b); u.car.hit = { p: a.pos.clone().add(b.pos).multiplyScalar(0.5), n: n.clone(), v: 18, scrape: 40 }; knockout(u, t); } else if (me) takedowns.hit(a, b, v, n);
+}
+function knockout(b, how) { // a rival or a police unit has been wrecked by the player
+  race.s.downs = (race.s.downs || 0) + 1; if (!b.hunt) (race.s.who ||= {})[b.name] = (race.s.who[b.name] || 0) + 1; skills.add('Takedown', 400, 1); car.nitro = Math.min(1, car.nitro + 0.3); race.soft = 0.72; buzz(140); flash('Takedown', 1.4); $('msg').innerHTML = `<span class="td">Takedown</span><small>${b.hunt ? 'Police unit wrecked' : `<b style="color:${b.custom.color}">${esc(b.name)}</b>${how}`}</small>`; $('hud').classList.add('down'); audio?.crash?.();
+  const c = b.car, i = replay.actors.findIndex((x) => x.car === c); if (i >= 0) replay.ev.push({ t: replay.now, i, p: c.hit.p.clone(), n: c.hit.n.clone(), v: 18, s: 40 });
+}
+const takedowns = (app.takedowns = new Takedowns(knockout));
+function hitTraffic(c, t, v, n) { if (c !== car) return; if (v > 1.5) { const h = car.hit || (car.hit = { p: new THREE.Vector3(), n: new THREE.Vector3(), v: 0, scrape: 0 }); h.p.copy(car.pos).addScaledVector(n, 1.2); h.n.copy(n).negate(); h.v = Math.max(h.v, v * 0.62); h.scrape = Math.max(h.scrape, 12); } }
+// everyone in the race, in a fixed order, for the replay
+function cast() { if (cast.race !== race) { cast.race = race; cast.l = [{ car, mesh: carMesh, id: 'p' }, ...[...bots, ...police.units].map((b) => ({ car: b.car, mesh: b.mesh, id: b.name, b }))]; } for (const a of cast.l) { const b = a.b; a.inp = b ? b.inp : lastInp; a.idx = b ? b.idx : race.idx; a.gone = !!b?.gone; a.out = !!b?.out; } return cast.l; }
+function replayFrame(dt) { // one picture of the replay: cars, effects, camera
+  const go = replay.step(dt, path, traffic); for (const a of replay.actors) { a.mesh.visible = a.showing; syncCarMesh(a.mesh, a.car); }
+  replay.view(dt, path, director); if (replay.cut) { fx.trails.clear(); const f = $('cut'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
+  const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); if (go > 0) for (const a of replay.actors) if (a.showing) fx.car(a.car, a.mesh, a.view, go, a.id, a.car.pos.distanceToSquared(camera.position) < 14000); fx.update(go, renderer.domElement.height, sunTint);
+  police.blink(camera.position); traffic.draw(camera.position, p.night); env.follow(car.pos, car.speed > 3 ? _d.copy(car.vel).normalize() : car.fw(_d)); headlights(); lastInp = replay.actors[0].view;
+}
+// after the line the car drives itself to a stop (or keeps lapping on a circuit)
+let pilot = null;
+function afterFinish() {
+  if (!path.closed) return car.speed > 3 ? { throttle: 0, brake: 1, steer: Math.max(-1, Math.min(1, -(car.vel.dot(path.samples[race.idx].R)) * 0.15)), handbrake: false, yaw: 0 } : HOLD;
+  if (pilot?.path !== path || pilot.race !== race) pilot = autopilot(); if ((pilot.f = (pilot.f || 0) + 1) % 2) pilot.think(); const i = pilot.inp; if (car.speed > 34) i.throttle = 0; i.nitro = false; return i;
+}
+function autopilot(skill = 0.95) { const b = Object.create(Bot.prototype); Object.assign(b, { spec: car.spec, path, skill, car, idx: race.idx, lap: 1, lane: 0, race, inp: { throttle: 0, brake: 0, steer: 0, handbrake: false, yaw: 0 }, behind: 0 }); return b; }
+function split(html) { const e = $('split'); e.innerHTML = html; e.classList.add('on'); clearTimeout(split.t); split.t = setTimeout(() => e.classList.remove('on'), 1900); }
+const _v = new THREE.Vector3();
+function playerProgress() { let d = path.samples[race.idx].dist; if (path.closed && race.next === race.order.length - 1 && d < path.length * 0.3) d += path.length; else if (path.closed && race.next === 0 && race.lap > 1 && d > path.length * 0.8) d -= path.length; return (race.lap - 1) * path.length + d + (race.done ? 1e9 : 0); }
+function racePosition() {
+  if (!bots.length) return 0;
+  const me = playerProgress(); let p = 1;
+  for (const b of bots) if (b.gone) continue; else if (b.done ? (!race.done || b.finishT < race.t) : b.progress() > me) p++;
+  return p;
+}
+function rivalry(name) { const v = career.versus(name); return v.w === v.l ? (v.w ? `Level at ${v.w} each` : 'First meeting') : v.w > v.l ? `You lead ${v.w} to ${v.l}` : `Leads you ${v.l} to ${v.w}`; }
+function standingsHtml(l, t) { return '<h3>Rivals</h3><ol class="mates vs">' + l.map((e, i) => `<li class="${e.me ? 'me' : ''}${e.out ? ' out' : ''}"><b>${i + 1}</b><i style="background:${e.c}"></i><span>${esc(e.n)}${e.me ? '' : `<small>${rivalry(e.n)}${e.downs ? ` · taken down${e.downs > 1 ? ` ${e.downs} times` : ''}` : ''}</small>`}</span><em>${e.me ? fmt(t) : e.out ? 'Out' : `${e.t < t ? '−' : '+'}${Math.abs(e.t - t).toFixed(1)}`}</em></li>`).join('') + '</ol>'; }
+function mainRival() { // the one with the closest or the longest score against you
+  return bots.map((b) => ({ b, v: career.versus(b.name) })).sort((a, b) => (b.v.w + b.v.l - Math.abs(b.v.w - b.v.l)) - (a.v.w + a.v.l - Math.abs(a.v.w - a.v.l)) || b.v.l - a.v.l)[0]?.b; }
+// a sign for bends that need a lower speed: which way, how sharp, and the speed to aim for. It only tells, it never brakes or steers.
+const SIGNS = ['M20 50V34C20 22 30 16 42 16M34 8l9 8-9 8', 'M20 50V18H42M34 9l9 9-9 9', 'M16 50V24a12 12 0 0 1 24 0v18M31 34l9 9 9-9']; let signT = 0, signOn = 0;
+function turnSign(dt) {
+  if ((signT -= dt) > 0) return; signT = 0.08; const E = $('turn'), off = () => { if (signOn) { signOn = 0; E.classList.remove('on', 'hot'); } }; if (profile.turns === false || race.done || race.count > 0 || race.rew > 0 || !race.plan || car.contacts < 2) return off();
+  const S = path.samples, n = S.length, v = car.speed, M = race.plan.max; let need = 0, at = -1; for (let k = 4; k < Math.min(260, v * v / 9 + v * 0.7 + 12); k += 2) { let i = race.idx + k; if (path.closed) i %= n; else if (i >= n) break; if (S[i].brk) break; const m = M[i]; if (S[i].pipe || !(m < v * 0.93)) continue; const a = (v * v - m * m) / (2 * Math.max(3, k - v * 0.45)); if (a > need) { need = a; at = i; } }
+  if (need < (signOn ? 2.6 : 5)) return off(); let j = at, turn = 0; for (let k = 0; k < 90; k += 6) { const a = S[(j + k) % n], b = S[(j + k + 6) % n]; if (!path.closed && j + k + 6 >= n) break; const d = _v.crossVectors(a.T, b.T).dot(a.U); if (k && d * turn < 0) break; turn += d; } for (let k = 0; k < 60; k += 6) { const a = S[(j - k - 6 + n) % n], b = S[(j - k + n) % n], d = _v.crossVectors(a.T, b.T).dot(a.U); if (d * turn < 0) break; turn += d; } if (Math.abs(turn) < 0.25) return off();
+  const sharp = Math.abs(turn) > 2.05 ? 2 : Math.abs(turn) > 1.05 ? 1 : 0, key = `${turn > 0 ? 'L' : 'R'}${sharp}`; if (E._k !== key) { E._k = key; E.firstElementChild.firstElementChild.setAttribute('d', SIGNS[sharp]); E.firstElementChild.style.transform = turn > 0 ? 'scaleX(-1)' : ''; } set(E.children[1], Math.round(M[at] * (profile.units === 'mph' ? 2.237 : 3.6) / 5) * 5); const hot = need > (signOn === 2 ? 8 : 9.5); if (hot && signOn !== 2) cue([880], 0.05, 0.05); signOn = hot ? 2 : 1; E.className = (turn > 0 ? 'l' : 'r') + (hot ? ' on hot' : ' on');
+}
+function finish(failed = '', place = 0) {
+  if (race.done) return; place ||= racePosition(); skills.bank(); race.place = place; race.done = true; if (race.mp) net.put({ f: failed ? -1 : Math.round(race.t * 1000) }); race.rate = failed ? 0.5 : 0.3; const t = race.t;
+  const T = race.T, value = events.result(race, X), m = failed && race.type !== 'knockout' ? 0 : medal(T, value), good = m > 0; race.medal = m;
+  if (env.p.night > 0.2 && good) show3d.celebrate(car.pos, car.fw(_v), 8); if (audio && profile.sound) audio.music.sting(good); audio?.whoosh(0.8, true);
+  if (bots.length && !race.mp && !race.test && T.kind === 'place') { const me = playerProgress() % 1e9, sp = Math.max(18, path.length * race.laps / Math.max(20, t)); // who came where, and how that leaves the score with each rival
+    race.table = [{ me: 1, n: 'You', c: custom().color, t, k: failed ? 1e6 : t }, ...bots.map((b) => { const d = b.done && !b.gone ? b.finishT : t + Math.max(0.05, (me - b.progress()) / sp); return { n: b.name, c: b.custom.color, t: d, out: b.gone, k: b.gone ? 2e6 : d, downs: race.s.who?.[b.name] || 0 }; })].sort((a, b) => a.k - b.k); const mi = race.table.findIndex((e) => e.me); race.table.forEach((e, i) => { if (!e.me) e.beaten = i > mi; }); career.met(race.table.filter((e) => !e.me).map((e) => ({ name: e.n, beaten: e.beaten, downs: e.downs }))); }
+  const best = store.get('best', {}), comparable = !failed && !race.mp && !race.test && !race.opts.laps, isBest = comparable && (!best[race.track.id] || t < best[race.track.id]);
+  if (isBest) { best[race.track.id] = t; store.set('best', best); store.set('ghost.' + race.track.id, race.rec); const sp = store.get('splits', {}); sp[race.track.id] = race.splits; store.set('splits', sp); }
+  const clean = !failed && race.hits === 0, beaten = bots.length ? bots.length + 1 - place : 0, pay = race.test ? null : career.award({ ev: race.ev, medal: m, skill: skills.s.total, clean, downs: race.s.downs || 0, beaten: failed && race.type !== 'knockout' ? 0 : beaten });
+  $('msg').innerHTML = ''; flash(failed || 'Finish', 2.2, failed ? '' : fmt(t)); director.startOrbit(); setTimeout(() => cine(mode === 'race'), 500); const mine = race;
+  setTimeout(() => {
+    if (mode !== 'race' || race !== mine) return; cine(false);
+    if (race.test) { mode = 'editor'; show('ed'); editor.resume(); return; }
+    const nth = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'], kind = T.kind, big = failed ? (race.type === 'knockout' ? `${nth[place]} of ${bots.length + 1}` : 'No medal') : kind === 'place' ? `${nth[place]} of ${bots.length + 1}` : kind === 'time' ? fmt(t) : kind === 'speed' ? `${race.s.sum} km/h` : kind === 'count' ? `${value} takedown${value === 1 ? '' : 's'}` : `${value.toLocaleString('en')} pts`, rows = [];
+    if (kind !== 'time' && !failed) rows.push(['Time', fmt(t), isBest]); if (kind === 'time' && !race.opts.laps && best[race.track.id]) rows.push(['Best', fmt(best[race.track.id]), isBest]); if (race.lapTimes.length > 1) rows.push(['Best lap', fmt(Math.min(...race.lapTimes))]);
+    if (kind !== 'score') rows.push(['Skill points', skills.s.total.toLocaleString('en')]); if (skills.s.best) rows.push(['Best chain', skills.s.best.toLocaleString('en')]); const nm = skills.s.count['Near miss'] || 0; if (nm) rows.push(['Near misses', nm]); if (police.s.wrecks && race.type === 'getaway') rows.push(['Police wrecked', police.s.wrecks]); rows.push(['Knocks', race.hits, race.hits === 0]);
+    if (m < 3) rows.push([`For ${['bronze', 'silver', 'gold'][m]}`, goalText(T, m, fmt)]);
+    renderResults($('rBody'), { title: failed || (isBest ? 'New best time' : ['Finished', 'Bronze', 'Silver', 'Gold'][m]), medal: m, big, rows, pay, level: career.level, xp: career.progress }, { fmt }); mode = 'results'; show('results'); if (!race.mp && replay.ready) { replay.start(true); if (failed) replay.parts = replay.parts.slice(-1); } $('rReplay').style.display = replay.on ? '' : 'none'; $('rRetry').style.display = race.mp ? 'none' : ''; $('rNext').textContent = race.mp ? 'Back to the lobby' : 'Continue'; $('rMates').innerHTML = race.table ? standingsHtml(race.table, t) : ''; mpBoardT = 0;
+  }, failed ? 2300 : 3000);
+}
+
+// ---------- HUD ----------
+const mini = $('mini'), mctx = mini.getContext('2d'); let miniBase = null, miniTf = null;
+function drawMiniBase() {
+  const S = path.samples; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const s of S) { x0 = Math.min(x0, s.p.x); x1 = Math.max(x1, s.p.x); z0 = Math.min(z0, s.p.z); z1 = Math.max(z1, s.p.z); }
+  const sz = mini.width, sc2 = (sz - 40) / Math.max(x1 - x0, z1 - z0, 1);
+  miniTf = (p) => [sz - 20 - (p.x - x0) * sc2 - ((sz - 40) - (x1 - x0) * sc2) / 2, 20 + (p.z - z0) * sc2 + ((sz - 40) - (z1 - z0) * sc2) / 2];
+  const c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d');
+  g.lineCap = g.lineJoin = 'round'; let maxY = 1; for (const s of S) maxY = Math.max(maxY, s.p.y);
+  g.strokeStyle = 'rgba(5,8,18,.72)'; g.lineWidth = 19; g.beginPath(); S.forEach((s, i) => { const p = miniTf(s.p); i && !s.brk ? g.lineTo(...p) : g.moveTo(...p); }); if (path.closed) g.closePath(); g.stroke();
+  for (let i = 1; i < S.length; i++) {
+    if (S[i].brk) continue; const a = miniTf(S[i - 1].p), b = miniTf(S[i].p);
+    g.strokeStyle = S[i].pipe ? '#00f5d4' : `hsl(${30 - S[i].p.y / maxY * 30},100%,${55 + S[i].p.y / maxY * 20}%)`; g.lineWidth = 7;
+    g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+  }
+  miniBase = c;
+}
+const board = { t: 0, key: '' };
+const set = (el, v) => { if (el._v !== v) { el._v = v; el.textContent = v; } };
+function drawHud(dt) {
+  const v = Math.abs(car.vf || 0) * (profile.units === 'mph' ? 2.237 : 3.6);
+  set($('spd'), Math.round(v)); set($('unit'), profile.units === 'mph' ? 'mph' : 'km/h');
+  set($('gear'), car.vf < -0.5 ? 'R' : car.gear); $('revs').style.strokeDashoffset = (100 - car.rpm * 100).toFixed(1); $('revs').classList.toggle('red', car.rpm > 0.93); $('hud').classList.toggle('grid', race.count > 0 && !race.test);
+  set($('hTime'), fmt(race.t)); set($('rewN'), race.rewinds); $('tRew').classList.toggle('none', race.rewinds < 1);
+  const pos = race.place || racePosition(), P = $('hPos'), key = pos ? pos + '/' + (bots.length + 1) : ''; if (P._v !== key) { const up = P._v && parseInt(P._v) > pos && race.count <= 0 && !race.done; P._v = key; P.innerHTML = pos ? `${pos}<i>/${bots.length + 1}</i>` : ''; if (up) { P.classList.remove('up'); void P.offsetWidth; P.classList.add('up'); if (race.t > 4 && race.t > (race.passT || 0)) { race.passT = race.t + 6; skills.add('Overtake', 120); } } }
+  set($('hLap'), race.laps > 1 ? `Lap ${race.lap}/${race.laps}` : `${Math.min(100, Math.round(100 * race.idx / Math.max(1, path.closed ? path.samples.length : path.finish)))}%`);
+  set($('hBest'), race.best && race.type === 'time' ? 'Best ' + fmt(race.best) : '');
+  { const B = $('boostarc'), k = car.boost > 0 ? 1 : car.nitro; B.style.strokeDashoffset = (100 - k * 100).toFixed(1); B.classList.toggle('on', car.boost > 0 || car.nitroOn); }
+  $('tNitro').style.setProperty('--fill', (car.nitro * 100).toFixed(0) + '%'); $('tNitro').classList.toggle('empty', car.nitro < 0.05); $('draft').classList.toggle('on', car.draft > 0.3);
+  if (race.msgT > 0) { race.msgT -= dt; if (race.msgT <= 0 && race.count <= 0) { $('msg').innerHTML = ''; $('hud').classList.remove('down'); } }
+  // the running order, with gaps in seconds
+  if (bots.length && (board.t -= dt) <= 0) { board.t = 0.25; const me = playerProgress() % 1e9, sp = Math.max(14, car.speed), l = [{ n: 'You', me: 1, p: race.done ? 1e8 : me, c: custom().color }, ...bots.map((b) => ({ n: b.name, p: b.gone ? -1e9 : b.done ? 1e7 - b.finishT : b.progress(), out: b.gone, c: b.custom.color }))].sort((a, b) => b.p - a.p), mi = l.findIndex((e) => e.me), lo = Math.max(0, Math.min(mi - 1, l.length - 3)); // phones show only the cars around the player
+    $('board').innerHTML = l.map((e, i) => `<li class="${e.me ? 'me' : ''}${e.out ? ' out' : ''}${i < lo || i > lo + 2 ? ' far' : ''}" style="--c:${e.c}"><b>${i + 1}</b>${esc(e.n)}<span>${e.me || e.out ? '' : e.p > 5e6 ? 'Done' : (e.p > me ? '+' : '−') + Math.min(99, Math.abs(e.p - me) / sp).toFixed(1)}</span></li>`).join(''); }
+  airHints(); turnSign(dt);
+  // the event's own read-out
+  const st = race.test ? null : events.status(race, X), E = $('evt'); E.classList.toggle('on', !!st && race.count <= 0); if (st) { const [l, vv, b, su] = E.children; set(l, st.label); set(vv, st.value || ''); set(su, st.sub || ''); b.firstElementChild.style.width = Math.max(0, Math.min(100, st.bar * 100)).toFixed(0) + '%'; E.classList.toggle('hot', !!st.hot); }
+  // skill chain
+  const s = skills.s, live = skills.live, C = $('chain'); if (live > 30) { C.className = 'on'; set(C.children[0], live.toLocaleString('en')); const m = `×${s.mult.toFixed(1).replace('.0', '')}`, u = C.children[1]; if (u._v !== m) { set(u, m); u.classList.remove('bump'); void u.offsetWidth; u.classList.add('bump'); } C.children[2].style.transform = `scaleX(${Math.max(0, Math.min(1, s.t / 3.2)).toFixed(2)})`; chainT = 0; } else if (C.classList.contains('on') && (chainT += dt) > 1.1) C.classList.remove('on');
+  if (miniBase) {
+    mctx.clearRect(0, 0, mini.width, mini.height); mctx.drawImage(miniBase, 0, 0); const dot = (p, col, rr) => { const [x, y] = miniTf(p); mctx.fillStyle = col; mctx.beginPath(); mctx.arc(x, y, rr, 0, 7); mctx.fill(); };
+    if (race.traps) for (const i of race.traps) dot(path.samples[i].p, '#ffc53d', 7); dot(path.samples[race.order[race.next]].p, '#3df59a', 9);
+    for (const b of bots) if (!b.gone && !b.parked) dot(b.car.pos, b.custom.color, 8); police.units.forEach((b, i) => dot(b.car.pos, (performance.now() / 160 | 0) % 2 === i % 2 ? '#ff3344' : '#3a86ff', 9));
+    const [x, y] = miniTf(car.pos); car.fw(_fw); mctx.save(); mctx.translate(x, y); mctx.rotate(Math.atan2(-_fw.x, -_fw.z)); mctx.fillStyle = '#fff'; mctx.strokeStyle = '#05080f'; mctx.lineWidth = 4; mctx.beginPath(); mctx.moveTo(0, -17); mctx.lineTo(12, 13); mctx.lineTo(0, 7); mctx.lineTo(-12, 13); mctx.closePath(); mctx.stroke(); mctx.fill(); mctx.restore();
+  }
+}
+let chainT = 0;
+// in the air the pedals turn the car over, so the buttons say so
+const airBtns = [['tGas', 'GAS', 'BACK<br>FLIP'], ['tBrake', 'BRAKE', 'FRONT<br>FLIP'], ['tDrift', 'DRIFT', 'SPIN']]; let airUi = false;
+let slideUi = 0;
+function airHints() {
+  if (!car.dd) slideUi = 0; else if (!slideUi && mode === 'race' && !race.done && car.driftT > 0.35) { slideUi = 1; if ((profile.slideTips || 0) < 4 && !race.test) { profile.slideTips = (profile.slideTips || 0) + 1; saveProfile(); flash('Drifting', 1.9, 'Fill the bar, then straighten up to fire a boost'); } }
+  const on = mode === 'race' && !race.done && car.contacts === 0 && car.airTime > 0.16 && car.airTime + car.landT > 0.9; if (on === airUi) return; airUi = on;
+  for (const [id, a, b] of airBtns) $(id).innerHTML = on ? b : a; $('touch').classList.toggle('air', on);
+  if (on && (profile.airTips || 0) < 4 && !race.test) { profile.airTips = (profile.airTips || 0) + 1; saveProfile(); flash('Trick time', 1.9, PHONE ? 'Press again in the air: GAS or BRAKE flips, arrows roll, SPIN spins' : 'Press again in the air: up or down flips, left or right rolls, Space spins'); }
+}
+function skillPop(kind, name, pts) {
+  if (kind === 'add' && race) replay.mark(name, MOMENTS[name] || (/air|flip|roll|spin/i.test(name) ? 6 : 0.5));
+  if (kind === 'add') { pop(name, pts ? '+' + pts : ''); audio?.tone([520 + skills.s.mult * 90, 780 + skills.s.mult * 130], 0.1, 0.09, 0.05); return; }
+  const C = $('chain'); C.className = 'on ' + kind; set(C.children[0], (kind === 'bank' ? '+' : '') + pts.toLocaleString('en')); chainT = 0; if (kind === 'bank') audio?.tone([784, 988, 1175], 0.16, 0.1, 0.06); else audio?.tone([330, 220], 0.2, 0.12, 0.1);
+}
+
+// ---------- camera ----------
+const camUp = new THREE.Vector3(0, 1, 0), camPos = new THREE.Vector3(), camLook = new THREE.Vector3(); let snapCam = true, shown = [];
+const _fw = new THREE.Vector3(), _up = new THREE.Vector3(), _d = new THREE.Vector3(), _side = new THREE.Vector3(); let revCam = 0, shake = 0, shT = 0;
+function chaseCam(dt) {
+  chaseCam0(dt); shT += dt; shake = Math.max(0, shake - dt * 3.2); // one short, small nudge for a hard knock or landing; nothing at speed or in turns
+  const k = shake * shake * 0.007;
+  if (k > 0.0001) { camera.rotateX(Math.sin(shT * 38) * k); camera.rotateZ(Math.sin(shT * 31 + 1) * k * 0.6); }
+}
+const camPt = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), camF = new THREE.Vector3(0, 0, 1), camU = new THREE.Vector3(0, 1, 0); let camPull = 0, camSteer = 0, camAir = 0, camSlide = 0;
+const ease = (r, dt) => 1 - Math.exp(-dt * r);
+function chaseCam0(dt) {
+  car.fw(_fw); car.up(_up);
+  const desiredUp = car.contacts > 0 ? _up : _d.set(0, 1, 0);
+  if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camF.copy(_fw); camU.copy(_up); camPull = car.speed * 0.03; snapCam = false; }
+  camUp.lerp(desiredUp, ease(car.contacts > 0 ? 5 : 1.5, dt)).normalize();
+  // the point the camera follows moves with the car's velocity and settles gently, so bumps and knocks do not reach the view
+  camPt.addScaledVector(car.vel, dt); camPt.lerp(car.pos, ease(7, dt)); if (camPt.distanceToSquared(car.pos) > 1.4) camPt.sub(car.pos).setLength(1.18).add(car.pos);
+  const vf = car.vel.dot(_fw), fly = car.contacts === 0 && car.airTime > 0.12 && car.speed > 10; camAir += ((fly && (car.landT > 0.35 || car.tricking) && car.airTime + car.landT > 1.1 ? 1 : 0) - camAir) * ease(fly ? 2.6 : 4, dt);
+  _d.copy(_fw); if (fly) _d.copy(car.vel).normalize(); else if (vf > 4) _d.lerp(_v.copy(car.vel).normalize(), (car.dd ? 0.78 : 0.6) * Math.min(1, (vf - 4) / 8)).normalize();
+  camDir.lerp(_d, ease(car.shock > 0 ? 4.5 : 8, dt)).normalize(); const dir = _d.copy(camDir);
+  // reversing: the chase camera swings smoothly round to look out of the back
+  const revT = car.contacts > 0 && vf < -1.5 ? 1 : vf > -0.3 || car.contacts === 0 ? 0 : revCam;
+  revCam += (revT - revCam) * (1 - Math.exp(-dt * 2.5));
+  if (revCam > 0.001) { const th = Math.PI * (revCam * revCam * (3 - 2 * revCam)); _side.crossVectors(camUp, dir).normalize(); dir.multiplyScalar(Math.cos(th)).addScaledVector(_side, Math.sin(th)).normalize(); }
+  const tallScreen = camera.aspect < 0.8, [dist, hgt] = camMode === 2 ? [13, 4.5] : tallScreen ? [8.6, 2.5] : [5.5 + Math.min(0.7, car.speed * 0.01), 1.55];
+  if (camMode === 1 || camMode === 3) {
+    camF.lerp(_fw, ease(18, dt)).normalize(); camU.lerp(_up, ease(12, dt)).normalize(); const rev = revCam > 0.5 ? -1 : 1, hood = camMode === 1;
+    const roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2, wy = carSpec.model?.wheelY || 0.34;
+    if (hood) camera.position.copy(car.pos).addScaledVector(camU, roof - wy + 0.05).addScaledVector(camF, rev > 0 ? 0.75 : -0.6);
+    else camera.position.copy(car.pos).addScaledVector(camU, 0.85).addScaledVector(camF, 0.3 * rev);
+    camera.up.copy(camU); camera.lookAt(camLook.copy(camera.position).addScaledVector(camF, 25 * rev).addScaledVector(camU, hood ? -1.6 : -0.25));
+    camera.fov = THREE.MathUtils.lerp(camera.fov, 70 + Math.min(14, car.speed * 0.15) + (car.boost > 0 || car.nitroOn ? 5 : 0), 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix(); return;
+  }
+  camPull += (Math.min(2.2, car.speed * 0.03) - camPull) * ease(2.5, dt); camSteer += (car.steer - camSteer) * ease(4, dt);
+  camSlide += ((car.dd ? -car.driftA : 0) - camSlide) * ease(3, dt); _side.crossVectors(camUp, dir); // off to the outside in a slide, further back and higher in a big jump
+  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camAir * 3.2).addScaledVector(camUp, hgt + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5); camera.up.copy(camUp);
+  camera.lookAt(camLook.copy(camPt).addScaledVector(camUp, 1.0).addScaledVector(dir, 4).addScaledVector(_side.crossVectors(camUp, dir), camSteer * 4 + camSlide * 1.6));
+  camera.fov = THREE.MathUtils.lerp(camera.fov, 60 + Math.min(20, car.speed * 0.22) + (car.boost > 0 || car.nitroOn ? 6 : 0) + (car.kick > 0 ? 4 : 0) + punch * 7 + camAir * 5, 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
+}
+
+// ---------- effects ----------
+const storm = new Storm(scene); storm.onThunder = (d) => audio?.thunder(d);
+const rain = new Rain(scene, PHONE ? 520 : 900), fx = new Effects(scene), streaks = new Streaks(scene), BOT_GLOW = ['#ff2fb0', '#7a5cff', '#38ff9a', '#ffb020', '#ff3b3b'], sunTint = ((fx.eye = camera.position), new THREE.Vector3(1, 1, 1)), police = (X.police = new Police(scene, fx.glow));
+// a tap in the hand on phones and gamepads: nothing on screen moves
+let buzzT = 0, punch = 0, boostWas = 0, stageWas = 0;
+function buzz(ms, k = 0.6) { if (profile.buzz === false || mode !== 'race') return; if (PHONE) navigator.vibrate?.(ms); const a = padPrev.on && navigator.getGamepads?.()[0]?.vibrationActuator; a?.playEffect?.('dual-rumble', { duration: Array.isArray(ms) ? ms[0] * 2 : Math.max(40, ms * 1.6), strongMagnitude: k, weakMagnitude: k * 0.7 }).catch(() => {}); }
+function feel(dt) {
+  buzzT -= dt; punch = Math.max(0, punch - dt * 1.7); const live = !race.done && race.count <= 0 && !(race.rew > 0), s = path.samples[race.idx], half = path.W / 2;
+  if (live && car.boost > boostWas + 0.2) { punch = Math.max(punch, Math.min(1, car.boost / 1.4)); buzz(55, 0.9); audio?.whoosh(0.9, true); } boostWas = car.boost; // boost pad or a perfect start
+  if (car.burst) { const n = car.burst; car.burst = 0; if (live) { punch = Math.max(punch, 0.3 + n * 0.25); buzz(20 + n * 25, 0.4 + n * 0.2); audio?.whoosh(0.4 + n * 0.2, true); const M = $('dmeter'); M.className = 'fire s' + n; clearTimeout(M._t); M._t = setTimeout(() => (M.className = ''), 420); replay.mark?.('Drift boost', 0.5); } }
+  const st = car.dd ? Math.floor(car.charge) : 0; if (live && st > stageWas) { buzz(14 + st * 6, 0.35); cue([440 + st * 180, 660 + st * 220], 0.07, 0.07, 0.03); } stageWas = st;
+  if (live && car.hit) { if (car.hit.v > 5) { buzz(Math.min(120, 30 + car.hit.v * 5), 1); buzzT = 0.2; } else if (car.hit.scrape > 5 && buzzT <= 0) { buzz(16, 0.4); buzzT = 0.11; } }
+  if (live && car.justLanded > 0.3) buzz(25 + 50 * Math.min(1, car.justLanded), 0.8);
+  if (live && buzzT <= 0 && car.contacts > 1 && car.speed > 12 && !s.pipe) { const lat = Math.abs(_v.subVectors(car.pos, s.p).dot(s.R)); if (lat > half - 1.5 && lat < half + 0.4) { buzz(11, 0.3); buzzT = 0.085; } } // ribs of the kerb
+  if (rings.update(dt, live ? car : null, camera.position)) { skills.add('Ring', 90, 0.5); car.nitro = Math.min(1, car.nitro + 0.3); punch = Math.max(punch, 0.6); buzz(30, 0.7); cue([880, 1175, 1568], 0.12, 0.11, 0.05); audio?.whoosh(0.6, true); }
+  streaks.set(car.vel, Math.min(0.26, Math.max(0, car.speed - 52) / 150 + (car.speed > 30 && (car.boost > 0 || car.nitroOn) ? 0.08 : 0) + punch * 0.08) * (0.4 + 0.6 * env.p.night));
+  const M = $('dmeter'), on = live && car.dd && car.driftT > 0.25; if (on) { camera.updateMatrixWorld(); _v.copy(car.pos).addScaledVector(car.up(_up), 1.15).project(camera); M.style.transform = `translate(${((_v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px,${((0.5 - _v.y * 0.5) * innerHeight - 24).toFixed(1)}px)`; if (!M.className.startsWith('fire')) M.className = 'on s' + st; [...M.children].forEach((e, i) => e.style.setProperty('--f', Math.max(0, Math.min(1, car.charge - i)).toFixed(2))); } else if (M.className.startsWith('on')) M.className = '';
+}
+function tags() { // rivals' names, fading out with distance
+  const live = mode === 'race' && race && !race.done && race.count <= 0 && !(race.rew > 0) && !document.body.classList.contains('cine') && profile.tags !== false;
+  const px = 2 * Math.tan(camera.fov * Math.PI / 360) / innerHeight; // the same size on every screen, upright or on its side
+  for (const b of bots) if (b.tag) { const h = (b.live ? 34 : 29) * px; b.tag.scale.set(h * 4, h, 1); }
+  for (const b of bots) if (b.tag && !b.live) { const d = b.car.pos.distanceTo(car.pos), a = live && !b.gone && !b.parked ? Math.min(1, Math.max(0, (d - 4) / 5)) * Math.min(1, Math.max(0, (110 - d) / 40)) : 0; b.tag.visible = a > 0.02; if (a > 0.02) { b.tag.material.opacity = a * 0.92; b.tag.position.copy(b.car.pos); b.tag.position.y += 1.75; } }
+}
+function effects(dt) {
+  feel(dt);
+  carMesh.userData.glowC = custom().neonOn === false && profile.custom[carSpec.id]?.neonOn === false ? null : custom().neon; bots.forEach((b, i) => (b.mesh.userData.glowC = BOT_GLOW[i % 5]));
+  fx.car(car, carMesh, lastInp, dt, 'p', true); for (const b of [...bots.filter((b) => !b.gone), ...police.units]) fx.car(b.car, b.mesh, b.inp, dt, b.name, b.car.pos.distanceToSquared(car.pos) < 14000);
+  const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); fx.update(dt, renderer.domElement.height, sunTint);
+  if (car.hit) { if (car.hit.v > 4) shake = Math.max(shake, Math.min(1, car.hit.v * 0.06)); } if (car.justLanded) shake = Math.max(shake, car.justLanded * 0.7);
+  car.hit = null; car.justLanded = 0; for (const b of [...bots, ...police.units]) { b.car.hit = null; b.car.justLanded = 0; } traffic.draw(camera.position, p.night);
+  headlights();
+}
+function headlights() {
+  const p = env.p, H = U.head.value; H[3] = p.night > 0.2 ? Math.min(1, p.night * 1.1) : 0; if (H[3]) { car.fw(_fw); car.up(_up); _d.copy(car.pos).addScaledVector(_fw, carSpec.look.l / 2 + 0.1).addScaledVector(_up, 0.12); H[0] = _d.x; H[1] = _d.y; H[2] = _d.z; _d.copy(_fw).addScaledVector(_up, -0.045).normalize(); U.headDir.value.set([_d.x, _d.y, _d.z]); }
+}
+
+// ---------- skills ----------
+function pop(text, sub) { const e = $('pops'), d = document.createElement('div'); d.innerHTML = `<b>${esc(text)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}`; e.prepend(d); while (e.children.length > 3) e.lastChild.remove(); setTimeout(() => d.remove(), 2100); }
+function styleStep(dt) {
+  if (race.done || race.count > 0 || race.rew > 0 || race.intro > 0) return; skills.step(dt * race.rate, { rivals: [...bots.filter((b) => !b.gone).map((b) => b.car), ...traffic.list.filter((c) => c.dir > 0 && !c.hit)], near: traffic.near, piece: path.track.pieces[car.lastSample?.piece]?.type });
+}
+
+// ---------- ghost ----------
+function ghostUpdate() {
+  const g = race?.ghost; if (!g || race.count > 0 || race.done || mode !== 'race') { ghostMesh.visible = false; return; }
+  const f = race.t / 0.05, i = Math.floor(f) * 7; if (i + 13 >= g.length) { ghostMesh.visible = false; return; }
+  const a = f - Math.floor(f); ghostMesh.visible = true;
+  ghostMesh.position.set(g[i] + (g[i + 7] - g[i]) * a, g[i + 1] + (g[i + 8] - g[i + 1]) * a, g[i + 2] + (g[i + 9] - g[i + 2]) * a);
+  ghostMesh.quaternion.set(g[i + 3], g[i + 4], g[i + 5], g[i + 6]).normalize();
+}
+
+// ---------- garage camera ----------
+// slow moves past the car, one after another; a drag on the picture turns the view by hand
+const MOVES = [[0.75, 0.35, 1.5, 1.2, 1, 1], [0.12, 0.42, 0.5, 0.75, 0.86, 0.8], [1.35, 1.9, 0.8, 0.9, 0.95, 0.95], [2.5, 3.5, 1.35, 1.05, 0.98, 0.95], [-1.1, -0.55, 1.9, 1.5, 1.02, 0.95]], gcam = { a: 0.75, h: 1.5, d: 1, i: 0, t: 0, hold: 0, da: 0 };
+function showCam(dt) {
+  const G = gcam; G.hold = Math.max(0, G.hold - dt); if (G.drag || G.hold > 0) { G.a += G.da; G.da *= Math.exp(-dt * (G.drag ? 30 : 4)); G.h = Math.max(0.35, Math.min(3.4, G.h)); return G; }
+  G.t += dt; if (G.t > 9) { G.t = 0; G.i = (G.i + 1) % MOVES.length; } const m = MOVES[G.i], k = G.t / 9, e = 1 - Math.exp(-dt * 1.6), near = (x) => x + Math.PI * 2 * Math.round((G.a - x) / (Math.PI * 2)); G.a += (near(m[0] + (m[1] - m[0]) * k) - G.a) * e; G.h += (m[2] + (m[3] - m[2]) * k - G.h) * e; G.d += (m[4] + (m[5] - m[4]) * k - G.d) * e; return G;
+}
+{ let at = null; canvas.addEventListener('pointerdown', (e) => { if (mode === 'garage') { at = [e.clientX, e.clientY]; gcam.drag = true; } }); addEventListener('pointermove', (e) => { if (!at || mode !== 'garage') return; gcam.da = -(e.clientX - at[0]) * 0.009; gcam.h += (e.clientY - at[1]) * 0.008; at = [e.clientX, e.clientY]; }); const up = () => { at = null; if (gcam.drag) { gcam.drag = false; gcam.hold = 5; } }; addEventListener('pointerup', up); addEventListener('pointercancel', up); }
+
+// ---------- main loop ----------
+const editor = new Editor(app);
+let last = performance.now(), menuT = 0, lastInp = { throttle: 0, brake: 0 };
+function frame(now) {
+  renderer.info.reset();
+  requestAnimationFrame(frame);
+  if (!sized) resize();
+  const rawMs = now - last, dt = Math.max(0, Math.min(0.05, rawMs / 1000)); last = now;
+  if (mode === 'results' && camera.aspect < 0.8) { const h = $('results').querySelector('.side').getBoundingClientRect().top; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.5 - h * 0.56, innerWidth, innerHeight); } else if (mode === 'results') { const r = $('results').querySelector('.side').getBoundingClientRect(); camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight); } else if (mode !== 'garage' && !(mode === 'menu' && ($('menu').classList.contains('on') || $('mp').classList.contains('on'))) && camera.view?.enabled) camera.clearViewOffset();
+  if (mode === 'race') {
+    const inp = app.auto ? app.auto() : readInput(dt); lastInp = inp;
+    raceStep(dt, inp); styleStep(dt); const rolling = [...bots, ...police.units]; shown = race.rew > 0 || race.intro > 0 ? [] : [car, ...rolling.map((b) => b.car)]; const al = Math.min(1, acc / DT); shown.forEach((c) => c.showAt(al)); for (const b of rolling) if (!b.parked && !b.gone) syncCarMesh(b.mesh, b.car); syncCarMesh(carMesh, car);
+    if (race.intro > 0) director.intro(INTRO - race.intro, path, race.idx, car); else if (race.done) director.orbit(dt, car); else chaseCam(dt * race.rate);
+    guide.update(path, race.plan, race.idx, car.speed, race.done || race.intro > 0 || path.samples[race.idx].pipe ? 0 : profile.line, env.p.night, camMode === 1 || camMode === 3 ? 2 : 9);
+    drawHud(dt); updateAudio(race.done ? lastInp : inp, dt); effects(dt * race.rate); ghostUpdate();
+    carMesh.visible = camMode !== 3 || revCam > 0.5 || race.done || race.intro > 0;
+    env.follow(car.pos, car.speed > 3 ? _d.copy(car.vel).normalize() : car.fw(_d));
+    if (curMats) { const pz = 0.5 + 0.5 * Math.sin(now / 160); curMats.cpNext.emissiveIntensity = 1.6 + pz * 1.2; curMats.lbeam.uniforms.k.value = 0.1 + pz * 0.06; }
+  } else if (mode === 'replay') { replayFrame(dt); replayBar();
+  } else if (mode === 'results' && replay.on) { replayFrame(dt); // the best moments run behind the results
+  } else if (mode === 'results') { // the car stays on show behind the results
+    director.orbit(dt * 0.6, car); syncCarMesh(carMesh, car); carMesh.visible = true; env.follow(car.pos); traffic.draw(camera.position, env.p.night);
+  } else if (mode === 'photo') { director.photo(car); carMesh.visible = true; env.follow(car.pos); traffic.draw(camera.position, env.p.night);
+  } else if (mode === 'garage') {
+    menuT += dt; carMesh.visible = true;
+    { const u = fx.dress(carMesh, carSpec).under, c = custom(); u.visible = c.neonOn !== false && !!c.neon; if (u.visible) { u.position.y = garagePos.y + 0.012 - carMesh.position.y; u.material.color.set(c.neon).multiplyScalar(0.34); } } // the underglow shows on the polished floor
+    const A = showCam(dt); camera.up.set(0, 1, 0);
+    // frame the car in the part of the screen the garage panel does not cover
+    const W = innerWidth, H = innerHeight, r = $('garage').querySelector('.side').getBoundingClientRect();
+    const tall = H > W, B = garagePos.y, dx = tall ? 0 : W / 2 - (r.right + W) / 2, dy = tall ? H / 2 - r.top / 2 : 0;
+    const dist = (tall ? 8.6 + 5 * Math.max(0, 1 - r.top / H * 2) : 6.9) * (A.d + (tall ? 0.42 : 0.1) * Math.abs(Math.sin(A.a)));
+    camera.position.set(garagePos.x + Math.sin(A.a) * dist, B + A.h, garagePos.z + Math.cos(A.a) * dist); camera.lookAt(garagePos.x, B + 0.55, garagePos.z);
+    camera.fov = tall ? 46 : 40; camera.setViewOffset(W, H, dx, dy, W, H); camera.updateProjectionMatrix(); env.follow(garagePos);
+  } else if (mode === 'editor') {
+    editor.update(dt); carMesh.visible = false; env.follow(editor.focus());
+  } else if (mode === 'menu') {
+    menuT += dt; carMesh.visible = false;
+    if (path && ($('menu').classList.contains('on') || $('mp').classList.contains('on'))) heroCam(dt);
+    else if (path) {
+      const S = path.samples, i = Math.floor((menuT * 30) % S.length), s = S[i];
+      const c = s.p, a = menuT * 0.08;
+      camera.up.set(0, 1, 0); camera.fov = 60; camera.updateProjectionMatrix();
+      camera.position.lerp(_d.set(c.x + Math.sin(a) * 140, Math.max(40, c.y + 60), c.z + Math.cos(a) * 140), 0.02);
+      camera.lookAt(c); env.follow(c);
+    }
+  }
+  tags(); if (mode !== 'race') { streaks.set(car.vel, 0); if ($('dmeter').className) $('dmeter').className = ''; }
+  mpFrame(dt); if (mode !== 'race') updateAudio(mode === 'replay' ? lastInp : { throttle: 0 }, dt);
+  city.update(dt, camera.position); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
+  const gar = mode === 'garage'; U.fogP.value[2] = gar ? 0 : env.p.night; U.fx.value[0] = gar ? 0 : env.p.wet; U.fx.value[1] = gar ? 0 : env.p.rain; // the hall is indoors
+  wetPass.enabled = profile.quality === 'high' && !lite && !gar; show3d.update(dt, camera.position, mode === 'garage' ? null : camera.getWorldDirection(_v), renderer.domElement.height); bloom.strength = gar ? 0.26 : env.p.bloom * 1.15; rain.update(dt, camera.position, mode === 'race' ? car.vel : _d.set(0, 0, 0), !gar && camera.position.y > 0);
+  const fu = finalPass.uniforms; fu.lift.value.fromArray(gar ? [0, 0, 0] : env.p.lift); fu.gain.value.fromArray(gar ? [1, 1, 1] : env.p.gain); fu.wetLens.value = env.p.rain && mode === 'race' ? 0.85 : 0; fu.sat.value = gar ? 1.14 : env.p.sat || 1.14; fu.con.value = gar ? 0.22 : env.p.con ?? 0.26; fu.px.value.set(0.75 / (innerWidth * renderer.getPixelRatio()), 0.75 / (innerHeight * renderer.getPixelRatio()));
+  { camera.updateMatrixWorld(); _v.copy(env.sun).transformDirection(camera.matrixWorldInverse.copy(camera.matrixWorld).invert()); const f = -_v.z; const S = fu.sunP.value; if (gar || !env.p.shafts || f < 0.1 || profile.quality !== 'high') S.z = 0; else { const pm = camera.projectionMatrix.elements; S.set(0.5 + 0.5 * pm[0] * _v.x / f, 0.5 + 0.5 * pm[5] * _v.y / f, env.p.shafts * Math.min(1, (f - 0.1) * 3)); } }
+  fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
+  fu.exposure.value = mode === 'garage' ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = mode === 'garage' ? 0 : env.p.sunI + fl * 3.2; if (mode === 'garage' || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
+  fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * 0.075 + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
+  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { showroom.reflect(renderer, camera); composer.render(dt); }); } else composer.render(dt); } autoResolution(rawMs);
+}
+applyQuality();
+if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); } // the wet night city shows the new lighting best
+env.set(profile.time && SKIES[profile.time] ? profile.time : 'day');
+loadTrack(PRESETS[2]);
+camera.position.set(0, 120, -500);
+$('loading').remove(); setTimeout(() => showroom.prepare(), 3000); director.bindPhoto(canvas, () => mode === 'photo');
+go('menu'); mpHash(); if (globalThis.__toMp) go('mp');
+requestAnimationFrame(frame);
+window.__app = app; app.car = car; app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
+// test hooks (used by the screenshot script)
+app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; Object.assign(app, { net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
+renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { showroom.alone(() => { showroom.reflect(renderer, camera); composer.render(0); }); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
+app.debug = (j) => {
+  if (j.keys) j.keys.forEach((k) => (keys[k] = true)); if (j.up) j.up.forEach((k) => (keys[k] = false)); if (j.keep) return;
+  race.count = 0; race.intro = 0; cine(false); $('intro').classList.remove('on'); race.msgT = 0; $('msg').innerHTML = ''; if (j.cam != null) camMode = j.cam;
+  if (j.idx != null) { placeAt(j.idx, j.speed || 0, j.lat || 0); car.lastSample = path.samples[j.idx]; race.idx = j.idx; }
+  if (j.gas) keys.KeyW = true; if (j.hideHud) $('hud').style.display = 'none';
+};
+app.freeCam = (f) => { camera.position.set(...f.p); camera.up.set(0, 1, 0); camera.lookAt(...f.l); camera.fov = f.fov || 60; camera.updateProjectionMatrix(); env.follow(new THREE.Vector3(...(f.s || f.l))); city.update(0, camera.position); composer.render(0.01); };

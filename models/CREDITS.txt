@@ -1,0 +1,21 @@
+models/aurora.glb
+"Car Concept" glTF sample asset by Eric Chadwick, (c) 2024 Darmstadt Graphics Group GmbH,
+licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Based on a public-domain (CC0) model by Unity Fan.
+Source: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+Changes in this game: logo meshes hidden, glass and paint materials replaced at runtime.
+Converted from GLB to glTF JSON + PNG textures (aurora/) without changes to the geometry or materials.
+
+Comet RS: "2024 Porsche 992 GT3 R" by Dave Love SketchFab (https://sketchfab.com/Tyler_Dave), CC BY 4.0, https://sketchfab.com/3d-models/2024-porsche-992-gt3-r-b76c9b2ae2d548c3869426eac4ab8a19
+Brute GTR: "BMW M3 E92" by Dave Love SketchFab (https://sketchfab.com/Tyler_Dave), CC BY 4.0, https://sketchfab.com/3d-models/bmw-m3-e92-f816eaa10c2b4c46aef3118f31beea24
+Wasp 67: "Alfa Romeo Stradale 1967" by Ipatov Kirill (https://sketchfab.com/nesya100), CC BY-NC 4.0 (non-commercial use only), https://sketchfab.com/3d-models/alfa-romeo-stradale-1967-fbb6adc7a6e84c3db6969e1debcd364b
+Vortex X: "Mercedes Amg One" by DRIVER-FIRE (https://sketchfab.com/DRIVER-FIRE), CC BY 4.0, https://sketchfab.com/3d-models/mercedes-amg-one-abffc9697c284604bf3fa7430bc9c7d4
+Rapier: "Racecar #0_5" by -X-ScornGames (https://sketchfab.com/XX-XX), CC BY 4.0, https://sketchfab.com/3d-models/racecar0-5-f12ed002987941f3be5eeee2cd98f428
+Changes: converted to glTF JSON, rescaled, reoriented, wheels split into separate parts, brand badges/logos and plates removed, paint textures replaced by plain paint.
+Road surface: "Asphalt Texture 3D scan" by grafi (https://sketchfab.com/zdenkoroman), CC BY 4.0, https://sketchfab.com/3d-models/asphalt-texture-3d-scan-ee52f7306e58449d9ec750d1b8b980f2 (cropped, made tileable, darkened, lane lines painted on).
+Park grass: top-down render of "Patch of Grass" by assetfactory (https://sketchfab.com/assetfactory), Sketchfab Standard licence, https://sketchfab.com/3d-models/patch-of-grass-74d524a8fb4246fe9aaac63bcd5dec58
+
+Skies (textures/sky), city, trees, road cars and garage: made for Skyrush, no outside assets.
+textures/asphalt_tile.jpg: cropped from the same "Asphalt Texture 3D scan" by grafi (CC BY 4.0).
+
+Libraries: three.js r170 (MIT), PeerJS 1.5.5 (MIT), Trystero 0.27 (MIT), bundled in vendor/.
