@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { CAR_COLORS } from './props.js';
 import { roadCar } from './roadcars.js';
 import { touch } from './collide.js';
+import { markLanes } from './track.js';
 // headlamp seen head on: a bright core, a soft halo and the thin sideways streak a camera lens adds
 export function flareTex() { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); const dot = (r, s) => { const q = g.createRadialGradient(64, 64, 0, 64, 64, r); s.forEach(([p, k]) => q.addColorStop(p, `rgba(255,255,255,${k})`)); g.fillStyle = q; g.fillRect(0, 0, 128, 128); }; dot(30, [[0, 1], [0.25, 0.6], [1, 0]]); dot(64, [[0, 0.22], [0.5, 0.05], [1, 0]]); g.save(); g.translate(64, 64); g.scale(1, 0.035); g.translate(-64, -64); g.globalCompositeOperation = 'lighter'; dot(64, [[0, 1], [0.4, 0.4], [1, 0]]); g.restore(); return new THREE.CanvasTexture(c); }
 const V3 = THREE.Vector3, _p = new V3(), _u = new V3(), _r = new V3(), _t = new V3(), _m = new THREE.Matrix4(), _c = new THREE.Color(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
-const T = { n: new V3(), depth: 0, i: 0, j: 0 }, MAX = 18, CLASS = [0, 0, 0, 1, 1, 2];
+const T = { n: new V3(), depth: 0, i: 0, j: 0 }, MAX = 26, CLASS = [0, 0, 0, 1, 1, 2];
 
 // metres of ordinary road ahead of every sample: no loops, tubes, jumps or steep banking
 export function openRoad(path) {
@@ -23,7 +24,7 @@ export class Traffic {
     this.glow = new THREE.Points(g, new THREE.PointsMaterial({ map: flareTex(), size: 1.5, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); this.glow.frustumCulled = false; this.glow.visible = false; this.glow.renderOrder = 6; scene.add(this.glow);
   }
   start(path, { density = 1, oncoming = false, blocks = false, seed = 1 } = {}) {
-    this.path = path; this.open = openRoad(path); this.on = true; this.dens = density; this.onc = oncoming; this.list = []; this.seed = seed * 7919 + 13; this.t = 0; this.near = []; const w = path.W; this.lanes = w >= 17 ? [-6.3, -2.1, 2.1, 6.3] : [-4.5, 0, 4.5];
+    this.path = path; this.open = openRoad(path); this.on = true; this.dens = density; this.onc = oncoming; this.list = []; this.seed = seed * 7919 + 13; this.t = 0; this.near = []; path.two ||= oncoming; this.lanes = markLanes(path).at; // the lines on the road follow the traffic
     this.blocks = []; if (blocks) { const S = path.samples; for (let i = 420; i < S.length - 200; i++) if (this.open[i] > 160 && S[i].U.y > 0.985 && (!this.blocks.length || S[i].dist - S[this.blocks.at(-1).i].dist > 850)) this.blocks.push({ i, side: this.rnd() < 0.5 ? -1 : 1 }); }
   }
   stop() { this.on = false; this.list = []; this.blocks = []; this.near = []; for (const m of this.mesh) { m.count = 0; m.visible = false; } this.glow.visible = false; }

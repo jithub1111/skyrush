@@ -18,7 +18,7 @@ export const PIECE_TYPES = {
   incline: { label: 'Incline / kicker', params: { len: [30, 5, 200, 5], angle: [15, -70, 70, 1] } },
   loop: { label: 'Loop', params: { radius: [22, 10, 60, 1], side: [1, -1, 1, 2] } },
   spiral: { label: 'Spiral climb', params: { angle: [360, -1440, 1440, 15], radius: [55, 20, 250, 5], rise: [40, -300, 300, 5], bank: [20, 0, 70, 5] } },
-  gap: { label: 'Jump gap', params: { len: [40, 5, 250, 1], rise: [-4, -80, 60, 1], pitch: [0, -30, 15, 1] } },
+  gap: { label: 'Jump gap', params: { len: [40, 5, 420, 1], rise: [-4, -140, 60, 1], pitch: [0, -30, 15, 1] } },
 };
 export const FLAG_LABELS = { pipe: 'Tube', walls: 'Side walls', boost: 'Boost pad' };
 
@@ -170,7 +170,7 @@ export function buildPath(track, { runoff = false, own = track.pieces.length } =
   const last = pieceRange[own - 1]?.[1] ?? samples.length - 1;
   const closed = own === track.pieces.length && samples.length > 10 && samples[last].p.distanceTo(samples[0].p) < 6 && samples[last].T.dot(samples[0].T) > 0.95;
   if (cps.length && (samples[last]?.dist || 0) - samples[cps[cps.length - 1]].dist < 60) cps.pop();
-  const path = { track, W, PR, samples, pieceStart, pieceRange, cps, finish: closed ? 0 : Math.max(0, last - 2), closed, length: dist };
+  const path = { track, two: !!track.two, W, PR, samples, pieceStart, pieceRange, cps, finish: closed ? 0 : Math.max(0, last - 2), closed, length: dist };
   buildHash(path);
   return path;
 }
@@ -261,6 +261,13 @@ export function nearestSample(path, P) {
 // Track surfaces are drawn in metres (u = metres across, v = metres along), so asphalt grain, paint, joints and wear
 // keep their real size at any track width. The asphalt grain is a scan ("Asphalt Texture 3D scan" by grafi, CC BY 4.0).
 export const HALF_W = { value: new Float32Array([7]) };
+// painted lanes: two-way traffic or not, lanes each way, metres from the edge to the outer line, metres per lane
+export const LANES = { value: new Float32Array([0, 3, 0.95, 4]) };
+export function laneSet(path) {
+  const h = path.W / 2, two = !!path.two, edge = h > 12 ? 2.1 : 0.95; if (!two) { const n = h >= 8.5 ? 4 : 3, w = h >= 8.5 ? 4.2 : 4.5; return { two, per: 3, edge, w: h / 1.5, at: Array.from({ length: n }, (_, k) => (k - (n - 1) / 2) * w) }; }
+  const per = Math.max(1, Math.round((h - edge) / 3.9)), w = (h - edge) / per, at = []; for (let k = 0; k < per; k++) at.push((k + 0.5) * w, -(k + 0.5) * w); return { two, per, edge, w, at };
+}
+export function markLanes(path) { const L = laneSet(path); LANES.value.set([L.two ? 1 : 0, L.per, L.edge, L.w]); return L; }
 let ASPH = null, ASPHN = null;
 export function asphaltTex() {
   if (!ASPH) { const L = new THREE.TextureLoader(), f = (u) => { const t = L.load(u); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; }; ASPH = f('./textures/asphalt_tile.jpg'); ASPHN = f('./textures/asphalt2_n.jpg'); }
@@ -270,9 +277,9 @@ function surface(o, code, uniforms = {}) { // standard material whose colour, ro
   const m = new THREE.MeshStandardMaterial(o); m.defines.USE_UV = 1; const nz = noiseTex(), as = asphaltTex();
   m.customProgramCacheKey = () => code.length + code.slice(0, 60);
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uNoise: { value: nz }, uAsph: { value: as }, uAsN: { value: ASPHN }, uHW: HALF_W }, uniforms);
+    Object.assign(sh.uniforms, { uNoise: { value: nz }, uAsph: { value: as }, uAsN: { value: ASPHN }, uHW: HALF_W, uLn: LANES }, uniforms);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D uNoise, uAsph, uAsN; uniform float uHW; float sR, sM, sW; vec3 sE; vec2 sN; ${Object.entries(uniforms).map(([k, u]) => `uniform ${u.value.isTexture ? 'sampler2D' : 'vec3'} ${k};`).join('')}
+      uniform sampler2D uNoise, uAsph, uAsN; uniform float uHW; uniform vec4 uLn; float sR, sM, sW; vec3 sE; vec2 sN; ${Object.entries(uniforms).map(([k, u]) => `uniform ${u.value.isTexture ? 'sampler2D' : 'vec3'} ${k};`).join('')}
       float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
       float bx(float x, float a, float b, float w) { return clamp((x - a) / w + 0.5, 0.0, 1.0) - clamp((x - b) / w + 0.5, 0.0, 1.0); }`)
       .replace('#include <color_fragment>', `{ vec2 p = vUv; vec2 w = max(fwidth(p), vec2(0.0015)); vec3 c = vec3(0.5); sR = 0.6; sM = 0.0; sE = vec3(0.0); sN = vec2(0.0); sW = 0.0; float night = uFogP.z;
@@ -292,13 +299,15 @@ const ROAD = `
   c = vec3(0.108, 0.108, 0.110) * mix(gl * gl * 10.5 + 0.12, 1.0, clamp(w.y * 3.0, 0.0, 0.75)) * (0.78 + 0.44 * n1.g) * (0.85 + 0.6 * (dot(gb, vec3(0.333)) - 0.32));
   c *= mix(1.0, 1.28, (1.0 - uFx.x) * (1.0 - night)) * mix(1.0, 0.72 + 0.9 * gl, clamp(0.03 / px, 0.0, 1.0)); // sun-bleached when dry, every stone in the surface picked out up close
   float wob = (n2.b - 0.5) * 3.4; // rubbered-in line that wanders across the lanes
-  float r1 = exp(-pow((x - wob - 0.85) / 0.36, 2.0)) + exp(-pow((x - wob + 0.85) / 0.36, 2.0)); float rub = r1 * (0.35 + 0.65 * n2.g); c *= 1.0 - 0.52 * clamp(rub, 0.0, 1.0);
+  float rx = uLn.x > 0.5 ? ax - uLn.w * 0.5 - wob * 0.3 : x - wob; float r1 = exp(-pow((rx - 0.85) / 0.36, 2.0)) + exp(-pow((rx + 0.85) / 0.36, 2.0)); float rub = r1 * (0.35 + 0.65 * n2.g); c *= 1.0 - 0.52 * clamp(rub, 0.0, 1.0);
   float pid = floor(p.y / 37.0), ph = h11(pid * 3.1); float patchy = step(0.55, ph) * bx(fract(p.y / 37.0) * 37.0, 6.0, 9.0 + 14.0 * h11(pid * 7.7), w.y) * bx(x, -uHW + 14.0 * h11(pid * 5.3) - 2.0, -uHW + 14.0 * h11(pid * 5.3) + 2.6, w.x); c *= 1.0 - 0.28 * patchy; // repairs
   float seam = 1.0 - clamp((abs(fract(p.y / 48.0) - 0.5) * 48.0 - 0.02) / w.y, 0.0, 1.0); c *= 1.0 - 0.5 * seam;
   c *= 1.0 - 0.5 * (1.0 - n1.a) * step(0.5, n2.r) * clamp(0.12 / px, 0.0, 1.0);
   float wear = smoothstep(0.18, 0.55, n1.g * 0.55 + n0.g * 0.45 + 0.05) * (0.72 + 0.28 * gl * 2.6) * (1.0 - 0.55 * clamp(rub, 0.0, 1.0));
-  float ln = bx(d, 0.95, 1.09, w.x) + bx(ax, uHW / 3.0 - 0.06, uHW / 3.0 + 0.06, w.x) * bx(fract(p.y / 9.0) * 9.0, 0.0, 3.4, w.y);
-  c = mix(c, vec3(0.60, 0.60, 0.58), clamp(ln, 0.0, 1.0) * wear * 0.92);
+  float dash = bx(fract(p.y / 9.0) * 9.0, 0.0, 3.4, w.y), ln = bx(d, uLn.z, uLn.z + 0.14, w.x), yl = 0.0;
+  if (uLn.x > 0.5) { float k = floor(ax / uLn.w + 0.5); ln += bx(abs(ax - k * uLn.w), -1.0, 0.065, w.x) * step(0.5, k) * step(k, uLn.y - 0.5) * dash; yl = bx(ax, 0.10, 0.26, w.x); } // two-way: a double yellow line down the middle
+  else ln += bx(ax, uHW / 3.0 - 0.06, uHW / 3.0 + 0.06, w.x) * dash;
+  c = mix(c, vec3(0.60, 0.60, 0.58), clamp(ln, 0.0, 1.0) * wear * 0.92); c = mix(c, vec3(0.86, 0.47, 0.012), clamp(yl, 0.0, 1.0) * (0.35 + 0.65 * wear));
   c *= 1.0 - 0.35 * smoothstep(1.1, 0.0, d) * (0.5 + n1.b); // dust and marbles off line
   c = mix(c, vec3(0.13, 0.12, 0.105), smoothstep(1.6, 0.4, d) * 0.35 * n0.g);
   sR = 0.80 - 0.26 * clamp(rub, 0.0, 1.0) - 0.10 * patchy + 0.12 * (gl - 0.32); sN = (n0.rg - 0.5) * 0.10 * clamp(0.03 / px, 0.0, 1.0) + (texture2D(uAsN, p / 1.9).rg * 2.0 - 1.0) * 1.5 * clamp(0.022 / px, 0.0, 1.0); // the scan's own normal map, grain by grain
@@ -440,7 +449,7 @@ function runsOf(path) { // consecutive sample index lists of the same kind
 }
 
 export function buildTrackMeshes(path, mats = MATS || trackMaterials(), opts = {}) {
-  const grp = new THREE.Group(), S = path.samples, W = path.W, W2 = W / 2, PR = path.PR; HALF_W.value[0] = W2;
+  const grp = new THREE.Group(), S = path.samples, W = path.W, W2 = W / 2, PR = path.PR; HALF_W.value[0] = W2; markLanes(path);
   const road = new GeoBuilder(), kerb = new GeoBuilder(), side = new GeoBuilder(), under = new GeoBuilder(), glow = new GeoBuilder(), wall = new GeoBuilder(), rail = new GeoBuilder(), tube = new GeoBuilder(), ring = new GeoBuilder();
   const P = (s, lat, h) => s.p.clone().addScaledVector(s.R, lat).addScaledVector(s.U, h);
   for (const run of runsOf(path)) {

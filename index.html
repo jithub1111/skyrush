@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1020">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Skyrush"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="img/icon-192.png"><link rel="apple-touch-icon" href="img/icon-180.png">
 <title>Skyrush Stunt Racing</title>
 <meta name="claude:search" content="Skyrush: a realistic 3D stunt racing game in the browser. Race supercars through a detailed city by day, at sunset or on rain-soaked neon-lit nights, over loops, tubes, ramps and wall rides. Drive a career of 33 events with medals: races, duels, knockouts, drift, speed traps, rush-hour traffic and police getaways. Chain driving skills, rewind mistakes, tune, upgrade and paint cars in the garage, and build and share your own tracks. Works with keyboard, touch and gamepad.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,7 +21,7 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#0a1020;color:var(--ink);font:16px/1.45 "Chakra Petch",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
 *{touch-action:manipulation}input,textarea{-webkit-user-select:text;user-select:text}
 canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
-.screen{position:fixed;inset:0;display:none;pointer-events:none}
+.screen{position:fixed;inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);display:none;pointer-events:none}
 .screen.on{display:block}
 .panel{pointer-events:auto;background:var(--panel);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px;padding:18px}
 h1,h2,h3{font-family:"Russo One",sans-serif;font-weight:400;margin:0;line-height:1.05;letter-spacing:.01em}
@@ -52,6 +55,7 @@ label{color:var(--dim);font-size:14px}
 #menu .wrap{width:min(420px,52vw);padding:12px 14px;max-height:96vh;overflow:auto}#menu h1{font-size:34px}#menu .tag,#menu .keys{display:none}
 #menu .stack{grid-template-columns:1fr 1fr;gap:7px}#menu .stack button{font-size:16px;padding:8px 12px}#menu .stack small{font-size:12px}
 }
+#instBox{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:rgba(4,7,16,.72)}#instBox.on{display:grid}#instBox .panel{width:min(420px,92vw)}#instBox ol{padding-left:1.3em;line-height:1.5}#instBox li{margin:8px 0}
 /* lists */
 .side{position:absolute;left:max(2vw,10px);top:max(2vh,10px);bottom:max(2vh,10px);width:min(470px,96vw);overflow:auto}
 .cards{display:grid;gap:10px;margin-top:12px}
@@ -204,6 +208,8 @@ section{margin-top:16px}
       <button data-go="garage">Garage</button>
       <button data-go="editor">Track builder</button>
       <button data-go="settings">Settings</button>
+      <button id="mShare">Share the game<small>One link, plays right away</small></button>
+      <button id="mInst">Install the app<small>Full screen, no address bar</small></button>
     </div>
     <div class="keys">W/S or arrows: drive and brake · A/D: steer · Space: handbrake, hold with steering to drift · Shift: boost · Z: rewind · R: respawn · C: camera · M: mute · Esc: pause. In the air, W/S pitch and A/D roll. Gamepads work too: A boosts, B is the handbrake.</div>
   </div>
@@ -256,6 +262,7 @@ section{margin-top:16px}
   <section><label><input type="checkbox" id="sGhost"> Race against my best-run ghost in time trials</label></section>
   <section><label><input type="checkbox" id="sSound"> Sound on</label></section>
   <section><label><input type="checkbox" id="sBuzz"> Vibrate on kerbs, knocks and boost</label></section>
+  <section><label><input type="checkbox" id="sFull"> Hide the browser's bars while driving (phones and tablets)</label></section>
   <section><label><input type="checkbox" id="sTurns"> Show a sign before sharp turns, with the speed to aim for</label></section>
   <section><label><input type="checkbox" id="sTags"> Show rivals' names over their cars</label></section>
   <section class="muted" style="font-size:12px">Skies, city and street furniture are made for Skyrush. Road surface: "Asphalt Texture 3D scan" by grafi (Sketchfab), CC BY 4.0. Park grass made from "Patch of Grass" by assetfactory (Sketchfab). Car model credits are shown in the Garage.</section>

@@ -87,8 +87,8 @@ export const PRESETS = [
       R(180, -26, W), T(-172, 50, 14, W), R(170, -24, W), T(172, 52, 14, W), R(200, -26, W), T(-172, 56, 12, W), R(220, -19.7, W), S(160, W)],
   },
   {
-    id: 'highway', name: 'Sunset Highway', kind: 'Highway', laps: 1, width: 18, theme: { a: '#fb8500', b: '#ff5d8f' },
-    desc: 'Six kilometres of wide open motorway: sweepers, flyovers and room to weave. Best with traffic.',
+    id: 'highway', name: 'Sunset Highway', kind: 'Highway', laps: 1, width: 30, two: true, theme: { a: '#fb8500', b: '#ff5d8f' },
+    desc: 'Six kilometres of big open highway: three lanes each way, traffic coming at you across the yellow line, sweepers and flyovers.',
     start: { pos: [-1100, 0.25, -1500], heading: 0 },
     pieces: [S(260, W), R(240, 16, W), T(35, 320, 6, W), S(200, W), T(-60, 260, 7, W), S(240, { ...W, ...B }), R(260, 14, W), R(260, -14, W), T(70, 240, 8, W), S(260, W), T(-45, 300, 6, W), T(45, 300, 6, W), R(220, 12, W), S(240, { ...W, ...B }), T(80, 220, 9, W), S(300, W), T(-35, 340, 6, W), R(260, -14, W), S(320, { ...W, ...B }), T(60, 260, 8, W), R(300, -14, W), S(260, W)],
   },

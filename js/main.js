@@ -6,7 +6,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Environment, SKIES, U } from './env.js'; // first: it patches the shared shader code
 import { buildPath, buildTrackMeshes, trackMaterials, setGateMat } from './track.js';
 import { World, Car, DEFAULT_TUNE } from './physics.js';
-import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel } from './cars.js';
+import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
 import { PRESETS } from './tracks.js';
 import { Editor } from './editor.js';
@@ -18,6 +18,7 @@ import { Skills } from './skills.js';
 import { flight } from './air.js';
 import { Net, WEB, NetCar, pack, skin, newCode, clean, CODE } from './net.js';
 import { Traffic, openRoad } from './traffic.js';
+import { setupApp, fillScreen } from './app.js';
 import { Police } from './police.js';
 import { Rewind } from './rewind.js';
 import { Replay } from './replay.js';
@@ -53,7 +54,7 @@ let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch (e) { $('loading').textContent = 'This game needs WebGL. Try a recent Chrome, Edge, Firefox or Safari with hardware acceleration on.'; throw e; }
 renderer.toneMapping = THREE.NoToneMapping; // tone mapping happens once, in the final pass
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+castPass(renderer); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const PHONE = matchMedia('(pointer:coarse)').matches;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(65, 1, 0.3, 14000);
@@ -398,7 +399,8 @@ $('carPrev').onclick = () => pickCar(-1); $('carNext').onclick = () => pickCar(1
 // time of day: day, sunset or night, chosen beside the car or in the track list
 function renderTimes() { document.querySelectorAll('.times').forEach((e) => { e.innerHTML = Object.entries(SKIES).map(([k, v]) => `<button class="sm${env.key === k ? ' sel' : ''}" data-t="${k}" aria-pressed="${env.key === k}">${v.name}</button>`).join(''); e.querySelectorAll('button').forEach((b) => (b.onclick = () => { app.setTime(b.dataset.t); renderTimes(); })); }); }
 // settings
-$('sQuality').value = profile.quality; $('sUnits').value = profile.units; $('sGhost').checked = profile.ghost; $('sSound').checked = profile.sound; $('sBuzz').checked = profile.buzz !== false; $('sTags').checked = profile.tags !== false; $('sTurns').checked = profile.turns !== false; $('sTurns').onchange = (e) => { profile.turns = e.target.checked; saveProfile(); };
+$('sQuality').value = profile.quality; $('sUnits').value = profile.units; $('sGhost').checked = profile.ghost; $('sSound').checked = profile.sound; $('sBuzz').checked = profile.buzz !== false; $('sTags').checked = profile.tags !== false; $('sTurns').checked = profile.turns !== false; $('sFull').checked = profile.full !== false; $('sFull').onchange = (e) => { profile.full = e.target.checked; saveProfile(); };
+$('sTurns').onchange = (e) => { profile.turns = e.target.checked; saveProfile(); };
 $('sQuality').onchange = (e) => { profile.quality = e.target.value; saveProfile(); applyQuality(); };
 $('sUnits').onchange = (e) => { profile.units = e.target.value; saveProfile(); };
 for (const [id, k, num] of [['sLine', 'line', 1], ['sAGas', 'autoGas'], ['sIntro', 'intro'], ['sFx', 'fx', 1], ['sMus', 'mus', 1]]) { const e = $(id); if (e.type === 'checkbox') e.checked = !!profile[k]; else e.value = profile[k]; e.oninput = () => { profile[k] = num ? +e.value : e.checked; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); }; }
@@ -413,6 +415,7 @@ const CAM_NAMES = ['Chase camera', 'Hood camera', 'Far chase camera', 'Bumper ca
 function cycleCam() { camMode = (camMode + 1) % 4; snapCam = true; flash(CAM_NAMES[camMode], 0.9); }
 const DT = 1 / 240;
 function sampleFrameQuat(s) { const left = s.R.clone().negate(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(left, s.U, s.T)); }
+const gridLat = (side) => (path.two && path.W > 24 ? 4.3 + side * 2.15 : side * 3.3); // on a road with two-way traffic everyone starts on their own side
 function placeAt(idx, speed, lat = 0) {
   const s = path.samples[Math.max(0, Math.min(path.samples.length - 1, idx))];
   car.reset(s.p.clone().addScaledVector(s.U, 1.1).addScaledVector(s.R, lat), sampleFrameQuat(s), speed);
@@ -429,7 +432,7 @@ const BOT_CARS = ['brute', 'ridge', 'comet', 'aurora', 'wasp', 'vortex'];
 function spawnBots(n, gridIdx, duel) {
   const D = LEVELS[profile.diff] || LEVELS.normal;
   const pool = BOT_CARS.filter((id) => id !== carSpec.id).map((id) => CARS.find((c) => c.id === id)).filter(Boolean);
-  const slots = [[gridIdx, 3.3], [gridIdx - 12, -3.3], [gridIdx - 12, 3.3], [gridIdx - 24, -3.3], [gridIdx - 24, 3.3]];
+  const slots = [[gridIdx, gridLat(1)], [gridIdx - 12, gridLat(-1)], [gridIdx - 12, gridLat(1)], [gridIdx - 24, gridLat(-1)], [gridIdx - 24, gridLat(1)]];
   for (let i = 0; i < n; i++) {
     const b = new Bot(pool[i % pool.length], i, path, world, scene, ([1.0, 0.96, 0.92, 0.9, 0.88][i] ?? 0.88) * D.skill * (duel ? 1.03 : 1)); b.goal = D.goal[i] + (duel ? 14 : 0); b.levels = D; if (duel && CARS.length) b.name = duel;
     b.foe = car; b.wait = b.way.react * (0.7 + Math.random() * 0.6); b.addTag(); b.lane = slots[i][1] * 0.25; b.place(Math.max(1, slots[i][0]), slots[i][1]); syncCarMesh(b.mesh, b.car); bots.push(b);
@@ -464,10 +467,10 @@ function startRace(track, opts = {}) {
   race = { track, opts, type, ev, t: 0, lap: 1, laps, order, next: 0, idx: startIdx, lastCp: startIdx, count: opts.test ? 0.6 : 3.2, done: false, test: !!opts.test, mp, T: targets(type, path, laps, nb), plan: planSpeeds(path, spec, 0.93 * tune().grip, racingLine(path)), splits: [], lapTimes: [], rewinds: mp ? 0 : 3, rew: 0, rate: 1, rev: 0.16, hits: 0, wrong: 0, place: 0,
     intro: profile.intro && !mp && !opts.test && !opts.fromPiece && !app.lite ? INTRO : 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, best: store.get('best', {})[track.id], bestSplits: store.get('splits', {})[track.id] || [], ghost: (type === 'time' && !opts.test && profile.ghost) ? store.get('ghost.' + track.id, null) : null, msgT: 0, bots };
   if (opts.fromPiece) race.next = order.findIndex((i) => i > startIdx); if (race.next < 0) race.next = order.length - 1;
-  if (mp) { const [si, sl] = mpSlot(startIdx, mp.slot); placeAt(si, 0, sl); race.idx = si; } else placeAt(startIdx, opts.fromPiece ? 15 : 0, nb ? -3.3 : 0); car.lastSample = path.samples[startIdx]; car.nitro = 1;
+  if (mp) { const [si, sl] = mpSlot(startIdx, mp.slot); placeAt(si, 0, sl); race.idx = si; } else placeAt(startIdx, opts.fromPiece ? 15 : 0, nb || path.two ? gridLat(-1) : 0); car.lastSample = path.samples[startIdx]; car.nitro = 1;
   if (mp) spawnMates(mp, startIdx); else if (nb) spawnBots(nb, startIdx, type === 'duel' ? (ev?.name || 'Vex') : null);
   if (type === 'getaway') police.start({ path, world, spec: CARS.find((c) => c.id === 'brute'), n: PHONE ? 2 : 3, skill: 1.02 * (LEVELS[profile.diff] || LEVELS.normal).skill, car, idx: startIdx });
-  const seed = track.pieces.length + laps; if (type === 'traffic') traffic.start(path, { density: 1.25, oncoming: !!opts.oncoming || track.kind === 'Highway' && !opts.ev, seed }); else if (type === 'getaway') traffic.start(path, { density: 0.55, blocks: true, seed }); else if (opts.traffic) traffic.start(path, { density: 0.8, seed });
+  const seed = track.pieces.length + laps; if (type === 'traffic') traffic.start(path, { density: track.two ? 1.8 : 1.25, oncoming: !!opts.oncoming || !!track.two, seed }); else if (type === 'getaway') traffic.start(path, { density: track.two ? 0.8 : 0.55, blocks: true, oncoming: !!track.two, seed }); else if (opts.traffic || track.two && type === 'race' && !opts.ev && !opts.mp) traffic.start(path, { density: track.two ? 1.2 : 0.8, oncoming: !!track.two, seed });
   for (const b of bots) b.traffic = traffic;
   events.setup(race, X); if (!mp) takedowns.start(bots, car, type === 'wreck' ? (b) => b.place(Math.max(2, race.idx - 45), b.lane > 0 ? 3 : -3, Math.min(62, car.speed + 9)) : null); if (type === 'wreck') bots.forEach((b, i) => { b.goal = [16, 6, -4, -12, -22][i]; b.levels = { min: 0.72, max: 1.75 }; }); car.paint = custom().color; car.wrecked = false; skills.reset(); skills.only = type === 'drift' ? 'drift' : ''; rewind.clear(); replay.clear(); lineWas = path;
   audio?.setCar(carSpec.id); audio?.setRivals([...bots, ...police.units].map((b) => ({ id: b.spec.id, car: b.car }))); if (audio) audio.music.play(++songN, 0.3);
@@ -536,6 +539,7 @@ function pickCarFor(track, html, label, opts = {}) { // garage step before every
 }
 // ---------- racing with friends ----------
 /* the website where nobody needs an account; empty while there is none */ const SITE = 'https://jithub1111.github.io/skyrush/', LINK = WEB ? location.origin + location.pathname : SITE; let mpBoardT = 0, mpPrep = null;
+setupApp({ web: WEB, site: SITE, profile });
 const net = new Net((what) => { if (what !== 'peers' || $('mp').classList.contains('on')) renderMp(); mpWatch(); });
 const mpSlot = (start, i) => [Math.max(1, start - Math.floor(i / 2) * 11), i % 2 ? 3.3 : -3.3];
 function mpMe() { net.put({ n: clean(profile.name), c: carSpec.id, u: skin(custom()) }); }
@@ -570,14 +574,14 @@ function renderMp() {
   else if (!inRoom) { const o = net.open(); h = `<button class="pri" id="mpNew">Start a room</button>${o.length ? '<h3>Open rooms</h3>' + o.map((r) => `<button class="roomb" data-c="${r.code}"><b>${esc(r.name)}'s room</b><span>${r.n} ${r.n === 1 ? 'driver' : 'drivers'} · Join</span></button>`).join('') : `<p class="muted">${net.link ? 'Start a room and send the link. Your friends tap it and they are in. They need no account.' : 'No open rooms right now. Start one and send the link.'}</p>`}`; }
   else { const k = mpCfgNow(), t = mpTrack(k), host = net.isHost, ms = net.mates(), hn = clean(net.host() && net.data(net.host()).n), g = net.data(net.host() || { presence: {} }).g, busy = g?.at && net.time() - g.at < 420000 && ms.some((p) => !p.sameTab && typeof net.data(p).f !== 'number' && net.data(p).l === g.id && Array.isArray(net.data(p).s));
     h = `<ol class="mates">${ms.map((p, i) => { const d = net.data(p), c = Array.isArray(d.u) && /^#[0-9a-f]{6}$/i.test(d.u[0]) ? d.u[0] : '#888', s = CARS.find((x) => x.id === d.c); return `<li class="${p.sameTab ? 'me' : ''}"><i style="background:${c}"></i><span>${esc(clean(d.n))}${p.sameTab ? ' (you)' : ''}</span><em>${s ? esc(s.name) : ''}${i === 0 ? ' · Host' : ''}</em></li>`; }).join('')}</ol>
-      <div class="row"><button id="mpLink" class="${ms.length < 2 ? 'pri' : ''}" style="flex:1">${net.link && navigator.share ? 'Send invite link' : 'Copy invite link'}</button><button data-mp="car">Change car</button></div><p class="muted" id="mpNote" aria-live="polite">${ms.length < 2 ? (net.link && net.invited ? 'Looking for your friend. If nobody shows up, ask them to open the game again and send a new link.' : net.link ? 'Send the link to your friends. They tap it and they are in, with no account. Keep the game open while you wait.' : 'Send the link to a friend. Friends need a Claude account that you have invited once with Share on this page.') : ''}</p>
+      <div class="row"><button id="mpLink" class="${ms.length < 2 ? 'pri' : ''}" style="flex:1">${net.link && navigator.share ? 'Send invite link' : 'Copy invite link'}</button><button data-mp="car">Change car</button></div><p class="muted" id="mpNote" aria-live="polite">${ms.length < 2 ? (net.link && net.invited ? 'Looking for your friend. If nobody shows up, the room is closed. You can still play on your own.' : net.link ? 'Send the link to your friends. They tap it and they are in, with no account. Keep the game open while you wait.' : 'Send the link to a friend. Friends need a Claude account that you have invited once with Share on this page.') : ''}</p>
       ${host ? `<div class="opts"><div><label for="mpT">Track</label><select id="mpT">${[...PRESETS, ...userTracks().filter((u) => JSON.stringify(u).length < 2200)].map((x) => `<option value="${esc(x.id)}"${x.id === t.id || (k.d && k.d.id === x.id) ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div><div><label for="mpM">Time of day</label><select id="mpM">${Object.entries(SKIES).map(([a, v]) => `<option value="${a}"${a === k.m ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div><div><label for="mpL">Laps on circuits</label><select id="mpL">${[1, 2, 3, 5].map((n) => `<option${n === k.l ? ' selected' : ''}>${n}</option>`).join('')}</select></div></div><button class="pri" id="mpGo" style="font-size:20px">${ms.length < 2 ? 'Start alone' : 'Start the race'}</button>` : `<div class="nextrace"><b>${esc(t.name)}</b><span>${SKIES[k.m]?.name || 'Night'}${t.kind !== 'Stunt' && (k.l | 0) > 1 ? ` · ${k.l | 0} laps` : ''}</span></div><p class="muted">${busy ? 'A race is on. You are in the next one.' : `Waiting for ${esc(hn)} to start the race.`}</p>`}
-      <button data-mp="leave" class="sm">Leave the room</button>`; }
+      ${net.link && net.invited && ms.length < 2 ? '<button class="pri" data-mp="solo" style="font-size:20px">Play on my own</button>' : ''}<button data-mp="leave" class="sm">Leave the room</button>`; }
   if (st === 'lost') h = '<p class="warn">Connection lost. Trying again…</p>' + h; if (box._h === h || (box.contains(document.activeElement) && document.activeElement.tagName === 'SELECT')) return; box._h = h; box.innerHTML = h; const on = (id, f, e = 'onclick') => { const x = $(id); if (x) x[e] = f; };
   on('mpNew', () => mpJoin(newCode(), true)); box.querySelectorAll('.roomb').forEach((b) => (b.onclick = () => CODE.test(b.dataset.c) && mpJoin(b.dataset.c)));
   on('mpLink', async () => { const l = `${LINK}#race-${net.code}`; if (net.link && navigator.share) { try { await navigator.share({ title: 'Skyrush', text: 'Race me in Skyrush', url: l }); return; } catch (e) { if (e.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(l); $('mpNote').textContent = 'Link copied. Send it to your friend.'; } catch { $('mpNote').textContent = l; } }); on('mpGo', mpStart);
   on('mpT', (e) => { const u = userTracks().find((x) => x.id === e.target.value); e.target.blur(); mpCfg({ t: e.target.value, d: u || null }); }, 'onchange'); on('mpM', (e) => { e.target.blur(); mpCfg({ m: e.target.value }); }, 'onchange'); on('mpL', (e) => { e.target.blur(); mpCfg({ l: +e.target.value }); }, 'onchange');
-  box.querySelectorAll('[data-mp]').forEach((b) => (b.onclick = () => (b.dataset.mp === 'car' ? go('garage') : (mpLeave(), renderMp()))));
+  box.querySelectorAll('[data-mp]').forEach((b) => (b.onclick = () => (b.dataset.mp === 'car' ? go('garage') : b.dataset.mp === 'solo' ? (mpLeave(), go('menu')) : (mpLeave(), renderMp()))));
 }
 $('mpName').oninput = (e) => { profile.name = clean(e.target.value); saveProfile(); mpMe(); }; $('gLobby').onclick = () => { mpMe(); go('mp'); };
 // the cars, credits and medals of the claude.ai version travel to the website inside the link itself, after the #
@@ -586,7 +590,7 @@ const mpHash = () => { const m = /^#race-([a-z0-9]{4,8})$/.exec(location.hash); 
 addEventListener('hashchange', mpHash);
 function mpFrame(dt) { if (!net.code) return; const racing = race?.mp && (mode === 'race' || mode === 'results'); net.tick(racing && race.mp.id ? pack(car, net.time(), race.idx, race.lap, playerProgress() % 1e9) : null); if (mode === 'results') mpBoard(dt); else if (mode === 'menu' && (mpRt = (mpRt || 0) - dt) < 0) { mpRt = 1; renderMp(); mpWatch(); } }
 let mpRt = 0;
-$('gRace').onclick = () => { $('gNext').style.display = 'none'; startRace(pendingTrack, pendingOpts); };
+$('gRace').onclick = () => { fillScreen(WEB && profile.full !== false); $('gNext').style.display = 'none'; startRace(pendingTrack, pendingOpts); };
 $('gTracks').onclick = () => { const c = pendingOpts.ev; $('gNext').style.display = 'none'; go(c ? 'career' : 'tracks'); };
 
 function raceStep(dt, inp) {
@@ -674,7 +678,7 @@ function cast() { if (cast.race !== race) { cast.race = race; cast.l = [{ car, m
 function replayFrame(dt) { // one picture of the replay: cars, effects, camera
   const go = replay.step(dt, path, traffic); for (const a of replay.actors) { a.mesh.visible = a.showing; syncCarMesh(a.mesh, a.car); }
   replay.view(dt, path, director); if (replay.cut) { fx.trails.clear(); const f = $('cut'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
-  const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); if (go > 0) for (const a of replay.actors) if (a.showing) fx.car(a.car, a.mesh, a.view, go, a.id, a.car.pos.distanceToSquared(camera.position) < 14000); fx.update(go, renderer.domElement.height, sunTint);
+  const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); for (const a of replay.actors) if (a.mesh !== carMesh) carLevel(a.mesh, a.mesh.position.distanceTo(camera.position)); if (go > 0) for (const a of replay.actors) if (a.showing) fx.car(a.car, a.mesh, a.view, go, a.id, a.car.pos.distanceToSquared(camera.position) < 14000); fx.update(go, renderer.domElement.height, sunTint);
   police.blink(camera.position); traffic.draw(camera.position, p.night); env.follow(car.pos, car.speed > 3 ? _d.copy(car.vel).normalize() : car.fw(_d)); headlights(); lastInp = replay.actors[0].view;
 }
 // after the line the car drives itself to a stop (or keeps lapping on a circuit)
@@ -843,7 +847,7 @@ function feel(dt) {
   if (live && buzzT <= 0 && car.contacts > 1 && car.speed > 12 && !s.pipe) { const lat = Math.abs(_v.subVectors(car.pos, s.p).dot(s.R)); if (lat > half - 1.5 && lat < half + 0.4) { buzz(11, 0.3); buzzT = 0.085; } } // ribs of the kerb
   if (rings.update(dt, live ? car : null, camera.position)) { skills.add('Ring', 90, 0.5); car.nitro = Math.min(1, car.nitro + 0.3); punch = Math.max(punch, 0.6); buzz(30, 0.7); cue([880, 1175, 1568], 0.12, 0.11, 0.05); audio?.whoosh(0.6, true); }
   streaks.set(car.vel, Math.min(0.26, Math.max(0, car.speed - 52) / 150 + (car.speed > 30 && (car.boost > 0 || car.nitroOn) ? 0.08 : 0) + punch * 0.08) * (0.4 + 0.6 * env.p.night));
-  const M = $('dmeter'), on = live && car.dd && car.driftT > 0.25; if (on) { camera.updateMatrixWorld(); _v.copy(car.pos).addScaledVector(car.up(_up), 1.15).project(camera); M.style.transform = `translate(${((_v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px,${((0.5 - _v.y * 0.5) * innerHeight - 24).toFixed(1)}px)`; if (!M.className.startsWith('fire')) M.className = 'on s' + st; [...M.children].forEach((e, i) => e.style.setProperty('--f', Math.max(0, Math.min(1, car.charge - i)).toFixed(2))); } else if (M.className.startsWith('on')) M.className = '';
+  const M = $('dmeter'), on = live && car.dd && car.driftT > 0.25; if (on) { camera.updateMatrixWorld(); _v.copy(car.pos).addScaledVector(car.up(_up), 1.15).project(camera); M.style.transform = `translate(${((_v.x * 0.5 + 0.5) * innerWidth - $('hud').offsetLeft).toFixed(1)}px,${((0.5 - _v.y * 0.5) * innerHeight - 24 - $('hud').offsetTop).toFixed(1)}px)`; if (!M.className.startsWith('fire')) M.className = 'on s' + st; [...M.children].forEach((e, i) => e.style.setProperty('--f', Math.max(0, Math.min(1, car.charge - i)).toFixed(2))); } else if (M.className.startsWith('on')) M.className = '';
 }
 function tags() { // rivals' names, fading out with distance
   const live = mode === 'race' && race && !race.done && race.count <= 0 && !(race.rew > 0) && !document.body.classList.contains('cine') && profile.tags !== false;
@@ -854,7 +858,7 @@ function tags() { // rivals' names, fading out with distance
 function effects(dt) {
   feel(dt);
   carMesh.userData.glowC = custom().neonOn === false && profile.custom[carSpec.id]?.neonOn === false ? null : custom().neon; bots.forEach((b, i) => (b.mesh.userData.glowC = BOT_GLOW[i % 5]));
-  fx.car(car, carMesh, lastInp, dt, 'p', true); for (const b of [...bots.filter((b) => !b.gone), ...police.units]) fx.car(b.car, b.mesh, b.inp, dt, b.name, b.car.pos.distanceToSquared(car.pos) < 14000);
+  fx.car(car, carMesh, lastInp, dt, 'p', true); for (const b of [...bots.filter((b) => !b.gone), ...police.units]) carLevel(b.mesh, b.mesh.position.distanceTo(camera.position)), fx.car(b.car, b.mesh, b.inp, dt, b.name, b.car.pos.distanceToSquared(car.pos) < 14000);
   const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); fx.update(dt, renderer.domElement.height, sunTint);
   if (car.hit) { if (car.hit.v > 4) shake = Math.max(shake, Math.min(1, car.hit.v * 0.06)); } if (car.justLanded) shake = Math.max(shake, car.justLanded * 0.7);
   car.hit = null; car.justLanded = 0; for (const b of [...bots, ...police.units]) { b.car.hit = null; b.car.justLanded = 0; } traffic.draw(camera.position, p.night);

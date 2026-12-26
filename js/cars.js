@@ -64,8 +64,30 @@ export function loadCarModel(car, onProgress) {
   // geometry travels packed inside the glTF JSON (see unpack.js), with the pictures beside it
   if (!m.promise) m.promise = fetch(car.model.url).then((r) => { if (!r.ok) throw new Error('model ' + r.status); return r.json(); }).then(unpack).then((glb) => {
     return new GLTFLoader().parseAsync(glb, car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1));
-  }).then((g) => { m.scene = g.scene; return g.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
+  }).then((g) => { m.scene = levels(g.scene); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
   return m.promise;
+}
+// A model file holds every piece at several levels of detail (tools/merge.mjs): 0 as modelled, 1 a few millimetres coarser, 2 and 3 for a
+// car well down the road, where all the small plain pieces of a part are one, with their colours in the corners. Hang them on the piece they stand for.
+const CAST = new THREE.MeshBasicMaterial({ name: 'Cast', side: THREE.DoubleSide }); CAST.visible = false; // seen only by the shadow map, see castPass()
+const FAR = new THREE.MeshStandardMaterial({ name: 'Far', vertexColors: true, roughness: 1, metalness: 1 });
+function farMat(rims, two) { const m = FAR.clone(); if (two) m.side = THREE.DoubleSide; m.defines.USE_UV = ''; m.onBeforeCompile = (sh) => { sh.uniforms.uRim = { value: new THREE.Color(rims) }; // uv holds roughness and metalness; 2 more on the metal marks a rim, which takes the player's colour
+  sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n\tif ( uv.y > 1.5 ) vColor.xyz *= uRim;').replace('void main() {', 'uniform vec3 uRim;\nvoid main() {');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vUv.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vUv.y > 1.5 ? vUv.y - 2.0 : vUv.y;'); }; m.customProgramCacheKey = () => 'carfar'; return m; }
+export function castPass(renderer) { const r = renderer.shadowMap.render; renderer.shadowMap.render = function (...a) { CAST.visible = true; r.apply(this, a); CAST.visible = false; }; }
+function levels(scene) {
+  const all = []; scene.traverse((o) => { if (o.isMesh) all.push(o); });
+  for (const o of all) { const u = o.geometry.userData; if (u.cast) { o.material = CAST; o.name = 'Cast'; o.castShadow = true; continue; } if (u.lod === undefined) { o.castShadow = true; continue; } if (u.lod) { o.name = 'L' + u.lod; o.visible = false; } }
+  for (const o of all) { const u = o.geometry.userData; if (!(u.id >= 0) || !o.parent) continue; const main = u.lod === 0 ? o : null; if (main) { const one = all.find((q) => q.parent === o.parent && q.geometry.userData.id === u.id && q.geometry.userData.lod === 1); main.geometry.fine = one ? [o.geometry, one.geometry] : [o.geometry, o.geometry]; if (one) { one.geometry.fine = o.geometry.fine; one.removeFromParent(); } main.name = 'L0'; }
+    else if (u.lod === 2) { const three = all.find((q) => q.parent === o.parent && q.geometry.userData.id === u.id && q.geometry.userData.lod === 3); o.geometry.far = [o.geometry, three ? three.geometry : null]; if (three) three.removeFromParent(); } }
+  return scene;
+}
+// which version of a rival to draw, by its distance: the change is smaller than a dot on the screen
+const STEPS = [8, 19, 46];
+export function carLevel(mesh, d) {
+  const U = mesh.userData, L = U.levels; if (!L) return; let k = U.level ?? 0; while (k < 3 && d > STEPS[k] * 1.06) k++; while (k > 0 && d < STEPS[k - 1] * 0.94) k--; if (k === U.level) return; U.level = k;
+  for (const o of L.near) { o.visible = k < 2; if (k < 2) o.geometry = o.geometry.fine[k]; }
+  for (const o of L.far) { const g = k >= 2 && o.geometry.far[k - 2]; o.visible = !!g; if (g) { g.far = o.geometry.far; o.geometry = g; } }
 }
 function finishMat(m, custom, color) {
   m.color.set(color);
@@ -82,7 +104,7 @@ function buildModelCar(car, custom) {
   body.traverse((o) => {
     if (M.hide.includes(o.name)) o.visible = false;
     if (!o.isMesh) return;
-    o.castShadow = true; o.receiveShadow = false;
+    o.receiveShadow = false; if (o.material === CAST) return; if (o.material.name.startsWith('Far')) { const two = o.material.name === 'Far2'; o.material = (mats['far' + two] ||= farMat(custom.rims, two)); return; }
     const list = Array.isArray(o.material) ? o.material : [o.material];
     const out = list.map((mt) => {
       if (!mats.has(mt)) {
@@ -102,7 +124,7 @@ function buildModelCar(car, custom) {
     });
     o.material = Array.isArray(o.material) ? out : out[0];
   });
-  root.userData.shared = true;
+  root.userData.shared = true; { const L = { near: [], far: [] }; body.traverse((o) => { if (o.isMesh && o.geometry.fine) L.near.push(o); else if (o.isMesh && o.geometry.far) L.far.push(o); }); if (L.near.length) { root.userData.levels = L; root.userData.level = 0; } }
   root.updateMatrixWorld(true);
   root.userData.wheels = [];
   const order = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
