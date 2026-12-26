@@ -164,6 +164,7 @@ export function buildPath(track, { runoff = false, own = track.pieces.length } =
   track.pieces.forEach((pc, k) => {
     const r = pieceRange[k]; if (!r || pc.type === 'gap' || pc.type === 'loop' || k === 0 || k >= own) return;
     const s = samples[r[0]]; if (!s) return;
+    if (track.float) { let q = r[0] + 1; while (q < samples.length && !samples[q].brk) q++; if (q < samples.length && samples[q - 1].dist - s.dist < 150) return; } // giant jumps need a run-up after a respawn
     if (s.dist - lastD >= 140) { cps.push(r[0]); lastD = s.dist; }
     if (r[1] - r[0] > 320 && !s.pipe) for (let i = r[0] + 60; i < r[1] - 60; i++) if (samples[i].dist - lastD >= 260) { cps.push(i); lastD = samples[i].dist; } // long pieces get their own
   });

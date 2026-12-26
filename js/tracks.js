@@ -6,7 +6,7 @@ const I = (len, angle, o = {}) => ({ type: 'incline', len, angle, ...o });
 const L = (radius, side = 1, o = {}) => ({ type: 'loop', radius, side, ...o });
 const SP = (angle, radius, rise, bank = 20, o = {}) => ({ type: 'spiral', angle, radius, rise, bank, ...o });
 const GAP = (len, rise = -4, pitch = 0) => ({ type: 'gap', len, rise, ...(pitch ? { pitch } : {}) }); // pitch: slope of the landing
-const W = { walls: true }, B = { boost: true }, P = { pipe: true }, PB = { pipe: true, boost: true };
+const W = { walls: true }, B = { boost: true }, WB = { walls: true, boost: true }, P = { pipe: true }, PB = { pipe: true, boost: true };
 
 export const PRESETS = [
   {
@@ -117,6 +117,17 @@ export const PRESETS = [
       I(20, 13, W), GAP(52, -5), S(170, W), T(-110, 110, 38), R(190, 34, W), S(90, { ...W, ...B }), I(24, 17, W), GAP(70, 9), S(180, W), // up onto the tower
       R(230, 72.35, W), T(80, 120, 28), S(80, { ...W, ...B }), I(18, 11, W), GAP(46, -6), S(100, W), I(18, 11, W), GAP(46, -6), S(180, W), // double
       T(60, 130, 22), S(140, { ...W, ...B }), S(60, { ...W, ...B }), I(26, 18, W), GAP(150, -58, -20), S(130, W), I(90, 0, W), S(150, W)],
+  },
+  {
+    id: 'stratos', name: 'Stratosphere', kind: 'Stunt', laps: 1, width: 20, float: 0.55, theme: { a: '#00e5ff', b: '#ff2fd0' },
+    desc: 'The giant jumps. Start 300 m up on a tower, fly 300 m to the next one, dive off a cliff, leap onto a roof and finish with a half-kilometre flight over the city.',
+    start: { pos: [-1350, 300, -1250], heading: 0 },
+    pieces: [S(110, WB), S(80, WB), S(60, WB), I(34, 18, W), GAP(300, -70, -20), S(140, W), I(90, 0, W), // off the launch tower
+      T(80, 180, 26, W), S(90, WB), S(70, WB), I(30, 17, W), GAP(250, -14), S(250, W), S(70, WB), S(60, WB), I(30, 17, W), GAP(250, -14), S(260, W), // two giants
+      T(-85, 180, 28, W), S(100, WB), S(60, WB), GAP(200, -70, -30), S(70, W), I(100, 0, W), // off the cliff
+      S(80, WB), S(80, WB), I(40, 28, W), GAP(190, 40), S(240, W), // up onto the roof
+      T(95, 160, 28, W), R(150, 55, WB), R(150, 55, WB), R(200, 70, WB), T(100, 170, 30, W), S(80, WB), // climb back up
+      R(260, -50, WB), S(70, WB), S(60, WB), I(44, 24, W), GAP(520, -130, -20), S(160, W), I(130, 0, W), S(220, W)], // the big one
   },
 ];
 

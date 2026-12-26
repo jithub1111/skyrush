@@ -115,12 +115,12 @@ export class Bot {
     // recover from a fall, getting stuck or leaving the track
     this.stuckT = this.car.speed < 1.5 && !this.done && !this.stay ? this.stuckT + dt : 0;
     this.wrongT = this.wrong && !this.done ? (this.wrongT || 0) + dt : 0;
-    this.lostT = this.lost && !this.done ? (this.lostT || 0) + dt : 0;
-    if (this.car.pos.y < s.p.y - 15 || this.stuckT > 1.8 || this.wrongT > 1.4 || this.lostT > 1.5 || !isFinite(this.car.pos.x)) {
+    this.lostT = this.lost && !this.done && !(this.car.contacts === 0 && this.car.land) ? (this.lostT || 0) + dt : 0;
+    if ((this.car.pos.y < s.p.y - 15 && !(this.car.contacts === 0 && this.car.land && this.car.vel.y > -70)) || this.stuckT > 1.8 || this.wrongT > 1.4 || this.lostT > 1.5 || !isFinite(this.car.pos.x)) {
       this.lostT = 0;
       // failing at the same spot again (a jump it was too slow for): back up further and come in faster
       this.retry = Math.abs(this.lastGood - (this.failAt ?? -999)) < 80 ? Math.min(3, (this.retry || 0) + 1) : 0; this.failAt = this.lastGood;
-      let at = Math.max(2, this.lastGood - 10 - 50 * this.retry), v = 18 + 12 * this.retry;
+      let at = Math.max(2, this.lastGood - 10 - 50 * this.retry - (this.path.track.float ? 130 : 0)), v = 18 + 12 * this.retry; // giant jumps need a longer run-up
       if (this.retry >= 3) { // still can't make it: put it down on the far side of the jump, like a respawn
         let k = this.lastGood + 1; while (k < S.length - 1 && !S[k].brk && k < this.lastGood + 250) k++;
         if (S[k]?.brk) { at = Math.min(S.length - 2, k + 6); v = 30; this.retry = 0; this.failAt = -999; }

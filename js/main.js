@@ -855,10 +855,13 @@ function tags() { // rivals' names, fading out with distance
   for (const b of bots) if (b.tag) { const h = (b.live ? 34 : 29) * px; b.tag.scale.set(h * 4, h, 1); }
   for (const b of bots) if (b.tag && !b.live) { const d = b.car.pos.distanceTo(car.pos), a = live && !b.gone && !b.parked ? Math.min(1, Math.max(0, (d - 4) / 5)) * Math.min(1, Math.max(0, (110 - d) / 40)) : 0; b.tag.visible = a > 0.02; if (a > 0.02) { b.tag.material.opacity = a * 0.92; b.tag.position.copy(b.car.pos); b.tag.position.y += 1.75; } }
 }
+function clearView(m) { // a car that the camera is inside of, or that fills the whole view, is not drawn
+  _v.copy(camera.position); m.updateMatrixWorld(); m.worldToLocal(_v); const near = Math.abs(_v.x) < 1.35 && Math.abs(_v.z) < 3.3 && _v.y > -1 && _v.y < 2; if (near && m.visible) { m.visible = false; m.userData.hid = true; } else if (!near && m.userData.hid) { m.visible = true; m.userData.hid = false; }
+}
 function effects(dt) {
   feel(dt);
   carMesh.userData.glowC = custom().neonOn === false && profile.custom[carSpec.id]?.neonOn === false ? null : custom().neon; bots.forEach((b, i) => (b.mesh.userData.glowC = BOT_GLOW[i % 5]));
-  fx.car(car, carMesh, lastInp, dt, 'p', true); for (const b of [...bots.filter((b) => !b.gone), ...police.units]) carLevel(b.mesh, b.mesh.position.distanceTo(camera.position)), fx.car(b.car, b.mesh, b.inp, dt, b.name, b.car.pos.distanceToSquared(car.pos) < 14000);
+  fx.car(car, carMesh, lastInp, dt, 'p', true); for (const b of [...bots.filter((b) => !b.gone), ...police.units]) carLevel(b.mesh, b.mesh.position.distanceTo(camera.position)), clearView(b.mesh), fx.car(b.car, b.mesh, b.inp, dt, b.name, b.car.pos.distanceToSquared(car.pos) < 14000);
   const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); fx.update(dt, renderer.domElement.height, sunTint);
   if (car.hit) { if (car.hit.v > 4) shake = Math.max(shake, Math.min(1, car.hit.v * 0.06)); } if (car.justLanded) shake = Math.max(shake, car.justLanded * 0.7);
   car.hit = null; car.justLanded = 0; for (const b of [...bots, ...police.units]) { b.car.hit = null; b.car.justLanded = 0; } traffic.draw(camera.position, p.night);
