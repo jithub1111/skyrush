@@ -35,7 +35,7 @@ export function daily(day = today()) {
 
 // ---------- what a good drive looks like on a track: a quick estimate of the lap from the racing line ----------
 const REF = { mass: 1300, power: 460, maxForce: 17000, grip: 1.4, downforce: 1.2, drag: 0.42 };
-const BEST = { harbor: 134 / 3, ring: 91 / 2, skyline: 65, loops: 45, tubes: 39, insane: 84, wall: 135, grandprix: 58, speedway: 82 / 3, crossover: 119 / 3, descent: 77, highway: 67, rooftops: 49, gravity: 68, airtime: 108, stratos: 92 }; // laps driven by the rivals at full effort
+const BEST = { harbor: 134 / 3, ring: 91 / 2, skyline: 65, loops: 45, tubes: 39, insane: 84, wall: 135, grandprix: 58, speedway: 82 / 3, crossover: 119 / 3, descent: 77, highway: 67, rooftops: 49, gravity: 68, airtime: 108, stratos: 101 }; // laps driven by the rivals at full effort
 export function pace(path) {
   if (path.pace) return path.pace; const S = path.samples, n = S.length, L = racingLine(path).map((x) => x * 0.8), P = planSpeeds(path, REF, 0.9, L), v = new Float32Array(n).fill(20); let t = 0;
   for (let pass = 0; pass < (path.closed ? 2 : 1); pass++) { if (!pass) v[0] = 1; else v[0] = Math.max(1, v[n - 1]); let boost = 0; t = 0; for (let i = 1; i < n; i++) { const ds = Math.max(0.2, S[i].dist - S[i - 1].dist || 1), u = v[i - 1]; if (S[i].boost) boost = 1.6; const dt = ds / Math.max(3, u); boost -= dt; let a = Math.min(REF.maxForce, REF.power * 1000 / Math.max(6, u)) / REF.mass - REF.drag * u * u / REF.mass - 9.81 * S[i].T.y + (boost > 0 ? 13 : 0) + 2.2; v[i] = Math.min(P.max[i], Math.sqrt(Math.max(36, u * u + 2 * a * ds))); }

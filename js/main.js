@@ -638,7 +638,9 @@ function raceStep(dt, inp) {
   const crossed = race.prevAlong != null && race.prevAlong < 0 && along >= 0 && across < rad + 2;
   race.prevAlong = across < rad + 30 ? along : null;
   const past = (race.idx - race.order[race.next] + (path.closed ? S.length : 0)) % S.length, beyond = car.contacts > 2 && past >= 4 && past < (tgt.brk ? 330 : 90); // back on the road beyond the gate: it was passed, however the car got there
-  if ((crossed || beyond || car.pos.distanceTo(c) < rad) && race.t - race.lapStart > minTime) {
+  // a jump that ends beyond the gate passes it, and every other gate it flew over
+  const N = S.length, ahead = (i) => (path.closed ? (i - race.lift + N) % N : i - race.lift); race.lift ??= race.idx; const landed = ahead(race.idx), over = ahead(race.order[race.next]), jumped = car.contacts > 2 && landed > 0 && landed < 900 && over >= 0 && over <= landed; if (car.contacts > 2 && !jumped) race.lift = race.idx;
+  if ((crossed || beyond || jumped || car.pos.distanceTo(c) < rad) && race.t - race.lapStart > minTime) {
     race.prevAlong = null; const k = race.splits.length; race.splits.push(+race.t.toFixed(2)); const ref = race.bestSplits[k], d = ref ? race.t - ref : null, sub = d == null ? '' : `<em class="${d <= 0 ? 'f' : 's'}">${d <= 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}</em>`;
     if (race.order[race.next] !== path.finish) { race.lastCp = race.order[race.next]; race.next++; cue([660, 990]); split(fmt(race.t) + sub); highlightGate(); }
     else { race.lapTimes.push(race.t - race.lapStart); if (race.lap < race.laps) { race.lap++; race.next = 0; race.lastCp = path.finish + 2; flash(race.lap === race.laps ? 'Final lap' : `Lap ${race.lap}`, 1.3, fmt(race.t - race.lapStart)); cue([660, 880, 1100], 0.2, 0.16); race.lapStart = race.t; highlightGate(); } else finish(); }

@@ -164,7 +164,8 @@ export function buildPath(track, { runoff = false, own = track.pieces.length } =
   track.pieces.forEach((pc, k) => {
     const r = pieceRange[k]; if (!r || pc.type === 'gap' || pc.type === 'loop' || k === 0 || k >= own) return;
     const s = samples[r[0]]; if (!s) return;
-    if (track.float) { let q = r[0] + 1; while (q < samples.length && !samples[q].brk) q++; if (q < samples.length && samples[q - 1].dist - s.dist < 150) return; } // giant jumps need a run-up after a respawn
+    if (track.float) { let q = r[0] + 1; while (q < samples.length && !samples[q].brk) q++; let a = r[0]; while (a > 0 && !samples[a].brk) a--; // giant jumps: a run-up after a respawn, and no gate where cars come down, up to 300 m past the edge
+      const fits = (i) => q >= samples.length || samples[q - 1].dist - samples[i].dist >= 150, far = a + 350; if (samples[a].brk && r[0] <= far && far < r[1] && fits(far)) { cps.push(far); lastD = samples[far].dist; return; } if (!fits(r[0]) || samples[a].brk && r[0] < far) return; }
     if (s.dist - lastD >= 140) { cps.push(r[0]); lastD = s.dist; }
     if (r[1] - r[0] > 320 && !s.pipe) for (let i = r[0] + 60; i < r[1] - 60; i++) if (samples[i].dist - lastD >= 260) { cps.push(i); lastD = samples[i].dist; } // long pieces get their own
   });
