@@ -57,9 +57,18 @@ export const CARS = [
   { id: 'tormenta', name: 'Tormenta V12', blurb: 'Hybrid V12 with sharp edges everywhere. Four driven wheels and a wild launch.', ...base, rest: 0.28, sag: 0.42,
     paint: '#ff6a00', mass: 1550, dims: [2.03, 1.16, 4.95], track: 1.7, wheelbase: 2.78, wheelR: 0.335, power: 590, maxForce: 20000, grip: 1.43, downforce: 1.45, drag: 0.42, drive: 'awd',
     model: { url: './models/tormenta/model.json', wheelY: 0.335, midZ: 0, roof: 1.154, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Lamborghini Revuelto" by DRIVER-FIRE (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('low', 4.95, 2.03, 1.16) },
-  { id: 'monarch', name: 'Monarch 16', blurb: 'Sixteen cylinders in a two-tone suit. Heavy, calm and brutally fast in a straight line.', ...base, rest: 0.28, sag: 0.42,
-    paint: '#0094e0', mass: 1750, dims: [1.99, 1.21, 4.46], track: 1.66, wheelbase: 2.686, wheelR: 0.342, power: 690, maxForce: 22800, grip: 1.43, downforce: 1.35, drag: 0.46, drive: 'awd',
-    model: { url: './models/monarch/model.json', wheelY: 0.342, midZ: 0, roof: 1.213, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Bugatti Veyron" by Joe Jobson (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('low', 4.46, 1.99, 1.21) },
+  { id: 'monarch', name: 'Monarch Super Sport', blurb: 'The record car: bare carbon above, colour below, roof ducts and a wing that stands up. Sixteen cylinders, brutally fast in a straight line.', ...base, rest: 0.28, sag: 0.42,
+    paint: '#ff6a00', mass: 1750, dims: [2.0, 1.2, 4.46], track: 1.66, wheelbase: 2.7, wheelR: 0.35, power: 690, maxForce: 22800, grip: 1.43, downforce: 1.35, drag: 0.46, drive: 'awd',
+    model: { url: './models/monarch/model.json', wheelY: 0.35, midZ: 0, roof: 1.203, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Bugatti Veyron 16.4 Super Sport - Lowpoly" by andikapratamaw (Sketchfab), CC BY 4.0. Roof, wing, front and colours changed, badges removed.' }, shape: stand('low', 4.46, 2.0, 1.2) },
+  { id: 'toro', name: 'Vendaval V12', blurb: 'Wide-body V12 with a huge rear wing. Loud, low and planted at any speed.', ...base, rest: 0.28, sag: 0.42,
+    paint: '#0fa958', mass: 1570, dims: [2.05, 1.12, 4.94], track: 1.74, wheelbase: 2.686, wheelR: 0.32, power: 598, maxForce: 20300, grip: 1.43, downforce: 1.5, drag: 0.425, drive: 'awd',
+    model: { url: './models/toro/model.json', wheelY: 0.32, midZ: 0, roof: 1.117, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Lamborghini Aventador" by BlackCube (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('low', 4.94, 2.05, 1.12) },
+  { id: 'notte', name: 'Notturno V12', blurb: 'Turn-of-the-century flagship. Clean wedge, manual manners, twelve cylinders behind your head.', ...base, rest: 0.28, sag: 0.42,
+    paint: '#ffc400', mass: 1580, dims: [2.04, 1.11, 4.58], track: 1.69, wheelbase: 2.67, wheelR: 0.318, power: 602, maxForce: 20400, grip: 1.43, downforce: 1.3, drag: 0.425, drive: 'awd',
+    model: { url: './models/notte/model.json', wheelY: 0.318, midZ: 0, roof: 1.112, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Lamborghini Murcielago VT 2001" by Alex.Ka. (Sketchfab), CC BY-NC 4.0 (non-commercial). Badges and showroom removed.' }, shape: stand('low', 4.58, 2.04, 1.11) },
+  { id: 'brio', name: 'Brio V10', blurb: 'The small one of the family. Short, light and always up for one more lap.', ...base, rest: 0.28, sag: 0.42,
+    paint: '#c8101c', mass: 1440, dims: [1.95, 1.13, 4.34], track: 1.62, wheelbase: 2.542, wheelR: 0.321, power: 552, maxForce: 18900, grip: 1.44, downforce: 1.3, drag: 0.41, drive: 'awd',
+    model: { url: './models/brio/model.json', wheelY: 0.321, midZ: 0, roof: 1.136, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Lamborghini Gallardo 2010" by Artem P (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('low', 4.34, 1.95, 1.13) },
   { id: 'outlaw', name: 'Outlaw 350', blurb: 'Wide modern muscle with a flat-out V8. Hangs its tail out when you ask.', ...base,
     paint: '#f2f2f0', mass: 1500, dims: [1.93, 1.38, 4.81], track: 1.59, wheelbase: 2.716, wheelR: 0.364, power: 570, maxForce: 18900, grip: 1.43, downforce: 1.25, drag: 0.43, drive: 'rwd',
     model: { url: './models/outlaw/model.json', wheelY: 0.364, midZ: 0, roof: 1.42, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Ford Mustang GT-350R" by iSteven (Sketchfab), CC BY-NC-SA 4.0 (non-commercial, this model file is shared under the same licence). Badges removed.' }, shape: stand('coupe', 4.81, 1.93, 1.38) },
@@ -108,6 +117,13 @@ export function loadCarModel(car, onProgress) {
   }).then((g) => { m.scene = levels(g.scene); trim(); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
   return m.promise;
 }
+// A light copy of every car (tools/lite.mjs: same shape and colours, no pictures, about 100 KB) stands in until the full one is there. They are never let go.
+const LITE = {}; const liteUrl = (car) => car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1) + 'lite.json';
+export const liteReady = (car) => !!LITE[car.id]?.scene;
+export function loadLite(car) {
+  const m = LITE[car.id] ||= {}; if (m.scene || !car.model) return Promise.resolve(m.scene);
+  return m.promise ||= fetch(liteUrl(car)).then((r) => { if (!r.ok) throw new Error('light model ' + r.status); return r.json(); }).then(unpack).then((glb) => new GLTFLoader().parseAsync(glb, car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1))).then((g) => (m.scene = levels(g.scene))).catch((e) => { m.promise = null; throw e; });
+}
 // A model file holds every piece at several levels of detail (tools/merge.mjs): 0 as modelled, 1 a few millimetres coarser, 2 and 3 for a
 // car well down the road, where all the small plain pieces of a part are one, with their colours in the corners. Hang them on the piece they stand for.
 const CAST = new THREE.MeshBasicMaterial({ name: 'Cast', side: THREE.DoubleSide }); CAST.visible = false; // seen only by the shadow map, see castPass()
@@ -137,8 +153,8 @@ function finishMat(m, custom, color) {
   else if (custom.finish === 'gloss') { m.roughness = 0.3; m.metalness = 0; m.clearcoat = 1; }
   else { m.roughness = 0.28; m.metalness = custom.finish === 'pearl' ? 0.35 : 0.6; m.clearcoat = 1; m.clearcoatRoughness = 0.03; if (custom.finish === 'pearl') { m.iridescence = 1; m.iridescenceIOR = 1.5; } }
 }
-function buildModelCar(car, custom) {
-  const M = car.model, src = MODELS[M.url].scene;
+function buildModelCar(car, custom, lite) {
+  const M = car.model, src = lite || MODELS[M.url].scene;
   const root = new THREE.Group(), body = src.clone(true); root.add(body);
   body.position.set(0, car.look.wcY - M.wheelY, -M.midZ);
   const mats = new Map(); // clone materials per car so paint can differ
@@ -165,7 +181,7 @@ function buildModelCar(car, custom) {
     });
     o.material = Array.isArray(o.material) ? out : out[0];
   });
-  root.userData.shared = true; { const L = { near: [], far: [] }; body.traverse((o) => { if (o.isMesh && o.geometry.fine) L.near.push(o); else if (o.isMesh && o.geometry.far) L.far.push(o); }); if (L.near.length) { root.userData.levels = L; root.userData.level = 0; } }
+  root.userData.shared = true; root.userData.lite = !!lite; { const L = { near: [], far: [] }; body.traverse((o) => { if (o.isMesh && o.geometry.fine) L.near.push(o); else if (o.isMesh && o.geometry.far) L.far.push(o); }); if (L.near.length) { root.userData.levels = L; root.userData.level = 0; } }
   root.updateMatrixWorld(true);
   root.userData.wheels = [];
   const order = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
@@ -270,7 +286,7 @@ function loft(nz, na, fn, { ring = true, caps = ring } = {}) {
 }
 
 export function buildCarMesh(car, custom = DEFAULT_CUSTOM) {
-  if (modelReady(car)) return buildModelCar(car, custom);
+  if (modelReady(car)) return buildModelCar(car, custom); if (liteReady(car)) return buildModelCar(car, custom, LITE[car.id].scene);
   const S = car.shape, L = car.look, g = L.g, l2 = S.l / 2, hw0 = S.w / 2;
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const paint = paintMat(custom.color, custom.finish);

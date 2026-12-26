@@ -6,7 +6,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Environment, SKIES, U } from './env.js'; // first: it patches the shared shader code
 import { buildPath, buildTrackMeshes, trackMaterials, setGateMat } from './track.js';
 import { World, Car, DEFAULT_TUNE } from './physics.js';
-import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel, carLevel, castPass } from './cars.js';
+import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel, loadLite, modelReady, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
 import { PRESETS } from './tracks.js';
 import { Editor } from './editor.js';
@@ -18,7 +18,7 @@ import { Skills } from './skills.js';
 import { flight } from './air.js';
 import { Net, WEB, NetCar, pack, skin, newCode, clean, CODE } from './net.js';
 import { Traffic, openRoad } from './traffic.js';
-import { setupApp, fillScreen } from './app.js';
+import { setupApp, fillScreen, installed } from './app.js';
 import { Police } from './police.js';
 import { Rewind } from './rewind.js';
 import { Replay } from './replay.js';
@@ -177,13 +177,13 @@ function rebuildCar() {
   carMesh = buildCarMesh(carSpec, custom()); scene.add(carMesh); if (typeof probes === 'object') probes.cur = null;
   car.configure(liveSpec(), tune());
 }
+const ready = loadCarModel(carSpec).catch(() => {}); await Promise.all([loadLite(carSpec), loadLite(CARS[0])]).catch(() => {}); // a light copy of the chosen car first, it is small
 rebuildCar();
-// detailed car models load in the background; the coded body shows until then
-// only the chosen car's model is downloaded (they are large); others load when picked in the garage
+// the full car models are large: the chosen one loads in the background and takes the place of its light copy
 function ensureModel(c) {
   if (!c.model) return;
   loadCarModel(c).then(() => {
-    if (carSpec !== c || carMesh.userData.shared) return;
+    if (carSpec !== c || (carMesh.userData.shared && !carMesh.userData.lite)) return;
     rebuildCar(); if (mode === 'garage') renderGarage(); else syncCarMesh(carMesh, car);
   }).catch((e) => { console.warn('car model failed to load, using coded body', e); if (carSpec === c && mode === 'garage') $('carCredit').textContent = 'The detailed 3D model could not load, showing the simple body.'; });
 }
@@ -292,7 +292,7 @@ function go(where) {
   if (where === 'career') { mode = 'menu'; show('career'); renderCareer($('careerBody'), careerCtx); }
   if (where === 'menu') { mode = 'menu'; show('menu'); $('mWallet').innerHTML = badge(career); { const e = career.next(); $('mNext').textContent = e ? `Next: ${e.name}` : 'Every medal won'; } ghostMesh.visible = false; menuTrack(); }
   if (where === 'tracks') { mode = 'menu'; show('tracks'); renderTrackList(); }
-  renderTimes(); renderDiff(); if (where === 'garage') { mode = 'garage'; show('garage'); renderGarage(); }
+  renderTimes(); renderDiff(); if (where === 'garage') { mode = 'garage'; show('garage'); renderGarage(); beside(); }
   if (where === 'settings') { mode = 'menu'; show('settings'); }
   if (where === 'editor') { mode = 'editor'; show('ed'); editor.enter(); }
 }
@@ -393,7 +393,9 @@ $('pFinish').onchange = (e) => setCustom({ finish: e.target.value });
 $('pSpoiler').onchange = (e) => setCustom({ spoiler: e.target.checked });
 $('pNeon').onchange = (e) => setCustom({ neonOn: e.target.checked });
 $('tuneReset').onclick = () => { delete profile.tune[carSpec.id]; saveProfile(); car.configure(liveSpec(), tune()); renderGarage(); };
-const pickCar = (d) => { const i = (CARS.indexOf(carSpec) + d + CARS.length) % CARS.length; carSpec = CARS[i]; profile.car = carSpec.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(carSpec); audio?.setCar(carSpec.id); };
+let wanted = null; const nextCar = (d) => CARS[(CARS.indexOf(wanted || carSpec) + d + CARS.length) % CARS.length];
+const beside = () => { const c = carSpec; if (!navigator.connection?.saveData) loadCarModel(c).then(() => (carSpec === c ? loadCarModel(nextCar(1)) : 0)).then(() => (carSpec === c ? loadCarModel(nextCar(-1)) : 0)).catch(() => {}); }; // the cars one tap away are fetched ahead
+let picking = 0; const pickCar = (d) => { const c = nextCar(d), n = ++picking; wanted = c; (modelReady(c) ? Promise.resolve() : loadLite(c)).catch(() => {}).then(() => { if (n !== picking) return; wanted = null; carSpec = c; profile.car = c.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(c); audio?.setCar(c.id); beside(); }); };
 $('carPrev').onclick = () => pickCar(-1); $('carNext').onclick = () => pickCar(1);
 
 // time of day: day, sunset or night, chosen beside the car or in the track list
@@ -428,7 +430,7 @@ const skills = new Skills({ car, on: skillPop }), replay = (app.replay = new Rep
 // how hard the rivals drive: pace, where they aim to be around the player (metres), and how far the game may help them stay there
 const LEVELS = { easy: { skill: 0.9, goal: [-6, -24, -42, -60, -75], min: 0.78, max: 1.3 }, normal: { skill: 1, goal: [18, 2, -14, -30, -46], min: 0.86, max: 1.5 }, hard: { skill: 1.03, goal: [40, 22, 5, -12, -30], min: 0.93, max: 1.6 }, expert: { skill: 1.06, goal: [75, 50, 28, 8, -12], min: 0.98, max: 1.75 } };
 function clearBots() { bots.forEach((b) => b.dispose()); bots = []; if (race) race.bots = []; }
-const FIELDS = [['brute', 'tormenta', 'comet', 'outlaw', 'vortex', 'ridge'], ['fiamma', 'ridge', 'hammer', 'aurora', 'wasp', 'comet'], ['monarch', 'comet', 'lynx', 'brute', 'bastion', 'vortex'], ['tormenta', 'regent', 'ridge', 'coaster', 'summit', 'brute']]; // each track has its own line-up of rivals
+const FIELDS = [['brute', 'tormenta', 'comet', 'outlaw', 'vortex', 'ridge'], ['fiamma', 'notte', 'hammer', 'aurora', 'wasp', 'comet'], ['monarch', 'brio', 'lynx', 'brute', 'bastion', 'vortex'], ['toro', 'regent', 'ridge', 'coaster', 'summit', 'brute']]; // each track has its own line-up of rivals
 const rivalCars = (track) => FIELDS[Math.max(0, PRESETS.findIndex((t) => t.id === track?.id)) % FIELDS.length].filter((id) => id !== carSpec.id).map((id) => CARS.find((c) => c.id === id));
 function spawnBots(n, gridIdx, duel) {
   const D = LEVELS[profile.diff] || LEVELS.normal;
@@ -470,7 +472,7 @@ function startRace(track, opts = {}) {
   if (opts.fromPiece) race.next = order.findIndex((i) => i > startIdx); if (race.next < 0) race.next = order.length - 1;
   if (mp) { const [si, sl] = mpSlot(startIdx, mp.slot); placeAt(si, 0, sl); race.idx = si; } else placeAt(startIdx, opts.fromPiece ? 15 : 0, nb || path.two ? gridLat(-1) : 0); car.lastSample = path.samples[startIdx]; car.nitro = 1;
   if (mp) spawnMates(mp, startIdx); else if (nb) spawnBots(nb, startIdx, type === 'duel' ? (ev?.name || 'Vex') : null);
-  if (type === 'getaway') police.start({ path, world, spec: CARS.find((c) => c.id === 'brute'), n: PHONE ? 2 : 3, skill: 1.02 * (LEVELS[profile.diff] || LEVELS.normal).skill, car, idx: startIdx });
+  if (type === 'getaway') police.start({ path, world, n: PHONE ? 2 : 3, skill: 1.02 * (LEVELS[profile.diff] || LEVELS.normal).skill, car, idx: startIdx });
   const seed = track.pieces.length + laps; if (type === 'traffic') traffic.start(path, { density: track.two ? 1.8 : 1.25, oncoming: !!opts.oncoming || !!track.two, seed }); else if (type === 'getaway') traffic.start(path, { density: track.two ? 0.8 : 0.55, blocks: true, oncoming: !!track.two, seed }); else if (opts.traffic || track.two && type === 'race' && !opts.ev && !opts.mp) traffic.start(path, { density: track.two ? 1.2 : 0.8, oncoming: !!track.two, seed });
   for (const b of bots) b.traffic = traffic;
   events.setup(race, X); if (!mp) takedowns.start(bots, car, type === 'wreck' ? (b) => b.place(Math.max(2, race.idx - 45), b.lane > 0 ? 3 : -3, Math.min(62, car.speed + 9)) : null); if (type === 'wreck') bots.forEach((b, i) => { b.goal = [16, 6, -4, -12, -22][i]; b.levels = { min: 0.72, max: 1.75 }; }); car.paint = custom().color; car.wrecked = false; skills.reset(); skills.only = type === 'drift' ? 'drift' : ''; rewind.clear(); replay.clear(); lineWas = path;
@@ -535,7 +537,7 @@ $('phSave').onclick = () => { composer.render(0); canvas.toBlob((b) => { const a
 let pendingTrack = null, pendingOpts = {};
 function pickCarFor(track, html, label, opts = {}) { // garage step before every race
   pendingTrack = track; pendingOpts = opts; $('gRes').innerHTML = html; $('gRace').textContent = label; $('gNext').style.display = ''; const pt = track; go('garage'); pendingTrack = pt;
-  if (opts.type === 'getaway') loadCarModel(CARS.find((c) => c.id === 'brute')).catch(() => {});
+  if (opts.type === 'getaway') Police.cars().reduce((p, c) => p.then(() => loadCarModel(c)).catch(() => {}), Promise.resolve());
   if (opts.bots) rivalCars(track).slice(0, opts.bots).reduce((p, c) => p.then(() => loadCarModel(c)).catch(() => {}), Promise.resolve()); // fetch the opponents' cars while the player is choosing
 }
 // ---------- racing with friends ----------
@@ -961,12 +963,13 @@ if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); 
 env.set(profile.time && SKIES[profile.time] ? profile.time : 'day');
 loadTrack(PRESETS[2]);
 camera.position.set(0, 120, -500);
-$('loading').remove(); setTimeout(() => showroom.prepare(), 3000); director.bindPhoto(canvas, () => mode === 'photo');
+await Promise.race([ready, new Promise((r) => setTimeout(r, installed() ? 9000 : 1500))]); if (modelReady(carSpec) && carMesh.userData.lite) rebuildCar();
+$('loading').remove(); setTimeout(() => showroom.prepare(), 3000); CARS.reduce((p, c) => p.then(() => loadLite(c)).catch(() => {}), new Promise((r) => setTimeout(r, 1200))); director.bindPhoto(canvas, () => mode === 'photo');
 go('menu'); mpHash(); if (globalThis.__toMp) go('mp');
 requestAnimationFrame(frame);
 window.__app = app; app.car = car; app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
 // test hooks (used by the screenshot script)
-app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; Object.assign(app, { net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
+Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; Object.assign(app, { net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
 renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { showroom.alone(() => { showroom.reflect(renderer, camera); composer.render(0); }); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
 app.debug = (j) => {
   if (j.keys) j.keys.forEach((k) => (keys[k] = true)); if (j.up) j.up.forEach((k) => (keys[k] = false)); if (j.keep) return;

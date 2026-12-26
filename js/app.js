@@ -7,7 +7,7 @@ let ask = null, box = null;
 // web: running on the public website; site: its address
 export function setupApp({ web, site, profile }) {
   const inst = $('mInst'), share = $('mShare'), url = web ? location.origin + location.pathname : site;
-  if (web && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  if (web && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(() => installed() && allCars()).catch(() => {});
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; draw(); }); addEventListener('appinstalled', () => { ask = null; draw(true); });
   const draw = (done) => { inst.style.display = done || installed() ? 'none' : ''; }; draw();
   inst.onclick = async () => {
@@ -22,6 +22,13 @@ export function setupApp({ web, site, profile }) {
     try { await navigator.clipboard.writeText(url); say('Link copied'); } catch { say(url); }
   };
   if (web && location.hash === '#install') { try { history.replaceState(null, '', location.pathname); } catch { } if (!installed()) setTimeout(() => !ask && inst.onclick(), 2500); }
+}
+
+// the installed app keeps every car on the device, so none has to come over the internet when it is picked
+async function allCars() {
+  const note = $('mCars'), sw = navigator.serviceWorker; navigator.storage?.persist?.().catch(() => {}); await sw.ready;
+  sw.addEventListener('message', ({ data: d }) => { if (d?.cars === undefined) return; note.style.display = d.cars < d.of ? '' : 'none'; note.textContent = `Saving all cars on this device: ${Math.floor(d.cars / d.of * 100)}%`; });
+  const list = await (await fetch('models/list.json')).json(); setTimeout(async () => (await sw.ready).active?.postMessage({ keep: list }), 4000);
 }
 
 function help(steps) {

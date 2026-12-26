@@ -167,6 +167,7 @@ section{margin-top:16px}
 #ed .flags label{display:inline-flex;gap:6px;align-items:center;margin-right:12px;color:var(--ink)}
 #edbar{position:absolute;right:14px;top:14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:60vw}
 #edstats{position:absolute;right:14px;bottom:14px;font-size:14px;color:#dfe6f5;text-shadow:0 1px 6px #000;text-align:right}
+#mCars{font:500 13px "Chakra Petch";opacity:.8;text-align:center;padding:4px 0}
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:#0a1020;z-index:50;font:600 18px "Chakra Petch"}
 @media (max-width:700px){#mini{width:110px;height:110px}#edbar{max-width:100vw;left:8px;right:8px;top:auto;bottom:8px}#ed .side{bottom:auto;max-height:55vh}#edstats{bottom:112px!important;text-shadow:0 1px 4px #000}}
 /* phone held upright: keep the read-outs and the thumbs apart */
@@ -210,6 +211,7 @@ section{margin-top:16px}
       <button data-go="settings">Settings</button>
       <button id="mShare">Share the game<small>One link, plays right away</small></button>
       <button id="mInst">Install the app<small>Full screen, no address bar</small></button>
+      <div id="mCars" style="display:none"></div>
     </div>
     <div class="keys">W/S or arrows: drive and brake · A/D: steer · Space: handbrake, hold with steering to drift · Shift: boost · Z: rewind · R: respawn · C: camera · M: mute · Esc: pause. In the air, W/S pitch and A/D roll. Gamepads work too: A boosts, B is the handbrake.</div>
   </div>

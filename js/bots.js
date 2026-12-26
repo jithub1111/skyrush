@@ -5,7 +5,7 @@ import { flight } from './air.js';
 import * as THREE from 'three';
 import { Car } from './physics.js';
 import { racingLine, planSpeeds } from './raceline.js';
-import { buildCarMesh, syncCarMesh, modelReady, loadCarModel } from './cars.js';
+import { buildCarMesh, syncCarMesh, modelReady, loadCarModel, loadLite, liteReady } from './cars.js';
 
 const _l = new THREE.Vector3(), _t = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _d = new THREE.Vector3();
 const NAMES = ['Vex', 'Juno', 'Rook', 'Nova', 'Sable'];
@@ -27,6 +27,7 @@ export class Bot {
     this.way = WAYS[this.name]; this.errT = 9 + Math.random() * 20; this.err = 0; this.guardT = 0; this.inp = { throttle: 0, brake: 0, steer: 0, handbrake: false, yaw: 0 }; this.thinkT = 0; this.stuckT = 0; this.lastGood = 0;
     this.custom = { color: PAINT[i % PAINT.length], accent: '#16171a', rims: '#c9ced6', finish: 'metallic', neon: '#ff3df0', neonOn: false, spoiler: true, ...paint };
     this.mesh = buildCarMesh(spec, this.custom); scene.add(this.mesh); this.car.paint = this.custom.color;
+    if (spec.model && !modelReady(spec) && !liteReady(spec)) loadLite(spec).then(() => this.mesh.userData.shared || this.remesh()).catch(() => {});
     if (spec.model && !modelReady(spec)) loadCarModel(spec).then(() => this.remesh()).catch(() => {});
   }
   async remesh() { // the detailed car is made ready off-screen first, so swapping it in mid-race does not hold up a frame

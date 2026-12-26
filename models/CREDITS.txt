@@ -13,7 +13,10 @@ Vortex X: "Mercedes Amg One" by DRIVER-FIRE (https://sketchfab.com/DRIVER-FIRE),
 Rapier: "Racecar #0_5" by -X-ScornGames (https://sketchfab.com/XX-XX), CC BY 4.0, https://sketchfab.com/3d-models/racecar0-5-f12ed002987941f3be5eeee2cd98f428
 Fiamma Spider: "Ferrari 458 Italia" by vicent091036 (https://sketchfab.com/vicent091036), CC BY 4.0
 Tormenta V12: "Lamborghini Revuelto" by DRIVER-FIRE (https://sketchfab.com/DRIVER-FIRE), CC BY 4.0, https://sketchfab.com/3d-models/lamborghini-revuelto-2c05874ee41f4060a061371ef096bb5b
-Monarch 16: "Bugatti Veyron" by Joe Jobson (https://sketchfab.com/jjobson98), CC BY 4.0, https://sketchfab.com/3d-models/bugatti-veyron-dcd46c60fcc9416e8750aed2e04f7071
+Monarch Super Sport: "Bugatti Veyron 16.4 Super Sport - Lowpoly" by andikapratamaw (https://sketchfab.com/andikapratamaw), CC BY 4.0, https://sketchfab.com/3d-models/bugatti-veyron-164-super-sport-lowpoly-0ee4c65face949efa4500deb17c79150 (roof, engine cover, wing, front intakes and colours changed)
+Vendaval V12: "Lamborghini Aventador" by BlackCube, CC BY 4.0, https://sketchfab.com/3d-models/none-2263b49846d840618046538012720c59
+Notturno V12: "Lamborghini Murciélago VT 2001" by Alex.Ka. (https://sketchfab.com/Alex.Ka.), CC BY-NC 4.0 (non-commercial use only), https://sketchfab.com/3d-models/lamborghini-murcielago-vt-2001-2bb7c28088064b1bbbcf79eb2045a91b (showroom removed)
+Brio V10: "Lamborghini Gallardo 2010" by Artem P, CC BY 4.0, https://sketchfab.com/3d-models/none-ff0eb2242d0e42eb8b7034b4db639e56
 Outlaw 350: "Ford Mustang GT-350R" by iSteven (https://sketchfab.com/Steven007), CC BY-NC-SA 4.0 (non-commercial use only), https://sketchfab.com/3d-models/ford-mustang-gt-350r-65d9f8c4cd67412289d7ff4b7c73347e
   The files in models/outlaw are a changed version of that model and are themselves licensed CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/).
 Lynx Roadster: "Jaguar F-type" by Munawar-Khan (https://sketchfab.com/munawar-khan), CC BY 4.0, https://sketchfab.com/3d-models/jaguar-f-type-548f9180774c4bc6852adbfd409f0796
@@ -22,6 +25,7 @@ Coaster 65: "1965 Ford Mustang Convertible" by Kristian LaGrange (https://sketch
 Hammer 70: "1970 Dodge Charger R/T" by Emmanual Robinson, Jr. (https://sketchfab.com/3001105), CC BY 4.0, https://sketchfab.com/3d-models/dominic-torettos-1970-dodge-charger-rt-fast-x-0e2c80e2928d4b76b49914db5bbb47ca
 Summit Sport: "Range Rover Sport SVR" by iSteven (https://sketchfab.com/Steven007), CC BY-NC 4.0 (non-commercial use only), https://sketchfab.com/3d-models/range-rover-sport-svr-956ca9d890304450bb8c448557c2c07e
 Bastion V8: "Mercedes Benz G-class W263" by Lexyc16 (https://sketchfab.com/Lexyc16), CC BY 4.0, https://sketchfab.com/3d-models/mercedes-benz-g-class-w263-1a2a52b16cad4e618af347461817895c
+lite.json in each folder: a light copy of the same model under the same licence. Police versions: own livery (js/livery.js) on the same models.
 Changes: converted to glTF JSON, rescaled, reoriented, wheels split into separate parts, brand badges/logos and plates removed, paint textures replaced by plain paint.
 Road surface: "Asphalt Texture 3D scan" by grafi (https://sketchfab.com/zdenkoroman), CC BY 4.0, https://sketchfab.com/3d-models/asphalt-texture-3d-scan-ee52f7306e58449d9ec750d1b8b980f2 (cropped, made tileable, darkened, lane lines painted on).
 Park grass: top-down render of "Patch of Grass" by assetfactory (https://sketchfab.com/assetfactory), Sketchfab Standard licence, https://sketchfab.com/3d-models/patch-of-grass-74d524a8fb4246fe9aaac63bcd5dec58
