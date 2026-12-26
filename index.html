@@ -196,6 +196,23 @@ section{margin-top:16px}
 #tUse{left:14px;bottom:248px;width:min(calc(100vw - 170px),300px);height:54px;font-size:14px!important;line-height:1.1;border-color:#7db4ff!important;background:linear-gradient(to right,rgba(40,110,255,.62) var(--fill,100%),rgba(10,16,32,.5) var(--fill,100%))!important}#tUse.none{opacity:.7}#tUse.jump{border-color:var(--hot)!important;animation:pl 1s infinite}.chase #hPos{display:none}.chase #evt{background:linear-gradient(180deg,rgba(6,9,18,.62),rgba(6,9,18,.4));border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:5px 12px 6px;min-width:186px}.chase #evt .l{font-size:15px;font-weight:700}.chase #evt .b{height:8px;border-radius:4px;margin:4px 0 3px}.chase #evt .b i{background:linear-gradient(90deg,#3aa0ff,#36e2ff);transition:width .15s}.chase #evt.hot .b i{background:linear-gradient(90deg,#ff7a1f,#ff2d2d)}
 @media (max-width:600px){#tUse{left:14px;bottom:270px;width:104px;height:58px}.chase #evt{min-width:128px;padding:4px 8px 5px}.chase #evt .l{font-size:13px}}
 @media (orientation:landscape) and (max-height:540px){.touchmode #tUse{left:auto;right:136px;bottom:130px;width:96px;height:52px;font-size:13px!important}}
+/* on foot in the house */
+.big2{display:flex;gap:12px;align-items:center;width:100%;margin-top:12px;text-align:left;font-size:18px;padding:10px 14px}.big2 svg{width:30px;height:30px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.big2 small{display:block;font:500 13px 'Chakra Petch';opacity:.8}
+#walk,#leave{inset:0;pointer-events:none}#walk.on *{pointer-events:auto}#wpad{position:absolute;inset:0;touch-action:none;cursor:grab}
+#wstick{position:absolute;left:92px;top:calc(100% - 104px);width:116px;height:116px;margin:-58px;border-radius:50%;border:1.5px solid rgba(255,255,255,.34);background:radial-gradient(circle,rgba(255,255,255,.03),rgba(255,255,255,.13));opacity:.6;display:none}#wstick,#wstick i{pointer-events:none!important}#wstick.held{opacity:1}#wstick.run{border-color:var(--hot)}#wstick.run i{background:var(--hot)}.touchmode #wstick{display:block}#wstick i{position:absolute;left:33px;top:33px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.42);box-shadow:0 3px 12px rgba(0,0,0,.4)}
+.wtop{position:absolute;left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none!important}.wtop button{background:rgba(8,12,24,.55);min-height:44px;padding:8px 16px;font-size:15px}
+#gWalk .w,#gWalk.wait small{display:none}#gWalk.wait .w{display:block}#gWalk.wait{opacity:.6}
+#walk.scene .wtop,#walk.scene #wHint,#walk.scene #wstick{visibility:hidden}
+.wset{display:flex;gap:8px;flex-direction:row-reverse}@media (orientation:portrait) and (max-width:700px){.wset{flex-direction:column;align-items:stretch}#wHint{top:178px!important;white-space:normal!important;width:max-content;max-width:84vw;text-align:center}}
+#wHint{position:absolute;left:50%;top:70px;transform:translateX(-50%);padding:8px 16px;border-radius:99px;background:rgba(8,12,24,.55);font-size:15px;transition:opacity .8s;pointer-events:none!important;white-space:nowrap}#wHint.off{opacity:0}
+#wdo{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));width:min(300px,calc(100vw - 196px));opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s;visibility:hidden;text-align:right;text-shadow:0 1px 8px #000}#wdo.on{opacity:1;transform:none;visibility:visible}
+#wdo b{display:block;font:400 21px/1.15 "Russo One",sans-serif}#wdo span{display:block;color:#d5dcec;font-size:14px;margin:2px 0 8px}#wBtns{display:grid;gap:8px}#wBtns button{background:rgba(8,12,24,.62);text-shadow:none;width:100%}#wBtns button.pri{background:var(--hot)}
+#wDecor{position:absolute;right:12px;top:12px;bottom:12px;width:min(360px,calc(100vw - 24px));overflow:auto;display:none}#wDecor.on{display:block}
+@media (orientation:portrait) and (max-width:700px){#wDecor{top:auto;left:12px;right:12px;width:auto;height:46vh}#wdo{width:calc(100vw - 200px)}#wBtns button{padding:10px 8px;font-size:15px}}
+.decor h4{margin:14px 0 6px;font:600 14px 'Chakra Petch';color:var(--dim)}.decor .row{margin-top:8px}.decor label{display:flex;align-items:center;gap:8px}.decor .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;overflow:visible}.decor .chip{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 12px 4px 5px;font-size:14px}.decor .chip i{width:34px;height:34px;border-radius:7px;background-size:170%;flex:none}.decor .chip.sel{border-color:var(--ink);background:rgba(255,255,255,.2);color:var(--ink)}
+.decor .sws .sw{width:38px;height:38px}summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:36px}summary::-webkit-details-marker{display:none}summary::after{content:'';width:10px;height:10px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:6px}details[open]>summary::after{transform:rotate(225deg)}
+#leave{pointer-events:auto;cursor:pointer}#leave span{position:absolute;right:20px;bottom:18px;font-size:14px;color:#dfe6f5;opacity:.75;text-shadow:0 1px 6px #000}
+#fade{position:fixed;inset:0;z-index:40;background:#000;opacity:0;pointer-events:none;transition:opacity .3s}#fade.on{opacity:1}
 </style>
 </head>
 <body>
@@ -246,6 +263,7 @@ section{margin-top:16px}
   <section id="gNext" style="display:none"><div id="gRes" style="font-size:16px"></div>
     <div class="row" style="margin-top:10px"><button class="pri" id="gRace" style="flex:1;font-size:20px">Race again with this car</button><button id="gTracks">Choose another event</button></div><div class="row" style="margin-top:12px"><label>Time of day</label><div class="times"></div></div></section>
   <div class="row" style="justify-content:space-between"><h2 style="margin-top:4px">Garage</h2><button class="sm" data-go="menu">Done</button></div>
+  <button id="gWalk" class="big2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2.1"/><path d="M9.5 21l2-6.2L9 12.2l1.2-5 3.4.4 1.7 3 3 1M13.8 14.4L16.5 21M10.2 7.4L7 9.3V13"/></svg><span>Walk around<small>Look at your cars up close and sit on the couches</small><small class="w">Your garage is loading</small></span></button>
   <section class="row carpick" style="justify-content:space-between"><button id="carPrev" aria-label="Previous car">◀</button><div style="text-align:center"><h3 id="carName"></h3><div id="carRate" style="margin:5px 0"></div><div class="muted" id="carBlurb" style="font-size:14px"></div></div><button id="carNext" aria-label="Next car">▶</button></section>
   <section id="carStats"></section>
   <section><div class="row" style="justify-content:space-between"><h3>Parts</h3><span id="gCr" class="pay"></span></div><div id="partsBody"></div></section>
@@ -254,8 +272,17 @@ section{margin-top:16px}
     <div class="row" style="margin-top:10px"><label>Custom <input type="color" id="pColor"></label><label>Accent <input type="color" id="pAccent"></label><label>Rims <input type="color" id="pRims"></label>
     <label>Finish <select id="pFinish"></select></label></div>
     <div class="row" style="margin-top:10px"><label><input type="checkbox" id="pSpoiler"> Spoiler</label><label><input type="checkbox" id="pNeon"> Underglow</label><input type="color" id="pNeonC" aria-label="Underglow colour"></div></section>
+  <section><details id="gDecor"><summary><h3>Garage colours</h3></summary><div id="gDecorB" class="decor"></div></details></section>
   <section><div class="row" style="justify-content:space-between"><h3>Tuning</h3><button class="sm" id="tuneReset">Reset</button></div><div id="tuning"></div></section>
 </div></div>
+
+<div id="walk" class="screen"><div id="wpad"></div><div id="wstick"><i></i></div>
+  <div class="wtop"><button class="sm" id="wBack">Garage menu</button><span class="wset"><button class="sm" id="wLook">Colours</button><button class="sm" id="wView">First person</button><button class="sm" id="wWho">Person</button></span></div>
+  <div id="wHint">Left thumb walks, push further to run. Right thumb looks around</div>
+  <div id="wdo"><b id="wName"></b><span id="wInfo"></span><div id="wBtns"></div></div>
+  <div id="wDecor" class="panel"><div class="row" style="justify-content:space-between"><h3>Garage colours</h3><button class="sm" id="wDecorX">Close</button></div><div id="wDecorB" class="decor"></div></div>
+</div>
+<div id="leave" class="screen"><span>Tap to skip</span></div>
 
 <div id="settings" class="screen"><div class="side panel" style="bottom:auto;max-height:96vh">
   <div class="row" style="justify-content:space-between"><h2>Settings</h2><button class="sm" data-go="menu">Back</button></div>
@@ -272,7 +299,7 @@ section{margin-top:16px}
   <section><label><input type="checkbox" id="sFull"> Hide the browser's bars while driving (phones and tablets)</label></section>
   <section><label><input type="checkbox" id="sTurns"> Show a sign before sharp turns, with the speed to aim for</label></section>
   <section><label><input type="checkbox" id="sTags"> Show rivals' names over their cars</label></section>
-  <section class="muted" style="font-size:12px">Skies, city and street furniture are made for Skyrush. Road surface: "Asphalt Texture 3D scan" by grafi (Sketchfab), CC BY 4.0. Park grass made from "Patch of Grass" by assetfactory (Sketchfab). Car model credits are shown in the Garage.</section>
+  <section class="muted" style="font-size:12px">Skies, city, street furniture and the house are made for Skyrush. Couches, chairs, tables and small things in the house: Poly Haven (CC0). People and their motion capture: Microsoft Rocketbox Avatar Library, © 2020 Microsoft, MIT License. Road surface: "Asphalt Texture 3D scan" by grafi (Sketchfab), CC BY 4.0. Park grass made from "Patch of Grass" by assetfactory (Sketchfab). Car model credits are shown in the Garage.</section>
 </div></div>
 
 <div id="hud" class="screen">
@@ -333,5 +360,6 @@ section{margin-top:16px}
 
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/"}}</script>
 <script type="module" src="./js/main.js"></script>
+<div id="fade"></div>
 </body>
 </html>

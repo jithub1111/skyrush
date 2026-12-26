@@ -34,3 +34,6 @@ Skies (textures/sky), city, trees, road cars and garage: made for Skyrush, no ou
 textures/asphalt_tile.jpg: cropped from the same "Asphalt Texture 3D scan" by grafi (CC BY 4.0).
 
 Libraries: three.js r170 (MIT), PeerJS 1.5.5 (MIT), Trystero 0.27 (MIT), bundled in vendor/.
+
+People and motion capture (models/people): Microsoft Rocketbox Avatar Library, https://github.com/microsoft/Microsoft-Rocketbox, Copyright (c) 2020 Microsoft, MIT License (models/people/LICENSE.txt). Made smaller for Skyrush: textures scaled down, face bones joined to the head.
+House (models/house): modelled and lit for Skyrush. Some furniture, vases, plants and small objects: Poly Haven, https://polyhaven.com, CC0.

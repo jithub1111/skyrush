@@ -34,7 +34,12 @@ import { Takedowns } from './takedown.js';
 import { WetPass, Rain, Storm, SOUND } from './weather.js';
 import { Show, planStands } from './show.js';
 import { Sound } from './sound.js';
-import { Showroom } from './garage.js';
+import { House } from './house.js';
+import { Walk } from './walk.js';
+import { decor } from './decor.js';
+import { PEOPLE, loadPerson } from './person.js';
+import { Depart } from './depart.js';
+import { Enter } from './enter.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -230,7 +235,7 @@ document.querySelectorAll('#touch button').forEach((b) => {
 // then no way to pinch back out. So on the driving buttons and the picture no touch reaches the browser's own gestures, and in the menus
 // the second tap of a quick pair is turned into a plain click.
 { let last = 0, lx = 0, ly = 0, start = null; const stop = { passive: false };
-  const driving = (el) => el === canvas || !!el.closest?.('#touch') || mode === 'race' && !el.closest?.('button,a,input,select,label');
+  const driving = (el) => el === canvas || el.id === 'wpad' || !!el.closest?.('#touch') || mode === 'race' && !el.closest?.('button,a,input,select,label');
   addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; start = [t.clientX, t.clientY]; if (e.cancelable && driving(e.target)) e.preventDefault(); }, stop);
   addEventListener('touchend', (e) => {
     const t = e.changedTouches[0], now = performance.now(), quick = now - last < 400 && Math.hypot(t.clientX - lx, t.clientY - ly) < 60, still = start && Math.hypot(t.clientX - start[0], t.clientY - start[1]) < 10; last = now; lx = t.clientX; ly = t.clientY;
@@ -274,7 +279,7 @@ function initAudio() { if (audio) { audio.ctx.resume?.(); return; } try { audio 
 document.addEventListener('visibilitychange', () => { if (!audio) return; if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume(); });
 const ear = { p: new THREE.Vector3(), r: new THREE.Vector3() }, world3 = { listener: ear };
 function updateAudio(inp, dt = 1 / 60) {
-  if (!audio) return; const racing = mode === 'race' && !(race?.intro > 0) || mode === 'replay' && !replay.paused; ear.p.copy(camera.position); ear.r.setFromMatrixColumn(camera.matrixWorld, 0); const M = audio.music, w = world3;
+  if (!audio) return; const racing = mode === 'race' && !(race?.intro > 0) || mode === 'replay' && !replay.paused || leave.on && leave.t > 0.25; ear.p.copy(camera.position); ear.r.setFromMatrixColumn(camera.matrixWorld, 0); const M = audio.music, w = world3;
   if (mode === 'race') { const s = path.samples[race.idx], half = path.W / 2, lat = Math.abs(_v.subVectors(car.pos, s.p).dot(s.R)); w.pipe = !!s.pipe; w.echo = env.p.night > 0.2 && car.pos.y < 25; w.wet = env.p.wet; w.kerb = car.contacts > 1 && !s.pipe && lat > half - 1.5 && lat < half + 0.4; const near = Math.min(...[0, ...path.cps].map((i) => path.samples[i].p.distanceTo(car.pos))); w.crowd = race.count > 0 || race.done ? 1 : Math.max(0, 1 - near / 110) * 0.7; w.siren = chase.on && !race.done ? chase.siren() : police.units.length && !race.done ? Math.max(0, 1 - (police.close ?? 200) / 260) : 0;
     M.energy += ((race.count > 0 ? 0.3 : race.done ? 0.35 : Math.min(1, 0.5 + car.speed / 160 + (skills.s.mult > 2 ? 0.12 : 0) + (car.nitroOn ? 0.1 : 0))) - M.energy) * Math.min(1, dt * 0.8); M.muffle = race.rew > 0; } else { M.muffle = mode === 'paused'; M.energy += ((mode === 'garage' ? 0.24 : 0.14) - M.energy) * Math.min(1, dt); }
   if (mode === 'replay') { _v.subVectors(car.pos, camera.position); const d = Math.max(1, _v.length()); w.near = Math.max(0.12, 1 / (1 + (d / 26) ** 1.4)); w.dop = 1 / (1 + Math.max(-0.35, Math.min(0.35, _v.dot(car.vel) / d / 343))); } else { w.near = 1; w.dop = 1; }
@@ -284,8 +289,8 @@ const cue = (...a) => { if (audio && profile.sound) audio.tone(...a); };
 
 // ---------- screens ----------
 let mode = 'menu';
-const screens = ['menu', 'mp', 'tracks', 'career', 'photo', 'garage', 'settings', 'hud', 'pause', 'results', 'replay', 'ed'];
-function show(name) { if (name !== 'hud') document.body.classList.remove('cine'); if (name !== 'garage') showroom.show(null, false); screens.forEach((s) => $(s).classList.toggle('on', s === name)); }
+const screens = ['menu', 'mp', 'tracks', 'career', 'photo', 'garage', 'walk', 'leave', 'settings', 'hud', 'pause', 'results', 'replay', 'ed'];
+function show(name) { if (name !== 'hud') document.body.classList.remove('cine'); if (name !== 'garage' && name !== 'walk') showroom.show(null, false); if (name !== 'walk') walk.stop(); screens.forEach((s) => $(s).classList.toggle('on', s === name)); }
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
 function go(where) {
   initAudio();
@@ -309,7 +314,7 @@ function heroPose() { const i = Math.min(path.samples.length - 2, 34); placeAt(i
 function heroCam(dt) {
   if (hero?.path !== path) heroPose(); carMesh.visible = true; car.hit = null; syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); chase.blink(camera.position, carMesh.userData.kit); const tall = camera.aspect < 0.9, a = Math.atan2(hero.f.x, hero.f.z) + 0.62 + 0.34 * Math.sin(menuT * 0.16), d = (tall ? 9.6 : 6.4) + 0.5 * Math.sin(menuT * 0.11);
   camera.up.set(0, 1, 0); camera.fov = tall ? 52 : 38; camera.position.set(hero.p.x + Math.sin(a) * d, hero.p.y + 0.62 + 0.25 * Math.sin(menuT * 0.13), hero.p.z + Math.cos(a) * d); camera.lookAt(hero.p.x, hero.p.y + 0.25, hero.p.z);
-  const r = $($('mp').classList.contains('on') ? 'mp' : 'menu').querySelector('.panel').getBoundingClientRect(); if (tall) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - Math.max(innerHeight * 0.13, r.top * 0.62), innerWidth, innerHeight); else camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight);
+  const r = $(mode === 'garage' ? 'garage' : $('mp').classList.contains('on') ? 'mp' : 'menu').querySelector(mode === 'garage' ? '.side' : '.panel').getBoundingClientRect(); if (tall) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - Math.max(innerHeight * 0.13, r.top * 0.62), innerWidth, innerHeight); else camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight);
   car.fw(_fw); car.up(_up); fx.car(car, carMesh, { throttle: 0, brake: 1 }, dt, 'p', false); for (const b of carMesh.userData.fx?.beam || []) b.visible = false; if (env.p.night > 0.2) { const H = U.head.value; H[3] = 1; _d.copy(car.pos).addScaledVector(_fw, carSpec.look.l / 2 + 0.1); H[0] = _d.x; H[1] = _d.y; H[2] = _d.z; _d.copy(_fw).addScaledVector(_up, -0.045).normalize(); U.headDir.value.set([_d.x, _d.y, _d.z]); } env.follow(car.pos); fx.update(dt, renderer.domElement.height, sunTint);
 }
 
@@ -359,7 +364,34 @@ $('mCopy').onclick = async () => { try { await navigator.clipboard.writeText($('
 
 // ---------- garage ----------
 const garagePos = new THREE.Vector3(2600, 0.5, 2600);
-const showroom = new Showroom(scene, env, garagePos);
+const showroom = new House(scene, env, garagePos);
+showroom.onready = () => { $('gWalk').classList.remove('wait'); if (mode === 'garage') renderGarage(); }; $('gWalk').classList.add('wait');
+const parked = () => { const l = (profile.bays || []).filter((id) => id !== carSpec.id && CARS.some((c) => c.id === id)); for (const id of ['toro', 'vortex', 'monarch', 'fiamma', 'hammer', 'comet', 'summit']) if (l.length < 5 && id !== carSpec.id && !l.includes(id)) l.push(id); return l.slice(0, 5); };
+showroom.repark = () => showroom.park(parked(), custom);
+// ---------- on foot in the house ----------
+const carLine = (c) => { const r = rating(fitted(c, career.ups(c.id))); return `Class ${r.c} ${r.n}`; };
+const walk = new Walk({ camera, house: showroom, el: $('walk'), step: (out) => audio && profile.sound && audio.step(out), spots: () => {
+  const B = showroom.bays, l = [{ x: 0, z: 0, r: 4.6, key: 'me' + carSpec.id, name: carSpec.name, info: carLine(carSpec), acts: [['Get in and drive', getIn], ['Paint and tuning', () => go('garage')]] }];
+  showroom.side.forEach((s, i) => { const c = CARS.find((q) => q.id === s.id); if (c) l.push({ x: B[i][0], z: B[i][1], r: 4.4, key: i + c.id, name: c.name, info: carLine(c), acts: [['Take this car', () => swapCar(i)], ['Show another car', () => nextShown(i)]] }); }); return l;
+} });
+function getIn() { // on foot: round to the door and in; then the car drives out, and the event is chosen
+  const then = () => go('tracks'); $('gNext').style.display = 'none'; const E = walk.man && carMesh.userData.shared ? new Enter(walk, carMesh, carSpec, () => leaveHome(() => { E.leave(); then(); }), (k) => { if (audio && profile.sound) audio.door(k); }) : null; if (E?.ok) { walk.act = E; walk.seat = null; } else leaveHome(then);
+}
+function swapCar(i) { const ids = parked(), id = ids[i], c = CARS.find((q) => q.id === id); if (!c) return; ids[i] = carSpec.id; profile.bays = ids; carSpec = c; profile.car = c.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(c); audio?.setCar(c.id); cue([420, 640], 0.12, 0.1, 0.07); }
+function nextShown(i) { const ids = parked(); let k = CARS.findIndex((c) => c.id === ids[i]); do k = (k + 1) % CARS.length; while (ids.includes(CARS[k].id) || CARS[k].id === carSpec.id); ids[i] = CARS[k].id; profile.bays = ids; saveProfile(); showroom.repark(); }
+function goWalk() { if (!showroom.ready) return; mode = 'garage'; show('walk'); $('wDecor').classList.remove('on'); walk.start(3.4, 6.4, Math.PI + 0.5); bring(profile.who); }
+async function bring(id) { const w = PEOPLE.find((p) => p.id === id) || PEOPLE[0]; if (walk.man?.who.id === w.id) return; const n = (bring.n = (bring.n || 0) + 1); try { const m = await loadPerson(w.id); if (n !== bring.n) return m.dispose(); walk.put(m); } catch (e) { console.warn('person', e.message); } } // without the person it stays in first person
+walk.onview = (third) => { profile.eyes = !third; saveProfile(); $('wView').textContent = third ? 'First person' : 'Third person'; }; walk.view(!profile.eyes); $('wView').onclick = () => walk.view();
+$('wWho').onclick = () => { const i = PEOPLE.findIndex((p) => p.id === (walk.man?.who.id || profile.who)), n = PEOPLE[(i + 1) % PEOPLE.length]; profile.who = n.id; saveProfile(); $('wWho').textContent = 'Person: ' + n.name; bring(n.id); };
+$('gWalk').onclick = goWalk; $('wBack').onclick = () => { show('garage'); renderGarage(); };
+const setLook = (l) => { profile.look = l; saveProfile(); showroom.setLook(l); }; if (profile.look) showroom.look = { ...showroom.look, ...profile.look };
+$('wLook').onclick = () => { const e = $('wDecor'), on = e.classList.toggle('on'); if (on) decor($('wDecorB'), profile.look, setLook); }; $('wDecorX').onclick = () => $('wDecor').classList.remove('on');
+$('gDecor').ontoggle = () => { if ($('gDecor').open) decor($('gDecorB'), profile.look, setLook); };
+const leave = new Depart({ camera, house: showroom, fade: (k) => $('fade').classList.toggle('on', !!k) });
+function leaveHome(then) { // the car drives out of the house before the race; a tap skips it
+  if (mode !== 'garage' || !showroom.ready || !showroom.group.visible || profile.intro === false || app.quick) return then(); walk.stop(); screens.forEach((n) => $(n).classList.toggle('on', n === 'leave')); audio?.setCar(carSpec.id); leave.start(car, carMesh, then);
+}
+$('leave').onclick = () => leave.end();
 function staticPose() { // car resting on the platform with static sag
   const rest = car.wheels[0].rest, sag = (car.mass * 9.81 / 4) / car.wheels[0].k;
   const ground = car.wheels[0].local.y - (rest - sag) - car.spec.wheelR;
@@ -376,7 +408,7 @@ const TUNES = [
   ['steer', 'Steering', 0.6, 1.4, 0.05, 'Steering lock and response.'],
 ];
 function renderGarage() {
-  staticPose(); syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); showroom.show(carMesh, true);
+  staticPose(); syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); showroom.show(carMesh, true, carSpec.look); showroom.repark();
   $('carName').textContent = carSpec.name; const ls = liveSpec(), rt = rating(ls); $('carRate').innerHTML = `<span class="rate"><b class="${rt.c}">${rt.c}</b><span>${rt.n}</span></span>`; $('gCr').textContent = career.d.credits.toLocaleString('en') + ' cr'; renderParts($('partsBody'), { career, spec: carSpec, buy(k) { if (career.buy(carSpec.id, k)) { cue([660, 880, 1320], 0.18, 0.16, 0.06); car.configure(liveSpec(), tune()); renderGarage(); } } }); $('carBlurb').textContent = carSpec.blurb;
   $('carCredit').textContent = carSpec.model ? (carMesh.userData.shared ? carSpec.model.credit : 'Loading the detailed 3D model…') : '';
   const st = [['Power', ls.power / 780], ['Grip', (ls.grip - 0.9) / 0.72], ['Downforce', ls.downforce / 3.1], ['Lightness', 1.25 - ls.mass / 1900], ['Brakes', (ls.brake - 0.7) / 0.9]];
@@ -612,7 +644,7 @@ const mpHash = () => { const m = /^#race-([a-z0-9]{4,8})$/.exec(location.hash); 
 addEventListener('hashchange', mpHash);
 function mpFrame(dt) { if (!net.code) return; const racing = race?.mp && (mode === 'race' || mode === 'results'); net.tick(racing && race.mp.id ? pack(car, net.time(), race.idx, race.lap, playerProgress() % 1e9) : null); if (mode === 'results') mpBoard(dt); else if (mode === 'menu' && (mpRt = (mpRt || 0) - dt) < 0) { mpRt = 1; renderMp(); mpWatch(); } }
 let mpRt = 0;
-$('gRace').onclick = () => { fillScreen(WEB && profile.full !== false); $('gNext').style.display = 'none'; startRace(pendingTrack, pendingOpts); };
+$('gRace').onclick = () => { fillScreen(WEB && profile.full !== false); $('gNext').style.display = 'none'; const t = pendingTrack, o = pendingOpts; leaveHome(() => startRace(t, o)); };
 $('gTracks').onclick = () => { const c = pendingOpts.ev; $('gNext').style.display = 'none'; go(c ? 'career' : 'tracks'); };
 
 function raceStep(dt, inp) {
@@ -956,16 +988,22 @@ function frame(now) {
   } else if (mode === 'results') { // the car stays on show behind the results
     director.orbit(dt * 0.6, car, path.samples[race.idx], path.W); syncCarMesh(carMesh, car); carMesh.visible = true; env.follow(car.pos); traffic.draw(camera.position, env.p.night);
   } else if (mode === 'photo') { director.photo(car); carMesh.visible = true; env.follow(car.pos); traffic.draw(camera.position, env.p.night);
+  } else if (mode === 'garage' && leave.on) {
+    leave.frame(dt); carMesh.visible = true; syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); fx.car(car, carMesh, { throttle: leave.th, brake: leave.t < 1.7 ? 1 : 0 }, dt, 'p', false); fx.update(dt, renderer.domElement.height, sunTint); env.follow(garagePos); showroom.update(dt, camera);
+  } else if (mode === 'garage' && !showroom.ready) { // until the house has arrived the car waits outside in the city
+    menuT += dt; if (hero && car.pos.distanceToSquared(hero.p) > 9) hero = null; if (path) heroCam(dt); else menuTrack();
   } else if (mode === 'garage') {
     menuT += dt; carMesh.visible = true;
     { const u = fx.dress(carMesh, carSpec).under, c = custom(); u.visible = c.neonOn !== false && !!c.neon; if (u.visible) { u.position.y = garagePos.y + 0.012 - carMesh.position.y; u.material.color.set(c.neon).multiplyScalar(0.34); } } // the underglow shows on the polished floor
+    if (walk.on) walk.frame(dt); else {
     const A = showCam(dt); camera.up.set(0, 1, 0);
     // frame the car in the part of the screen the garage panel does not cover
     const W = innerWidth, H = innerHeight, r = $('garage').querySelector('.side').getBoundingClientRect();
     const tall = H > W, B = garagePos.y, dx = tall ? 0 : W / 2 - (r.right + W) / 2, dy = tall ? H / 2 - r.top / 2 : 0;
     const dist = (tall ? 8.6 + 5 * Math.max(0, 1 - r.top / H * 2) : 6.9) * (A.d + (tall ? 0.42 : 0.1) * Math.abs(Math.sin(A.a)));
     camera.position.set(garagePos.x + Math.sin(A.a) * dist, B + A.h, garagePos.z + Math.cos(A.a) * dist); camera.lookAt(garagePos.x, B + 0.55, garagePos.z);
-    camera.fov = tall ? 46 : 40; camera.setViewOffset(W, H, dx, dy, W, H); camera.updateProjectionMatrix(); env.follow(garagePos);
+    camera.fov = tall ? 46 : 40; camera.setViewOffset(W, H, dx, dy, W, H); camera.updateProjectionMatrix(); } env.follow(garagePos);
+    if (app.view) { const v = app.view; camera.clearViewOffset(); camera.position.set(v[0], v[1], v[2]).add(garagePos); camera.lookAt(_d.set(v[3], v[4], v[5]).add(garagePos)); camera.fov = v[6] || 60; camera.updateProjectionMatrix(); } showroom.update(dt, camera);
   } else if (mode === 'editor') {
     editor.update(dt); carMesh.visible = false; env.follow(editor.focus());
   } else if (mode === 'menu') {
@@ -980,14 +1018,14 @@ function frame(now) {
     }
   }
   tags(); if (mode !== 'race') { streaks.set(car.vel, 0); if ($('dmeter').className) $('dmeter').className = ''; }
-  mpFrame(dt); if (mode !== 'race') updateAudio(mode === 'replay' ? lastInp : { throttle: 0 }, dt);
+  mpFrame(dt); if (mode !== 'race') updateAudio(mode === 'replay' ? lastInp : { throttle: leave.on ? leave.th : 0 }, dt);
   city.update(dt, camera.position); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
-  const gar = mode === 'garage'; U.fogP.value[2] = gar ? 0 : env.p.night; U.fx.value[0] = gar ? 0 : env.p.wet; U.fx.value[1] = gar ? 0 : env.p.rain; // the hall is indoors
-  wetPass.enabled = profile.quality === 'high' && !lite && !gar; show3d.update(dt, camera.position, mode === 'garage' ? null : camera.getWorldDirection(_v), renderer.domElement.height); bloom.strength = gar ? 0.26 : env.p.bloom * 1.15; rain.update(dt, camera.position, mode === 'race' ? car.vel : _d.set(0, 0, 0), !gar && camera.position.y > 0);
+  const gar = mode === 'garage' && (showroom.ready || leave.on); U.fogP.value[2] = leave.on && leave.t > 0.4 ? 0.9 : gar ? 0 : env.p.night; U.fx.value[0] = gar ? 0 : env.p.wet; U.fx.value[1] = gar ? 0 : env.p.rain; // the hall is indoors
+  wetPass.enabled = profile.quality === 'high' && !lite && !gar; show3d.update(dt, camera.position, gar ? null : camera.getWorldDirection(_v), renderer.domElement.height); bloom.strength = gar ? 0.26 : env.p.bloom * 1.15; rain.update(dt, camera.position, mode === 'race' ? car.vel : _d.set(0, 0, 0), !gar && camera.position.y > 0);
   const fu = finalPass.uniforms; fu.lift.value.fromArray(gar ? [0, 0, 0] : env.p.lift); fu.gain.value.fromArray(gar ? [1, 1, 1] : env.p.gain); fu.wetLens.value = env.p.rain && mode === 'race' ? 0.85 : 0; fu.sat.value = gar ? 1.14 : env.p.sat || 1.14; fu.con.value = gar ? 0.22 : env.p.con ?? 0.26; fu.px.value.set(0.75 / (innerWidth * renderer.getPixelRatio()), 0.75 / (innerHeight * renderer.getPixelRatio()));
   { camera.updateMatrixWorld(); _v.copy(env.sun).transformDirection(camera.matrixWorldInverse.copy(camera.matrixWorld).invert()); const f = -_v.z; const S = fu.sunP.value; if (gar || !env.p.shafts || f < 0.1 || profile.quality !== 'high') S.z = 0; else { const pm = camera.projectionMatrix.elements; S.set(0.5 + 0.5 * pm[0] * _v.x / f, 0.5 + 0.5 * pm[5] * _v.y / f, env.p.shafts * Math.min(1, (f - 0.1) * 3)); } }
   fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
-  fu.exposure.value = mode === 'garage' ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = mode === 'garage' ? 0 : env.p.sunI + fl * 3.2; if (mode === 'garage' || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
+  fu.exposure.value = gar ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = gar ? 0 : env.p.sunI + fl * 3.2; if (gar || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
   fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * 0.075 + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
   if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { showroom.reflect(renderer, camera); composer.render(dt); }); } else composer.render(dt); } autoResolution(rawMs);
 }
@@ -1002,7 +1040,7 @@ go('menu'); mpHash(); if (globalThis.__toMp) go('mp');
 requestAnimationFrame(frame);
 window.__app = app; app.car = car; app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
 // test hooks (used by the screenshot script)
-Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; Object.assign(app, { chase, setDuty, net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
+Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; app.walk = walk; app.leave = leave; app.goWalk = goWalk; app.bring = bring; app.leaveHome = leaveHome; Object.assign(app, { chase, setDuty, net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
 renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { showroom.alone(() => { showroom.reflect(renderer, camera); composer.render(0); }); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
 app.debug = (j) => {
   if (j.keys) j.keys.forEach((k) => (keys[k] = true)); if (j.up) j.up.forEach((k) => (keys[k] = false)); if (j.keep) return;
