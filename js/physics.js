@@ -58,7 +58,7 @@ export class Car {
     this.pos = new V3(); this.p0 = new V3(); this.q0 = new Q(); this.pr = new V3(); this.qr = new Q(); this.vel = new V3(); this.q = new Q(); this.w = new V3();
     this.boost = 0; this.nitro = 1; this.nitroOn = false; this.gf = new V3(); this.prevVel = new V3(); this.lastSample = null; this.contacts = 0;
     this.steer = 0; this.rpm = 0; this.gear = 1; this.shiftT = 0; this.drift = 0; this.driftA = 0; this.draft = 0; this.hit = null; this.justLanded = 0; this.lastAir = 0; this.slip = 0; this.airTime = 0; this.landing = 0; this.load = G; this.shock = 0; this.pitchR = 0; this.assist = 1;
-    this.pro = 0; this.dd = 0; this.driftT = 0; this.offT = 0; this.push = 0; this.kick = 0; this.charge = 0; this.burst = 0; this.idleT = 0; this.road = 0; this.roadK = 0; this.airG = 1; this.flyT = 0; this.land = null; this.landT = 0; this.held = {}; this.turned = new V3(); this.turns = {}; this.tricks = []; this.tricking = false; // pro: the player's handling (rivals keep the plain tyre model their line is planned for)
+    this.pro = 0; this.slick = 1; /* below 1: oil or flat tyres */ this.dd = 0; this.driftT = 0; this.offT = 0; this.push = 0; this.kick = 0; this.charge = 0; this.burst = 0; this.idleT = 0; this.road = 0; this.roadK = 0; this.airG = 1; this.flyT = 0; this.land = null; this.landT = 0; this.held = {}; this.turned = new V3(); this.turns = {}; this.tricks = []; this.tricking = false; // pro: the player's handling (rivals keep the plain tyre model their line is planned for)
     this.configure(spec, tune);
   }
   configure(spec, tune) {
@@ -107,7 +107,7 @@ export class Car {
     const air = this.contacts === 0, F = _F.set(0, -G * m * (air ? this.airG : 1), 0), T = _T.set(0, 0, 0);
     const vf = this.vel.dot(fw), speed = this.vel.length();
     // steering, softened with speed
-    this.braking = inp.brake > 0.1; const pro = this.pro, bendG = pro && this.road * this.steer > 0 ? 0.25 * this.roadK * Math.min(1, Math.abs(this.road) / 0.3) : 0, proG = pro ? 1.18 * (1 + bendG) : 1; // the tyres bite harder in a bend that the player is steering into
+    this.braking = inp.brake > 0.1; const pro = this.pro, bendG = pro && this.road * this.steer > 0 ? 0.25 * this.roadK * Math.min(1, Math.abs(this.road) / 0.3) : 0, proG = (pro ? 1.18 * (1 + bendG) : 1) * this.slick; // the tyres bite harder in a bend that the player is steering into
     const maxSt = spec.steer * t.steer * (1 + 0.35 * Math.max(0, 1 - Math.abs(vf) / 15)) / (1 + Math.abs(vf) / 34); // more lock when slow
     // never turn the wheels further than the tyres can use at this speed: that only makes the car skip and shake
     const muNow = proG * spec.grip * t.grip * (0.6 + 0.4 * help) * (1 + 1.1 * Math.max(0, 1 - speed / 28)), latMax = muNow * Math.max(this.load, G * 0.6);

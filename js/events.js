@@ -19,6 +19,7 @@ const STEP = {
   traps(r, x) { const i = x.idx, was = r.s.at ?? i, key = (k) => `${r.lap}:${k}`; r.s.at = i; for (const k of r.traps) if (!r.s.done[key(k)] && (i >= k && was < k && i - was < 120)) { const v = Math.round(x.car.speed * 3.6); r.s.done[key(k)] = v; r.s.sum += v; r.s.last = v; x.trap(v, pace(x.path).v[k] * 3.6); } },
   getaway(r, x, dt) { if (x.police.update(dt, x.idx, true)) x.fail('Busted'); const b = x.police.s.bust; if (b > 0.35 && !r.s.warn) { r.s.warn = 1; x.flash('They are boxing you in', 1.2, 'Keep moving'); } if (b < 0.1) r.s.warn = 0; },
 };
+STEP.chase = STEP.patrol = (r, x, dt) => { x.chase.step(dt); r.s.downs = x.chase.caught; };
 export function setup(race, x) { race.s = {}; SETUP[race.type]?.(race, x); }
 export function step(race, x, dt) { STEP[race.type]?.(race, x, dt); }
 // the number the event is judged on
@@ -32,6 +33,7 @@ export function status(race, x) {
     case 'knockout': return { label: 'Knockout in', value: Math.max(0, race.s.next).toFixed(0), bar: race.s.next / race.s.every, hot: race.s.next < 5 };
     case 'traps': { const n = Object.keys(race.s.done).length, all = race.traps.length * race.laps, g = next(race.s.sum); return { label: `Trap ${n}/${all}`, value: `${race.s.sum}`, sub: g ? `next medal ${g}` : 'Gold', bar: race.s.sum / race.T.at[2] }; }
     case 'wreck': { const v = race.s.downs, g = next(v); return { label: `Takedowns · ${Math.max(0, Math.ceil(race.s.left))} s left`, value: String(v), sub: g ? `next medal ${g}` : 'Gold', bar: v / race.T.at[2], hot: race.s.left < 8 }; }
+    case 'chase': case 'patrol': return x.chase.status();
     case 'getaway': return { label: 'Busted', value: '', bar: x.police.s.bust, hot: x.police.s.bust > 0.3, sub: x.police.s.wrecks ? `${x.police.s.wrecks} wrecked` : '' };
     case 'drift': case 'skill': { const v = x.skills.s.total, g = next(v); return { label: race.type === 'drift' ? 'Drift score' : 'Skill score', value: String(v), sub: g ? `next medal ${g}` : 'Gold', bar: v / race.T.at[2] }; }
     case 'time': { const g = race.T.at; const k = race.t <= g[2] ? 2 : race.t <= g[1] ? 1 : race.t <= g[0] ? 0 : -1; return { label: k < 0 ? 'Out of medal time' : ['Bronze', 'Silver', 'Gold'][k] + ' pace until', value: k < 0 ? '' : x.fmt(g[k]), bar: k < 0 ? 0 : 1 - race.t / g[k] }; }

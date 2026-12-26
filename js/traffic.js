@@ -27,7 +27,7 @@ export class Traffic {
     this.path = path; this.open = openRoad(path); this.on = true; this.dens = density; this.onc = oncoming; this.list = []; this.seed = seed * 7919 + 13; this.t = 0; this.near = []; path.two ||= oncoming; this.lanes = markLanes(path).at; // the lines on the road follow the traffic
     this.blocks = []; if (blocks) { const S = path.samples; for (let i = 420; i < S.length - 200; i++) if (this.open[i] > 160 && S[i].U.y > 0.985 && (!this.blocks.length || S[i].dist - S[this.blocks.at(-1).i].dist > 850)) this.blocks.push({ i, side: this.rnd() < 0.5 ? -1 : 1 }); }
   }
-  stop() { this.on = false; this.list = []; this.blocks = []; this.near = []; for (const m of this.mesh) { m.count = 0; m.visible = false; } this.glow.visible = false; }
+  stop() { for (const o of this.dress?.() || []) o.mesh.visible = false; this.dress = null; this.on = false; this.list = []; this.blocks = []; this.near = []; for (const m of this.mesh) { m.count = 0; m.visible = false; } this.glow.visible = false; }
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
   save() { return this.list.map((c) => ({ ...c, pos: c.pos.clone(), vel: c.vel.clone(), f: c.f.clone(), q: c.q.clone() })); }
   load(l) { this.list = l.map((c) => ({ ...c, pos: c.pos.clone(), vel: c.vel.clone(), f: c.f.clone(), q: c.q.clone(), fw() { return this.f; } })); }
@@ -41,7 +41,7 @@ export class Traffic {
     let room = this.list.filter((c) => !c.hit && ahead(c.s) > 0).length, want = Math.round(9 * this.dens);
     if (room < want && this.list.length < MAX - 3 && (this.t > 0.1 || this.list.length < 4)) { this.t = 0; const start = this.list.length < want * 0.6, d = start ? 70 + this.rnd() * 330 : 330 + this.rnd() * 90, s = idx + d, li = Math.floor(this.rnd() * this.lanes.length), lat = this.lanes[li], back = this.onc && lat < 0, i = this.at(s);
       if ((closed || s < n - 60) && this.open[i] > 130 && (!back || this.open[this.at(s - 330)] > 330) && !this.list.some((c) => Math.abs(ahead(c.s) - d) < (c.lat === lat ? 26 : 11))) this.make({ s, lat, dir: back ? -1 : 1, v: 18 }); }
-    for (const b of this.blocks) { const d = ahead(b.i); if (!b.out && d > 0 && d < 340) { b.out = true; const e = this.path.W / 2; for (const x of [0.36, -0.2]) this.make({ k: 0, c: '#e8ecf0', cop: true, s: b.i + x * 4, lat: b.side * (x * e + 0.2), v: 0, v0: 0, side: x > 0 ? 1 : -1 }); } }
+    for (const b of this.blocks) { const d = ahead(b.i); if (!b.out && d > 0 && d < 340) { b.out = true; const e = this.path.W / 2; if (b.at) b.at.forEach((lat, j) => this.make({ k: 0, c: '#e8ecf0', cop: true, s: b.i + (j % 2 ? 1.4 : 0), lat, v: 0, v0: 0, side: j % 2 ? -1 : 1 })); else for (const x of [0.36, -0.2]) this.make({ k: 0, c: '#e8ecf0', cop: true, s: b.i + x * 4, lat: b.side * (x * e + 0.2), v: 0, v0: 0, side: x > 0 ? 1 : -1 }); } }
     for (const c of this.list) {
       const s = S[this.at(c.s)], d = ahead(c.s);
       if (c.hit) { // knocked out of its lane: slides, spins, hops and comes to rest
@@ -60,8 +60,9 @@ export class Traffic {
     this.list = this.list.filter((c) => { const d = ahead(c.s); return d > -70 && d < 470 && (c.hit ? c.hit < 9 && (c.h < 60) : true) && (closed || c.s > 2); });
   }
   draw(cam, night) {
-    const n = [0, 0, 0]; let g = 0, on = this.on && this.list.length > 0; this.glow.visible = on && night > 0.2; this.glow.material.size = 2.0 + night * 1.2;
-    if (on) for (const c of this.list) { const i = n[c.k]++; if (i >= MAX) continue; const s = this.path.samples[this.at(c.s)]; _p.copy(c.pos).addScaledVector(c.hit && c.h > 0.05 ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, -0.53); _m.compose(_p, c.q, _u.set(1, 1, 1)); this.mesh[c.k].setMatrixAt(i, _m); this.mesh[c.k].setColorAt(i, _c.set(c.c));
+    const n = [0, 0, 0], real = this.dress?.() || []; let cop = 0; let g = 0, on = this.on && this.list.length > 0; this.glow.visible = on && night > 0.2; this.glow.material.size = 2.0 + night * 1.2;
+    for (const o of real) o.mesh.visible = false;
+    if (on) for (const c of this.list) { const s = this.path.samples[this.at(c.s)]; if (c.cop && cop < real.length) { const o = real[cop++]; o.mesh.visible = true; o.mesh.quaternion.copy(c.q); o.mesh.position.copy(c.pos).addScaledVector(c.hit && c.h > 0.05 ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, o.up - 0.55); continue; } const i = n[c.k]++; if (i >= MAX) continue; _p.copy(c.pos).addScaledVector(c.hit && c.h > 0.05 ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, -0.53); _m.compose(_p, c.q, _u.set(1, 1, 1)); this.mesh[c.k].setMatrixAt(i, _m); this.mesh[c.k].setColorAt(i, _c.set(c.c));
       if (this.glow.visible) { _r.set(1, 0, 0).applyQuaternion(c.q); _t.subVectors(cam, c.pos).normalize(); const face = _t.dot(c.f), hd = Math.max(0, face) ** 1.5 * 2.4, tl = Math.max(0, -face) * (c.brake ? 2.4 : 0.9), fl = c.cop ? Math.floor(performance.now() / 110) % 4 : -1;
         for (const [side, end] of [[-0.6, 1], [0.6, 1], [-0.62, -1], [0.62, -1]]) { const o = g++ * 3; _p.copy(c.pos).addScaledVector(c.f, end * 2.28).addScaledVector(_r, side); if (fl >= 0) { _p.copy(c.pos).addScaledVector(_r, side * 0.8); _p.y += 1.05; } this.pp[o] = _p.x; this.pp[o + 1] = _p.y; this.pp[o + 2] = _p.z; if (fl >= 0) { const k = (side < 0) === fl < 2 && fl % 2 === 0 && end > 0 ? 5 : 0.0; this.pc[o] = side < 0 ? k : k * 0.05; this.pc[o + 1] = k * 0.06; this.pc[o + 2] = side < 0 ? k * 0.05 : k; } else { const k = end > 0 ? hd : tl; this.pc[o] = k; this.pc[o + 1] = end > 0 ? k * 0.92 : k * 0.05; this.pc[o + 2] = end > 0 ? k * 0.8 : k * 0.03; } } } }
     this.mesh.forEach((m, i) => { m.count = Math.min(MAX, n[i]); m.visible = m.count > 0; if (m.visible) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; });

@@ -18,8 +18,9 @@ export class Director {
     }
   }
   startOrbit() { this.a = 0; this.from.copy(this.cam.position); }
-  orbit(dt, car) { // blends out of the driving view and circles the car
+  orbit(dt, car, s, W) { // blends out of the driving view and circles the car; s, W: the road here and its width, so that it does not end up among the spectators
     this.a += dt; const k = ease(this.a / 1.4), th = 0.25 + this.a * 0.32; car.fw(_c); _c.y = 0; if (_c.lengthSq() < 0.01) _c.set(0, 0, 1); _c.normalize(); const L = _l.crossVectors(UP, _c), r = this.cam.aspect < 0.8 ? 9.4 : 6.4; _a.copy(car.pos).addScaledVector(_c, -Math.cos(th * k) * r).addScaledVector(L, Math.sin(th * k) * r).addScaledVector(UP, 1.7 - 0.6 * k);
+    if (s && !s.pipe && Math.abs(car.pos.y - s.p.y) < 6) { const lat = _b.subVectors(_a, s.p).dot(s.R), lim = W / 2 - 0.8, off = Math.max(0, Math.abs(lat) - lim); if (off && off < 12) { _a.addScaledVector(s.R, -Math.sign(lat) * off); _b.subVectors(_a, car.pos); const al = _b.dot(s.T), x = _b.dot(s.R), need = Math.sqrt(Math.max(0, (r * 0.8) ** 2 - x * x)); if (Math.abs(al) < need) _a.addScaledVector(s.T, (al < 0 ? -need : need) - al); } }
     _b.copy(car.pos).addScaledVector(UP, 0.3); this.set(_a, _b, 58 - 14 * k);
   }
   photo(car) { const cp = Math.cos(this.pitch); _a.copy(car.pos).add(_b.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp).multiplyScalar(this.dist)); if (_a.y < car.pos.y - 0.3) _a.y = car.pos.y - 0.3; this.set(_a, _b.copy(car.pos).addScaledVector(UP, 0.2), 42); }

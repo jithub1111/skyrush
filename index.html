@@ -191,6 +191,11 @@ section{margin-top:16px}
 }
 @media (orientation:landscape) and (max-height:540px){#results .side{width:min(400px,46vw);padding:10px 14px}#results .stars.big svg{width:38px}#results .rmed{height:44px;margin-top:0}#results h2{font-size:20px}#results .rbig{font-size:27px;margin:0 0 2px}#results .rrows,#results .pay2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;font-size:13px}#results .rrows div{padding:2px}#results .pay2{margin-top:6px}#results .pay2 div{font-size:13px}#results .pay2 .tot{grid-column:1/-1;font-size:17px;margin:2px 0 0}#results .xpbar{margin-top:4px}#results section{margin:8px 0 0;position:sticky;bottom:-2px;gap:7px;flex-wrap:nowrap}#results section button{padding:8px 10px;font-size:14px;min-height:42px}}
 #mpBody{display:grid;gap:12px;margin-top:12px}#mpBody p{margin:0}.mates{list-style:none;margin:6px 0;padding:0;display:grid;gap:6px}.mates li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.07)}.mates li.me{background:rgba(255,106,31,.22)}.mates i{width:16px;height:16px;border-radius:50%;flex:none;border:2px solid rgba(255,255,255,.4)}.mates span{flex:1;font-weight:700;overflow-wrap:anywhere}.mates em{font-style:normal;opacity:.8;font-size:14px}.roomb{display:flex;justify-content:space-between;gap:10px;text-align:left}.nextrace{display:flex;justify-content:space-between;align-items:center;padding:14px;border-radius:12px;background:rgba(0,229,255,.1);border:1px solid rgba(0,229,255,.35)}.warn{color:#ffb84d}
+/* pursuit */
+#msg .td.cop{background:linear-gradient(100deg,#1747ff,#3aa0ff);box-shadow:0 8px 34px rgba(30,90,255,.5)}.seg.wide{justify-content:stretch;gap:8px}.seg.wide button{flex:1;min-height:46px;font-size:16px}.mates small.cop,.mates small.run{display:block;font:600 13px "Chakra Petch",sans-serif;margin-top:1px}.mates small.cop{color:#7db4ff}.mates small.run{color:#ff9a7a}.mates .seg{flex-wrap:nowrap}
+#tUse{left:14px;bottom:248px;width:min(calc(100vw - 170px),300px);height:54px;font-size:14px!important;line-height:1.1;border-color:#7db4ff!important;background:linear-gradient(to right,rgba(40,110,255,.62) var(--fill,100%),rgba(10,16,32,.5) var(--fill,100%))!important}#tUse.none{opacity:.7}#tUse.jump{border-color:var(--hot)!important;animation:pl 1s infinite}.chase #hPos{display:none}.chase #evt{background:linear-gradient(180deg,rgba(6,9,18,.62),rgba(6,9,18,.4));border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:5px 12px 6px;min-width:186px}.chase #evt .l{font-size:15px;font-weight:700}.chase #evt .b{height:8px;border-radius:4px;margin:4px 0 3px}.chase #evt .b i{background:linear-gradient(90deg,#3aa0ff,#36e2ff);transition:width .15s}.chase #evt.hot .b i{background:linear-gradient(90deg,#ff7a1f,#ff2d2d)}
+@media (max-width:600px){#tUse{left:14px;bottom:270px;width:104px;height:58px}.chase #evt{min-width:128px;padding:4px 8px 5px}.chase #evt .l{font-size:13px}}
+@media (orientation:landscape) and (max-height:540px){.touchmode #tUse{left:auto;right:136px;bottom:130px;width:96px;height:52px;font-size:13px!important}}
 </style>
 </head>
 <body>
@@ -205,7 +210,7 @@ section{margin-top:16px}
     <div class="stack">
       <button class="pri" data-go="career">Career<small id="mNext"></small></button>
       <button data-go="tracks">Quick race</button>
-      <button data-go="mp">Race with friends<small>Send a link, race live</small></button>
+      <button data-go="mp">Race with friends<small>Send a link. Race, or police against runners</small></button>
       <button data-go="garage">Garage</button>
       <button data-go="editor">Track builder</button>
       <button data-go="settings">Settings</button>
@@ -220,7 +225,7 @@ section{margin-top:16px}
 <div id="tracks" class="screen"><div class="side panel">
   <div class="row" style="justify-content:space-between"><h2>Choose a track</h2><button class="sm" data-go="menu">Back</button></div>
   <section style="margin-top:12px"><div class="chips" id="qType" role="tablist" aria-label="Kind of event"></div><p class="muted" id="qDesc" style="margin:4px 0 0;font-size:14px"></p>
-    <div class="opts"><div><label>Time of day</label><div class="times"></div></div><div id="qGridRow"><label>Rivals</label><div class="seg" id="qGrid"></div></div><div><label>Difficulty</label><div class="seg diff"></div></div></div></section>
+    <div class="opts"><div><label>Time of day</label><div class="times"></div></div><div id="qGridRow"><label>Rivals</label><div class="seg" id="qGrid"></div></div><div id="qCopRow"><label>Police car</label><div class="seg" id="qCop"></div></div><div><label>Difficulty</label><div class="seg diff"></div></div></div></section>
   <div class="cards" id="trackList"></div>
   <section class="row"><button id="importBtn">Import a shared track</button></section>
 </div></div>
@@ -289,6 +294,7 @@ section{margin-top:16px}
     <button data-k="gas" id="tGas">GAS</button>
     <button data-k="reset" id="tReset" aria-label="Respawn">↺</button>
     <button data-k="nitro" id="tNitro">BOOST</button>
+    <button data-k="use" id="tUse" style="display:none">ROAD BLOCK</button>
     <button data-k="cam" id="tCam" aria-label="Change camera">CAM</button>
     <button data-k="rew" id="tRew" aria-label="Rewind">◀◀<small id="rewN">3</small></button>
     <button data-k="pause" id="tPause" aria-label="Pause"><svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" style="vertical-align:middle"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>

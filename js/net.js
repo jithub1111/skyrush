@@ -6,6 +6,7 @@ import { Car } from './physics.js';
 import { CARS, buildCarMesh, syncCarMesh, modelReady, loadCarModel } from './cars.js';
 import { Bot, nameTag } from './bots.js';
 import { LinkRoom } from './link.js';
+import { PAINT, BLUE, unit } from './chase.js';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, _v = new V3(), _q = new Q(), _s = new V3();
 const num = (x, lo, hi, d = 0) => (typeof x === 'number' && isFinite(x) ? Math.max(lo, Math.min(hi, x)) : d);
@@ -33,9 +34,10 @@ export class Net {
   host() { return this.mates()[0] || null; }
   get isHost() { return !!this.host()?.sameTab; }
   data(p) { return p.sameTab ? this.me : p.presence; }
+  of(peer) { return this.room?.peers().find((p) => p.peer === peer)?.presence; }
   open() { const m = new Map(); for (const p of this.all()) { const r = p.presence.r; if (!p.sameTab && CODE.test(r)) { const o = m.get(r) || { code: r, n: 0, name: '', j: 1e16 }; o.n++; const j = this.rank(p); if (j < o.j) { o.j = j; o.name = clean(p.presence.n); } m.set(r, o); } } return [...m.values()].filter((o) => o.n < MAX); }
   join(code, first) { this.leave(); this.code = code; this.off = 0; this.syncs = []; this.first = null; this.put({ r: code, j: first ? 0 : Date.now(), l: 0, f: null, s: null }); this.room?.enter?.(code); this.on('room'); }
-  leave() { if (this.code) this.put({ r: null, j: null, k: null, g: null, e: null, s: null, f: null, l: null }); if (this.code) this.room?.exit?.(); this.code = null; this.on('room'); }
+  leave() { if (this.code) this.put({ r: null, j: null, k: null, g: null, e: null, s: null, f: null, l: null, a: null, h: null, b: null, x: null }); if (this.code) this.room?.exit?.(); this.code = null; this.on('room'); }
   peersChanged(c) {
     const now = this.now(); for (const p of c.updated.concat(c.joined)) if (!p.sameTab) { const T = p.presence.T; if (this.seen.get(p.peer)?.T !== T) this.seen.set(p.peer, { T, at: now }); }
     for (const p of c.left) this.seen.delete(p.peer);
@@ -58,8 +60,8 @@ const unskin = (a, F) => { a = Array.isArray(a) ? a : []; return { color: hex(a[
 
 // another player's car. It answers to the same calls as a computer rival, so the race treats it the same way.
 export class NetCar extends Bot {
-  constructor(net, peer, path, world, scene, finishes) {
-    const d = net.data(peer), spec = CARS.find((c) => c.id === d.c) || CARS[0]; super(spec, 0, path, world, scene, 1, unskin(d.u, finishes)); this.net = net; this.peer = peer.peer; this.name = clean(d.n); this.live = true; this.err = new V3(); this.acc = new V3(); this.sv = new V3(); this.sw = new V3(); this.sp = new V3(); this.sq = new Q(); this.age = 0; this.prog = 0; this.last = null; this.tag = nameTag(this.name, this.custom.color); scene.add(this.tag);
+  constructor(net, peer, path, world, scene, finishes, cop = false) { // cop: they drive a police car in this round
+    const d = net.data(peer), spec = cop ? unit(d.pc) : CARS.find((c) => c.id === d.c) || CARS[0]; super(spec, 0, path, world, scene, 1, cop ? PAINT : unskin(d.u, finishes)); this.cop = cop; this.net = net; this.peer = peer.peer; this.name = clean(d.n); this.live = true; this.err = new V3(); this.acc = new V3(); this.sv = new V3(); this.sw = new V3(); this.sp = new V3(); this.sq = new Q(); this.age = 0; this.prog = 0; this.last = null; this.tag = nameTag(this.name, cop ? BLUE : this.custom.color); scene.add(this.tag);
   }
   dispose() { super.dispose(); }
   think() {} catchUp() {} setRivals() {}
@@ -67,7 +69,7 @@ export class NetCar extends Bot {
   hold(steps, DT) { if (this.last) this.step(steps * DT); else super.hold(steps, DT); }
   read() {
     const p = this.net.all().find((x) => x.peer === this.peer), d = p?.presence; if (!d || d.r !== this.net.code) { this.gone = true; this.mesh.visible = false; return; }
-    if (typeof d.f === 'number' && !this.done) { this.done = true; this.finishT = d.f > 0 ? d.f / 1000 : 9999; if (d.f < 0) this.gone = true; }
+    if (typeof d.f === 'number' && !this.done) { this.done = true; this.finishT = d.f > 0 ? d.f / 1000 : 9999; if (d.f === -2) { this.busted = true; this.by = Array.isArray(d.x) ? String(d.x[1]) : ''; } /* caught by the police */ else if (d.f < 0) this.gone = true; }
     const s = d.s; if (!Array.isArray(s) || s.length < 21 || s[0] === this.last || !s.every((x) => typeof x === 'number' && isFinite(x))) return; const dt = this.last == null ? 0 : (s[0] - this.last) / 1000;
     _v.set(s[8] / 20, s[9] / 20, s[10] / 20); if (dt > 0.01 && dt < 0.4) this.acc.lerp(_s.subVectors(_v, this.sv).divideScalar(dt).clampLength(0, 30), 0.6); else this.acc.set(0, 0, 0);
     const c = this.car, first = this.last == null; this.last = s[0]; this.sp.set(s[1] / 100, s[2] / 100, s[3] / 100); this.sq.set(s[4], s[5], s[6], s[7]).normalize(); this.sv.copy(_v); this.sw.set(s[11] / 100, s[12] / 100, s[13] / 100).clampLength(0, 12);
