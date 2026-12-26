@@ -6,6 +6,12 @@ import { unpack } from './unpack.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const base = { rest: 0.3, sag: 0.45, anchorY: -0.05, steer: 0.62, brake: 1.25, drag: 0.42 };
+// a plain body in the right size, only seen while a detailed model loads
+function stand(kind, l, w, h) {
+  const low = kind === 'low', K = low ? [[-1, 0.84, 0.26, 0.94], [-0.985, 0.91, 0.2, 0.98], [-0.6, 0.93, 0.12, 1], [-0.25, 0.86, 0.11, 0.96], [0.25, 0.78, 0.11, 0.94], [0.6, 0.8, 0.12, 1], [0.86, 0.62, 0.12, 0.95], [0.97, 0.42, 0.14, 0.82], [1, 0.34, 0.18, 0.66]]
+    : [[-1, 0.9, 0.32, 0.95], [-0.985, 0.96, 0.26, 0.99], [-0.7, 0.98, 0.2, 1], [-0.3, 0.96, 0.17, 0.98], [0.3, 0.95, 0.17, 0.98], [0.7, 0.93, 0.19, 1], [0.94, 0.88, 0.24, 0.97], [1, 0.8, 0.3, 0.9]], q = h / (low ? 1.2 : 1.36);
+  return { l, w, n: low ? 3.2 : 4.2, spoiler: 0, rims: low ? 10 : 5, keys: K.map(([z, t, b, f]) => [z, t * q, b, f]), cab: low ? [-0.5, -0.2, 0.05, 0.45] : kind === 'suv' ? [-0.92, -0.86, 0.12, 0.34] : [-0.6, -0.4, 0, 0.2], roof: h };
+}
 // shape.keys: [z (-1 rear .. 1 front), top height, bottom height (m above ground), half-width fraction]
 // shape.cab: [rear-glass base, roof start, roof end, windshield base] (z fractions), roof height (m)
 export const CARS = [
@@ -45,6 +51,36 @@ export const CARS = [
     shape: { l: 4.6, w: 2.2, n: 5, spoiler: 0, rims: 6,
       keys: [[-1, 1.18, 0.6, 0.9], [-0.96, 1.26, 0.52, 0.98], [-0.6, 1.3, 0.48, 1], [0.3, 1.3, 0.48, 1], [0.7, 1.26, 0.5, 1], [0.94, 1.18, 0.55, 0.96], [1, 1.08, 0.62, 0.9]],
       cab: [-0.9, -0.8, 0.12, 0.34], roof: 1.95 } },
+  { id: 'fiamma', name: 'Fiamma Spider', blurb: 'Open-top mid-engined V8. Screams, turns in hard, sounds best with no roof.', ...base, rest: 0.28, sag: 0.42, open: true,
+    mass: 1430, dims: [1.94, 1.21, 4.53], track: 1.65, wheelbase: 2.646, wheelR: 0.358, power: 545, maxForce: 18200, grip: 1.44, downforce: 1.3, drag: 0.4, drive: 'rwd',
+    model: { url: './models/fiamma/model.json', wheelY: 0.358, midZ: 0, roof: 1.234, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Ferrari 458" by vicent091036 (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('low', 4.53, 1.94, 1.21) },
+  { id: 'tormenta', name: 'Tormenta V12', blurb: 'Hybrid V12 with sharp edges everywhere. Four driven wheels and a wild launch.', ...base, rest: 0.28, sag: 0.42,
+    paint: '#ff6a00', mass: 1550, dims: [2.03, 1.16, 4.95], track: 1.7, wheelbase: 2.78, wheelR: 0.335, power: 590, maxForce: 20000, grip: 1.43, downforce: 1.45, drag: 0.42, drive: 'awd',
+    model: { url: './models/tormenta/model.json', wheelY: 0.335, midZ: 0, roof: 1.154, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Lamborghini Revuelto" by DRIVER-FIRE (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('low', 4.95, 2.03, 1.16) },
+  { id: 'monarch', name: 'Monarch 16', blurb: 'Sixteen cylinders in a two-tone suit. Heavy, calm and brutally fast in a straight line.', ...base, rest: 0.28, sag: 0.42,
+    paint: '#0094e0', mass: 1750, dims: [1.99, 1.21, 4.46], track: 1.66, wheelbase: 2.686, wheelR: 0.342, power: 690, maxForce: 22800, grip: 1.43, downforce: 1.35, drag: 0.46, drive: 'awd',
+    model: { url: './models/monarch/model.json', wheelY: 0.342, midZ: 0, roof: 1.213, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Bugatti Veyron" by Joe Jobson (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('low', 4.46, 1.99, 1.21) },
+  { id: 'outlaw', name: 'Outlaw 350', blurb: 'Wide modern muscle with a flat-out V8. Hangs its tail out when you ask.', ...base,
+    paint: '#f2f2f0', mass: 1500, dims: [1.93, 1.38, 4.81], track: 1.59, wheelbase: 2.716, wheelR: 0.364, power: 570, maxForce: 18900, grip: 1.43, downforce: 1.25, drag: 0.43, drive: 'rwd',
+    model: { url: './models/outlaw/model.json', wheelY: 0.364, midZ: 0, roof: 1.42, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Ford Mustang GT-350R" by iSteven (Sketchfab), CC BY-NC-SA 4.0 (non-commercial, this model file is shared under the same licence). Badges removed.' }, shape: stand('coupe', 4.81, 1.93, 1.38) },
+  { id: 'lynx', name: 'Lynx Roadster', blurb: 'Supercharged soft-top. Short, loud and quick to change direction.', ...base, open: true,
+    paint: '#8e969e', mass: 1450, dims: [1.92, 1.31, 4.47], track: 1.59, wheelbase: 2.606, wheelR: 0.381, power: 552, maxForce: 18600, grip: 1.43, downforce: 1.25, drag: 0.42, drive: 'awd',
+    model: { url: './models/lynx/model.json', wheelY: 0.381, midZ: 0, roof: 1.36, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Jaguar F-type" by Munawar-Khan (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 4.47, 1.92, 1.31) },
+  { id: 'regent', name: 'Regent Cabrio', blurb: 'Grand tourer with the roof down. Leather, twelve cylinders and four driven wheels.', ...base, open: true,
+    paint: '#0d3b2e', mass: 1750, dims: [1.95, 1.38, 4.8], track: 1.61, wheelbase: 2.74, wheelR: 0.371, power: 680, maxForce: 22300, grip: 1.42, downforce: 1.25, drag: 0.5, drive: 'awd',
+    model: { url: './models/regent/model.json', wheelY: 0.371, midZ: 0, roof: 1.409, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "2011 Bentley Continental GT Supersports" by iSteven (Sketchfab), CC BY-NC 4.0 (non-commercial). Badges removed.' }, shape: stand('coupe', 4.8, 1.95, 1.38) },
+  { id: 'coaster', name: 'Coaster 65', blurb: 'Sixties convertible, rebuilt with modern power. Light nose, long bonnet, open sky.', ...base, open: true,
+    paint: '#8ec9d6', mass: 1150, dims: [1.75, 1.23, 4.61], track: 1.52, wheelbase: 2.72, wheelR: 0.297, power: 470, maxForce: 15000, grip: 1.43, downforce: 1.0, drag: 0.36, drive: 'rwd',
+    model: { url: './models/coaster/model.json', wheelY: 0.297, midZ: 0, roof: 1.229, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "1965 Ford Mustang Convertible" by Kristian LaGrange (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 4.61, 1.75, 1.23) },
+  { id: 'hammer', name: 'Hammer 70', blurb: 'Drag-strip muscle with a supercharger through the bonnet. All launch, no manners.', ...base,
+    paint: '#6c2bd9', mass: 1600, dims: [1.95, 1.34, 5.28], track: 1.61, wheelbase: 2.982, wheelR: 0.36, power: 620, maxForce: 20600, grip: 1.42, downforce: 1.15, drag: 0.49, drive: 'rwd',
+    model: { url: './models/hammer/model.json', wheelY: 0.36, midZ: 0, roof: 1.411, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "1970 Dodge Charger R/T" by Emmanual Robinson, Jr. (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 5.28, 1.95, 1.34) },
+  { id: 'summit', name: 'Summit Sport', blurb: 'Fast luxury SUV. You sit high, it still corners flat.', ...base,
+    paint: '#1f3fd8', mass: 1800, dims: [2.0, 1.75, 4.85], track: 1.676, wheelbase: 2.91, wheelR: 0.4, power: 695, maxForce: 23000, grip: 1.42, downforce: 1.2, drag: 0.52, drive: 'awd',
+    model: { url: './models/summit/model.json', wheelY: 0.4, midZ: 0, roof: 1.794, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Range Rover Sport SVR" by iSteven (Sketchfab), CC BY-NC 4.0 (non-commercial). Badges removed.' }, shape: stand('suv', 4.85, 2.0, 1.75) },
+  { id: 'bastion', name: 'Bastion V8', blurb: 'A box on wheels with a huge engine. Goes through things other cars go around.', ...base,
+    paint: '#16171a', mass: 1850, dims: [1.95, 1.9, 4.76], track: 1.58, wheelbase: 2.888, wheelR: 0.409, power: 715, maxForce: 23600, grip: 1.42, downforce: 1.2, drag: 0.53, drive: 'awd',
+    model: { url: './models/bastion/model.json', wheelY: 0.409, midZ: 0, roof: 1.99, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Mercedes Benz G-class W263" by Lexyc16 (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('suv', 4.76, 1.95, 1.9) },
 ];
 
 // ground height (local y) and derived look values used by physics/effects
@@ -56,15 +92,20 @@ for (const c of CARS) {
 
 // ---------- detailed glTF models ----------
 const MODELS = {}; // url -> { scene } | { promise } | { error }
+let clock = 0; const KEEP = 9; // a phone has room for about this many detailed cars; the ones not seen for longest are let go and fetched again when needed
+function trim() {
+  const l = Object.entries(MODELS).filter(([, m]) => m.scene).sort((a, b) => a[1].used - b[1].used);
+  for (const [url, m] of l.slice(0, Math.max(0, l.length - KEEP))) { delete MODELS[url]; const seen = new Set(); m.scene.traverse((o) => { if (!o.isMesh) return; for (const g of [o.geometry, ...(o.geometry.fine || []), ...(o.geometry.far || [])]) g?.dispose(); if (o.material !== CAST) for (const k in o.material) if (o.material[k]?.isTexture) seen.add(o.material[k]); }); seen.forEach((t) => t.dispose()); }
+}
 export function modelReady(car) { return !!(car.model && MODELS[car.model.url]?.scene); }
 export function loadCarModel(car, onProgress) {
   if (!car.model) return Promise.resolve(null);
-  const m = MODELS[car.model.url] || (MODELS[car.model.url] = {});
+  const m = MODELS[car.model.url] || (MODELS[car.model.url] = {}); m.used = ++clock;
   if (m.scene) return Promise.resolve(m.scene);
   // geometry travels packed inside the glTF JSON (see unpack.js), with the pictures beside it
   if (!m.promise) m.promise = fetch(car.model.url).then((r) => { if (!r.ok) throw new Error('model ' + r.status); return r.json(); }).then(unpack).then((glb) => {
     return new GLTFLoader().parseAsync(glb, car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1));
-  }).then((g) => { m.scene = levels(g.scene); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
+  }).then((g) => { m.scene = levels(g.scene); trim(); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
   return m.promise;
 }
 // A model file holds every piece at several levels of detail (tools/merge.mjs): 0 as modelled, 1 a few millimetres coarser, 2 and 3 for a
@@ -132,7 +173,7 @@ function buildModelCar(car, custom) {
     const w = body.getObjectByName(name); if (!w) return;
     const [sx, sz] = order[i];
     const piv = new THREE.Group(); piv.position.set(sx * car.track / 2, car.look.wcY, sz * car.wheelbase / 2); root.add(piv);
-    const spin = new THREE.Group(); piv.add(spin); root.updateMatrixWorld(true);
+    const spin = new THREE.Group(); piv.add(spin); root.updateMatrixWorld(true); if (M.exact) { w.getWorldPosition(spin.position).sub(piv.position); spin.updateMatrixWorld(true); } // turns about the wheel's own middle, whatever the axle numbers say
     const pads = w.children.filter((c) => /BrakePad/.test(c.name));
     spin.attach(w); pads.forEach((p) => piv.attach(p));
     root.userData.wheels.push({ piv, spin, w, pads });

@@ -167,7 +167,7 @@ if (!profile.name) profile.name = 'Driver ' + (100 + Math.floor(Math.random() * 
 if (!profile.realCar) { profile.car = 'vortex'; if (/^#race-/.test(location.hash)) { const any = (l) => l[Math.floor(Math.random() * l.length)]; profile.car = any(WEB ? ['brute', 'ridge'] : ['vortex', 'comet', 'brute', 'wasp', 'ridge']); (profile.custom ||= {})[profile.car] = { ...profile.custom[profile.car], color: any(['#0b5cff', '#f2b705', '#12a150', '#e8ecf2', '#ff6a1f', '#7a2cff']) }; } profile.realCar = 1; // a friend arriving by link starts in a car of their own look
   try { localStorage.setItem('skyrush.profile', JSON.stringify(profile)); } catch { } }
 let carSpec = CARS.find((c) => c.id === profile.car) || CARS[0];
-const custom = () => ({ ...DEFAULT_CUSTOM, ...(profile.custom[carSpec.id] || {}) });
+const custom = () => ({ ...DEFAULT_CUSTOM, ...(carSpec.paint && { color: carSpec.paint }), ...(profile.custom[carSpec.id] || {}) });
 const tune = () => ({ ...DEFAULT_TUNE, ...(profile.tune[carSpec.id] || {}) });
 const liveSpec = () => fitted(carSpec, career.ups(carSpec.id)); // the car with its bought parts
 const car = new Car(liveSpec(), tune()); car.pro = 1;
@@ -428,10 +428,11 @@ const skills = new Skills({ car, on: skillPop }), replay = (app.replay = new Rep
 // how hard the rivals drive: pace, where they aim to be around the player (metres), and how far the game may help them stay there
 const LEVELS = { easy: { skill: 0.9, goal: [-6, -24, -42, -60, -75], min: 0.78, max: 1.3 }, normal: { skill: 1, goal: [18, 2, -14, -30, -46], min: 0.86, max: 1.5 }, hard: { skill: 1.03, goal: [40, 22, 5, -12, -30], min: 0.93, max: 1.6 }, expert: { skill: 1.06, goal: [75, 50, 28, 8, -12], min: 0.98, max: 1.75 } };
 function clearBots() { bots.forEach((b) => b.dispose()); bots = []; if (race) race.bots = []; }
-const BOT_CARS = ['brute', 'ridge', 'comet', 'aurora', 'wasp', 'vortex'];
+const FIELDS = [['brute', 'tormenta', 'comet', 'outlaw', 'vortex', 'ridge'], ['fiamma', 'ridge', 'hammer', 'aurora', 'wasp', 'comet'], ['monarch', 'comet', 'lynx', 'brute', 'bastion', 'vortex'], ['tormenta', 'regent', 'ridge', 'coaster', 'summit', 'brute']]; // each track has its own line-up of rivals
+const rivalCars = (track) => FIELDS[Math.max(0, PRESETS.findIndex((t) => t.id === track?.id)) % FIELDS.length].filter((id) => id !== carSpec.id).map((id) => CARS.find((c) => c.id === id));
 function spawnBots(n, gridIdx, duel) {
   const D = LEVELS[profile.diff] || LEVELS.normal;
-  const pool = BOT_CARS.filter((id) => id !== carSpec.id).map((id) => CARS.find((c) => c.id === id)).filter(Boolean);
+  const pool = rivalCars(path.track);
   const slots = [[gridIdx, gridLat(1)], [gridIdx - 12, gridLat(-1)], [gridIdx - 12, gridLat(1)], [gridIdx - 24, gridLat(-1)], [gridIdx - 24, gridLat(1)]];
   for (let i = 0; i < n; i++) {
     const b = new Bot(pool[i % pool.length], i, path, world, scene, ([1.0, 0.96, 0.92, 0.9, 0.88][i] ?? 0.88) * D.skill * (duel ? 1.03 : 1)); b.goal = D.goal[i] + (duel ? 14 : 0); b.levels = D; if (duel && CARS.length) b.name = duel;
@@ -535,7 +536,7 @@ let pendingTrack = null, pendingOpts = {};
 function pickCarFor(track, html, label, opts = {}) { // garage step before every race
   pendingTrack = track; pendingOpts = opts; $('gRes').innerHTML = html; $('gRace').textContent = label; $('gNext').style.display = ''; const pt = track; go('garage'); pendingTrack = pt;
   if (opts.type === 'getaway') loadCarModel(CARS.find((c) => c.id === 'brute')).catch(() => {});
-  if (opts.bots) BOT_CARS.filter((id) => id !== carSpec.id).slice(0, opts.bots).reduce((p, id) => p.then(() => loadCarModel(CARS.find((c) => c.id === id))).catch(() => {}), Promise.resolve()); // fetch the opponents' cars while the player is choosing
+  if (opts.bots) rivalCars(track).slice(0, opts.bots).reduce((p, c) => p.then(() => loadCarModel(c)).catch(() => {}), Promise.resolve()); // fetch the opponents' cars while the player is choosing
 }
 // ---------- racing with friends ----------
 /* the website where nobody needs an account; empty while there is none */ const SITE = 'https://jithub1111.github.io/skyrush/', LINK = WEB ? location.origin + location.pathname : SITE; let mpBoardT = 0, mpPrep = null;
