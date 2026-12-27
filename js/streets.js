@@ -57,7 +57,7 @@ export class Line { // the blue line on the road
 // ---------- the cars ----------
 const FLAT = { p: new V3(), U: UP, T: new V3(0, 0, 1), R: new V3(-1, 0, 0) };
 export class Streets extends Traffic {
-  open(city, path, solid) { this.path = { samples: [FLAT], closed: false, W: 16, track: {} }; this.city = city; this.on = true; this.list = []; this.near = []; this.blocks = []; this.dress = null; this.shut = closed(path, solid); city.driven = this; this.all = city.traffic.flat(); this.clock ||= 0; }
+  open(city, path, solid) { this.sit = -0.6; this.path = { samples: [FLAT], closed: false, W: 16, track: {} }; this.city = city; this.on = true; this.list = []; this.near = []; this.blocks = []; this.dress = null; this.shut = closed(path, solid); city.driven = this; this.all = city.traffic.flat(); this.clock ||= 0; }
   reshut(path, solid) { this.shut = closed(path, solid); }
   close() { if (this.city) { this.city.driven = null; for (const c of this.all) c.near = false; } U.fx.value[2] = U.fx.value[3] = 2; this.begun = false; this.city = null; this.stop(); }
   at() { return 0; }

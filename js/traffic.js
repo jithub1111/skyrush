@@ -1,13 +1,13 @@
 // Everyday cars using the race track: they keep their lanes, brake for each other, get knocked flying, and can be police road blocks.
 import * as THREE from 'three';
 import { CAR_COLORS } from './props.js';
-import { roadCar } from './roadcars.js';
+import { KINDS, kindOf, standIn, dress } from './fleet.js';
 import { touch } from './collide.js';
 import { markLanes } from './track.js';
 // headlamp seen head on: a bright core, a soft halo and the thin sideways streak a camera lens adds
 export function flareTex() { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); const dot = (r, s) => { const q = g.createRadialGradient(64, 64, 0, 64, 64, r); s.forEach(([p, k]) => q.addColorStop(p, `rgba(255,255,255,${k})`)); g.fillStyle = q; g.fillRect(0, 0, 128, 128); }; dot(30, [[0, 1], [0.25, 0.6], [1, 0]]); dot(64, [[0, 0.22], [0.5, 0.05], [1, 0]]); g.save(); g.translate(64, 64); g.scale(1, 0.035); g.translate(-64, -64); g.globalCompositeOperation = 'lighter'; dot(64, [[0, 1], [0.4, 0.4], [1, 0]]); g.restore(); return new THREE.CanvasTexture(c); }
 const V3 = THREE.Vector3, _p = new V3(), _u = new V3(), _r = new V3(), _t = new V3(), _m = new THREE.Matrix4(), _c = new THREE.Color(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
-const T = { n: new V3(), depth: 0, i: 0, j: 0 }, MAX = 26, CLASS = [0, 0, 0, 1, 1, 2];
+const T = { n: new V3(), depth: 0, i: 0, j: 0 }, MAX = 26, SHARP = 40 ** 2; // cars nearer than 40 m are drawn in full detail
 
 // metres of ordinary road ahead of every sample: no loops, tubes, jumps or steep banking
 export function openRoad(path) {
@@ -18,7 +18,7 @@ export function openRoad(path) {
 export class Traffic {
   constructor(scene, mat, glowTex) {
     this.scene = scene; this.list = []; this.near = []; this.on = false;
-    this.mesh = [0, 1, 2].map((k) => { const m = new THREE.InstancedMesh(roadCar(k), mat, MAX); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.setColorAt(0, _c); m.count = 0; m.visible = false; scene.add(m); return m; });
+    this.mesh = KINDS.concat(KINDS).map((_, i) => { const k = i % KINDS.length, far = i >= KINDS.length, m = new THREE.InstancedMesh(standIn(k, far ? 'lo' : 'full'), mat, MAX); dress(m, k, far); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.setColorAt(0, _c); m.count = 0; m.visible = false; scene.add(m); return m; });
     // lamp glow: head and tail lights of every car, brighter when they face the camera
     const g = (this.pg = new THREE.BufferGeometry()); this.pp = new Float32Array(MAX * 12); this.pc = new Float32Array(MAX * 12); g.setAttribute('position', new THREE.BufferAttribute(this.pp, 3)); g.setAttribute('color', new THREE.BufferAttribute(this.pc, 3));
     this.glow = new THREE.Points(g, new THREE.PointsMaterial({ map: flareTex(), size: 1.5, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); this.glow.frustumCulled = false; this.glow.visible = false; this.glow.renderOrder = 6; scene.add(this.glow);
@@ -31,7 +31,7 @@ export class Traffic {
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
   save() { return this.list.map((c) => ({ ...c, pos: c.pos.clone(), vel: c.vel.clone(), f: c.f.clone(), q: c.q.clone() })); }
   load(l) { this.list = l.map((c) => ({ ...c, pos: c.pos.clone(), vel: c.vel.clone(), f: c.f.clone(), q: c.q.clone(), fw() { return this.f; } })); }
-  make(o) { const k = CLASS[Math.floor(this.rnd() * 6)], c = { k, c: CAR_COLORS[Math.floor(this.rnd() * CAR_COLORS.length)], s: 0, lat: 0, v: 0, v0: 17 + this.rnd() * 8, dir: 1, pos: new V3(), vel: new V3(), f: new V3(0, 0, 1), q: new THREE.Quaternion(), mass: 1500, hit: 0, wy: 0, vy: 0, h: 0, roll: 0, seen: false, brake: false, fw() { return this.f; }, ...o }; this.pose(c); this.list.push(c); return c; }
+  make(o) { const k = kindOf(this.rnd()), c = { k, c: CAR_COLORS[Math.floor(this.rnd() * CAR_COLORS.length)], s: 0, lat: 0, v: 0, v0: 17 + this.rnd() * 8, dir: 1, pos: new V3(), vel: new V3(), f: new V3(0, 0, 1), q: new THREE.Quaternion(), mass: 1500, hit: 0, wy: 0, vy: 0, h: 0, roll: 0, seen: false, brake: false, fw() { return this.f; }, ...o }; this.pose(c); this.list.push(c); return c; }
   at(s) { const n = this.path.samples.length; return this.path.closed ? ((Math.floor(s) % n) + n) % n : Math.max(0, Math.min(n - 1, Math.floor(s))); }
   pose(c) { const s = this.path.samples[this.at(c.s)], f = c.s - Math.floor(c.s); c.pos.copy(s.p).addScaledVector(s.R, c.lat).addScaledVector(s.T, f).addScaledVector(s.U, 0.55 + c.h); if (!c.hit) { c.f.copy(s.T).multiplyScalar(c.dir); if (c.side) c.f.copy(s.R).multiplyScalar(c.side).addScaledVector(s.T, 0.35).normalize(); c.q.setFromRotationMatrix(_m.makeBasis(_r.crossVectors(s.U, c.f), s.U, c.f)); c.vel.copy(s.T).multiplyScalar(c.v * c.dir); } }
   // idx: where the player is; cars: everyone who can hit traffic; me: the player's car. onHit(car, c, speed)
@@ -60,11 +60,11 @@ export class Traffic {
     this.list = this.list.filter((c) => { const d = ahead(c.s); return d > -70 && d < 470 && (c.hit ? c.hit < 9 && (c.h < 60) : true) && (closed || c.s > 2); });
   }
   draw(cam, night) {
-    const n = [0, 0, 0], real = this.dress?.() || []; let cop = 0; let g = 0, on = this.on && this.list.length > 0; this.glow.visible = on && night > 0.2; this.glow.material.size = 2.0 + night * 1.2;
+    const K = KINDS.length, n = new Array(K * 2).fill(0), real = this.dress?.() || []; let cop = 0; let g = 0, on = this.on && this.list.length > 0; this.glow.visible = on && night > 0.2; this.glow.material.size = 2.0 + night * 1.2;
     for (const o of real) o.mesh.visible = false;
-    if (on) for (const c of this.list) { const s = this.path.samples[this.at(c.s)]; if (c.cop && cop < real.length) { const o = real[cop++]; o.mesh.visible = true; o.mesh.quaternion.copy(c.q); o.mesh.position.copy(c.pos).addScaledVector(c.hit && c.h > 0.05 ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, o.up - 0.55); continue; } const i = n[c.k]++; if (i >= MAX) continue; _p.copy(c.pos).addScaledVector(c.hit && c.h > 0.05 ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, -0.53); _m.compose(_p, c.q, _u.set(1, 1, 1)); this.mesh[c.k].setMatrixAt(i, _m); this.mesh[c.k].setColorAt(i, _c.set(c.c));
+    if (on) for (const c of this.list) { const s = this.path.samples[this.at(c.s)]; if (c.cop && cop < real.length) { const o = real[cop++]; o.mesh.visible = true; o.mesh.quaternion.copy(c.q); o.mesh.position.copy(c.pos).addScaledVector(c.hit && c.h > 0.05 ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, o.up - 0.55); continue; } const j = c.k + (cam.distanceToSquared(c.pos) < SHARP ? 0 : K), i = n[j]++; if (i >= MAX) continue; _p.copy(c.pos).addScaledVector(c.hit && c.h > 0.05 ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, this.sit ?? -0.545); _m.compose(_p, c.q, _u.set(1, 1, 1)); this.mesh[j].setMatrixAt(i, _m); this.mesh[j].setColorAt(i, _c.set(c.c));
       if (this.glow.visible) { _r.set(1, 0, 0).applyQuaternion(c.q); _t.subVectors(cam, c.pos).normalize(); const face = _t.dot(c.f), hd = Math.max(0, face) ** 1.5 * 2.4, tl = Math.max(0, -face) * (c.brake ? 2.4 : 0.9), fl = c.cop ? Math.floor(performance.now() / 110) % 4 : -1;
-        for (const [side, end] of [[-0.6, 1], [0.6, 1], [-0.62, -1], [0.62, -1]]) { const o = g++ * 3; _p.copy(c.pos).addScaledVector(c.f, end * 2.28).addScaledVector(_r, side); if (fl >= 0) { _p.copy(c.pos).addScaledVector(_r, side * 0.8); _p.y += 1.05; } this.pp[o] = _p.x; this.pp[o + 1] = _p.y; this.pp[o + 2] = _p.z; if (fl >= 0) { const k = (side < 0) === fl < 2 && fl % 2 === 0 && end > 0 ? 5 : 0.0; this.pc[o] = side < 0 ? k : k * 0.05; this.pc[o + 1] = k * 0.06; this.pc[o + 2] = side < 0 ? k * 0.05 : k; } else { const k = end > 0 ? hd : tl; this.pc[o] = k; this.pc[o + 1] = end > 0 ? k * 0.92 : k * 0.05; this.pc[o + 2] = end > 0 ? k * 0.8 : k * 0.03; } } } }
+        for (const [side, end] of [[-0.6, 1], [0.6, 1], [-0.62, -1], [0.62, -1]]) { const o = g++ * 3; _p.copy(c.pos).addScaledVector(c.f, end * (KINDS[c.k].h - 0.06)).addScaledVector(_r, side); if (fl >= 0) { _p.copy(c.pos).addScaledVector(_r, side * 0.8); _p.y += 1.05; } this.pp[o] = _p.x; this.pp[o + 1] = _p.y; this.pp[o + 2] = _p.z; if (fl >= 0) { const k = (side < 0) === fl < 2 && fl % 2 === 0 && end > 0 ? 5 : 0.0; this.pc[o] = side < 0 ? k : k * 0.05; this.pc[o + 1] = k * 0.06; this.pc[o + 2] = side < 0 ? k * 0.05 : k; } else { const k = end > 0 ? hd : tl; this.pc[o] = k; this.pc[o + 1] = end > 0 ? k * 0.92 : k * 0.05; this.pc[o + 2] = end > 0 ? k * 0.8 : k * 0.03; } } } }
     this.mesh.forEach((m, i) => { m.count = Math.min(MAX, n[i]); m.visible = m.count > 0; if (m.visible) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; });
     if (this.glow.visible) { this.pg.setDrawRange(0, g); this.pg.attributes.position.needsUpdate = this.pg.attributes.color.needsUpdate = true; }
   }

@@ -17,6 +17,7 @@ import { Wheel, readRoad } from './steer.js';
 import { Skills } from './skills.js';
 import { flight } from './air.js';
 import { Net, WEB, NetCar, pack, skin, newCode, clean, CODE } from './net.js';
+import { loadFleet } from './fleet.js';
 import { Traffic, openRoad } from './traffic.js';
 import { setupApp, fillScreen, installed } from './app.js';
 import { Police } from './police.js';
@@ -210,7 +211,7 @@ function ensureModel(c) {
     rebuildCar(); if (mode === 'garage') renderGarage(); else syncCarMesh(carMesh, car);
   }).catch((e) => { console.warn('car model failed to load, using coded body', e); if (carSpec === c && mode === 'garage') $('carCredit').textContent = 'The detailed 3D model could not load, showing the simple body.'; });
 }
-ensureModel(carSpec);
+ensureModel(carSpec); { const get = (n) => loadFleet().catch(() => n && setTimeout(() => get(n - 1), 6000)); setTimeout(() => get(5), 1200); } // the real shapes of the everyday cars
 const ghostMesh = (() => { const g = buildCarMesh(CARS[0], { ...DEFAULT_CUSTOM, neonOn: false, color: '#9fe8ff' }); g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.28; o.material.depthWrite = false; o.castShadow = false; } }); g.visible = false; scene.add(g); return g; })();
 
 // ---------- input ----------

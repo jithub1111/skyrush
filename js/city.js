@@ -3,8 +3,8 @@
 // what the camera (or the shadow map) can see is drawn.
 import * as THREE from 'three';
 import { rng, facadeMaterial, adMaterial, groundMaterial, partMaterial } from './citymats.js';
-import { treeGeometry, leafMaterial, lampGeometry, signalGeometry, carGeometry, propMaterial, haloMaterial, coneMaterial, CAR_COLORS, detailGeometries } from './props.js';
-import { roadCar } from './roadcars.js';
+import { treeGeometry, leafMaterial, lampGeometry, signalGeometry, propMaterial, haloMaterial, coneMaterial, CAR_COLORS, detailGeometries } from './props.js';
+import { KINDS, kindOf, standIn, dress } from './fleet.js';
 import { SHAPES, capGeometries, glowMaterial, beaconMaterial, Landmarks } from './skyline.js';
 import { asphaltTex } from './track.js';
 import { setOcclusion, OCC_SIZE, U } from './env.js';
@@ -23,7 +23,7 @@ const PAL = [
 const pick2 = (r, a) => a[Math.floor(r() * a.length)];
 export class City {
   constructor(scene) {
-    this.scene = scene; this.group = new THREE.Group(); scene.add(this.group); this.near = 900; this.fine = 130; // props are drawn out to `near`, in full detail out to `fine`
+    this.scene = scene; this.group = new THREE.Group(); scene.add(this.group); this.near = 900; this.fine = 130; this.sharp = 32; // props are drawn out to `near`, in full detail out to `fine`
     this.lots = new Uint8Array(4 * N * N * 4); const lt = new THREE.DataTexture(this.lots, 2 * N, 2 * N); this.plan(); lt.needsUpdate = true;
     const G = 26000, ground = new THREE.Mesh(new THREE.PlaneGeometry(G, G, 64, 64), groundMaterial(HALF, asphaltTex(), lt));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; ground.receiveShadow = true; this.group.add(ground); this.ground = ground; // just under street-level tracks so they always draw on top
@@ -31,12 +31,12 @@ export class City {
     this.mats = { bld: facadeMaterial(), part: partMaterial(), metal: partMaterial({ roughness: 0.5, metalness: 0.5 }), ad: adMaterial(), prop: propMaterial(), glo: glowMaterial(), leaf: leafMaterial(), bark: new THREE.MeshStandardMaterial({ color: '#4a3d30', roughness: 0.95 }) };
     const bx = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     const trees = [11, 29, 53].map((s) => treeGeometry(s));
-    this.geo = { bld: bx, part: bx, metal: bx, ad: bx, lamp: lampGeometry(), signal: signalGeometry(), car0: roadCar(0, true), car1: roadCar(1, true), car2: roadCar(2, true) };
-    this.matOf = { bld: 'bld', part: 'part', metal: 'metal', ad: 'ad', lamp: 'prop', signal: 'prop', car0: 'prop', car1: 'prop', car2: 'prop' };
+    this.geo = { bld: bx, part: bx, metal: bx, ad: bx, lamp: lampGeometry(), signal: signalGeometry() };
+    this.matOf = { bld: 'bld', part: 'part', metal: 'metal', ad: 'ad', lamp: 'prop', signal: 'prop' };
     SHAPES.forEach((s, i) => { if (s) { this.geo['bld' + i] = s.g(); this.matOf['bld' + i] = 'bld'; } }); const caps = capGeometries(); for (const k in caps) { this.geo[k] = caps[k]; this.matOf[k] = 'part'; } this.geo.glo = bx; this.matOf.glo = 'glo'; this.geo.glor = caps.cap_round; this.matOf.glor = 'glo';
     const det = detailGeometries(); for (const k in det) { this.geo[k] = det[k]; this.matOf[k] = 'prop'; } for (let i = 0; i < 4; i++) { this.geo['awn' + i] = det.awn.clone().rotateY(i * Math.PI / 2); this.matOf['awn' + i] = 'prop'; }
     trees.forEach(([t, l], i) => { this.geo['trunk' + i] = t; this.geo['leaf' + i] = l; this.matOf['trunk' + i] = 'bark'; this.matOf['leaf' + i] = 'leaf'; });
-    this.lo = { lamp: lampGeometry(true), signal: this.geo.signal, car0: carGeometry(0, true), car1: carGeometry(1, true), car2: carGeometry(2, true) };
+    this.lo = { lamp: lampGeometry(true), signal: this.geo.signal }; KINDS.forEach((_, i) => { const k = 'car' + i; this.geo[k] = standIn(i, 'lite'); this.lo[k] = standIn(i, 'lo'); this.matOf[k] = 'prop'; });
     [11, 29, 53].forEach((s, i) => { const [t, l] = treeGeometry(s, 24, 1.7); this.lo['trunk' + i] = t; this.lo['leaf' + i] = l; });
     for (const k of ['shelter', 'bench', 'planter', 'kiosk', 'cafe']) this.lo[k] = this.geo[k];
     this.marks = new Landmarks(this.group); this.tiles = []; this.sets = {}; this.baking = () => false; this.traffic = this.makeTraffic();
@@ -63,7 +63,7 @@ export class City {
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.7 })); m.castShadow = false; this.group.add(m);
   }
   plan() { // decide what stands where, once
-    const r = rng(1337), ra = rng(99), rs = rng(2718), rq = rng(31337), B = this.blds = [], P = this.props = [];
+    const r = rng(1337), ra = rng(99), rs = rng(2718), rq = rng(31337), rk = rng(8128), B = this.blds = [], P = this.props = [];
     const pick = (a) => a[Math.floor(r() * a.length)];
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz - 500), mid = d < 1150;
@@ -74,7 +74,7 @@ export class City {
         const yaw = Math.atan2(ca, sa); // facing the street
         if (d < 1500) for (const a of [-37.5, -12.5, 12.5, 37.5]) { const [x, z] = at(a, 39.2); P.push({ k: 'lamp', x, z, y: yaw, s: 1 }); }
         if (d < 1400) for (const a of [-31, -19, -6, 6, 19, 31]) if (r() < 0.62) { const [x, z] = at(a + r() * 3 - 1.5, 38.3); P.push({ k: 'tree', x, z, y: r() * 6.28, s: 0.72 + r() * 0.36, v: Math.floor(r() * 3) }); }
-        if (mid) for (let a = -30; a < 32; a += 6) if (r() < 0.42) { const [x, z] = at(a + r() * 0.6, 41.55 + r() * 0.2); P.push({ k: 'car' + (r() < 0.55 ? 0 : r() < 0.8 ? 1 : 2), x, z, y: yaw - Math.PI / 2 + (r() < 0.02 ? 0.1 : 0), s: 1, c: pick(CAR_COLORS), solid: true }); }
+        if (mid) for (let a = -30; a < 32; a += 6) if (r() < 0.42) { const [x, z] = at(a + r() * 0.6, 41.55 + r() * 0.2); if (r() >= 0.55) r(); P.push({ k: 'car' + kindOf(rk()), h: -0.05, x, z, y: yaw - Math.PI / 2 + (r() < 0.02 ? 0.1 : 0), s: 1, c: pick(CAR_COLORS), solid: true }); }
         if (mid) { // life on the pavement: shelters, benches, planters, kiosks and cafe tables
           const put = (k, a, o, c, y = yaw) => { const [x, z] = at(a, o); P.push({ k, x, z, y, s: 1, c }); };
           if (rs() < 0.3) put('shelter', -25 + rs() * 4, 39.0); if (rs() < 0.16) put('kiosk', 25 + rs() * 3, 38.6, pick2(rs, ['#1f5a4a', '#7a2230', '#24405f', '#8a5a1f'])); for (const a of [-9, 9]) if (rs() < 0.45) put('bench', a + rs() * 2, 38.9); for (const a of [-15, 3, 15]) if (rs() < 0.42) put('planter', a, 39.1);
@@ -142,22 +142,22 @@ export class City {
     const r = rng(777), L = []; for (let i = -30; i < 30; i++) for (let j = -30; j < 30; j++) { if (i >= -N && i < N && j >= -N && j < N) continue; const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz); if (d > 3000 || cx < -1650 || r() < 0.12 + d / 9000) continue; for (const s of r() < 0.5 ? [[0, 62]] : [[-19, 33], [19, 33]]) { const w = s[1] * (0.7 + r() * 0.3), l = 40 + r() * 28, h = 8 + r() * 16 + (r() < 0.07 ? 30 + r() * 40 : 0), x = cx + s[0], z = cz, st = [2, 3, 1, 6, 4][Math.floor(r() * 5)], b = { x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, y0: 0, h, st, sd: r(), c: pick2(r, PAL[st]) }; if (!hit(b.x0, b.x1, b.z0, b.z1, h, 1)) { L.push(b); solid.push(b); } } } return L;
   }
   makeTraffic() { // cars that keep moving along the streets
-    const r = rng(4242), list = [], per = [[], [], []];
-    for (let i = 0; i < 230; i++) { const ax = r() < 0.5, line = Math.round((r() - 0.5) * 20), dir = r() < 0.5 ? 1 : -1; const c = { n: i, ax, line: line * 100 + (ax ? 1 : -1) * dir * (r() < 0.7 ? 1.9 : 5.4), dir, o: (r() - 0.5) * 2400, v: 9 + r() * 7, k: r() < 0.6 ? 0 : r() < 0.8 ? 1 : 2, c: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)] }; per[c.k].push(c); list.push(c); }
+    const r = rng(4242), list = [], per = KINDS.map(() => []);
+    for (let i = 0; i < 230; i++) { const ax = r() < 0.5, line = Math.round((r() - 0.5) * 20), dir = r() < 0.5 ? 1 : -1; const c = { n: i, ax, line: line * 100 + (ax ? 1 : -1) * dir * (r() < 0.7 ? 1.9 : 5.4), dir, o: (r() - 0.5) * 2400, v: 9 + r() * 7, k: kindOf(r()), c: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)] }; per[c.k].push(c); list.push(c); }
     const mk = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.mats.prop, n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.setColorAt(0, new THREE.Color()); this.group.add(m); return m; };
-    this.trafficMesh = per.map((l, k) => [mk(this.geo['car' + k], l.length), mk(this.lo['car' + k], l.length)]); for (const l of per) for (const c of l) c.rgb = new THREE.Color(c.c).toArray();
+    this.trafficMesh = per.map((l, k) => { const M = [mk(this.geo['car' + k], l.length), mk(this.lo['car' + k], l.length)]; dress(M[0], k); dress(M[1], k, true); return M; }); for (const l of per) for (const c of l) c.rgb = new THREE.Color(c.c).toArray();
     return per;
   }
   update(dt, cam) { // move traffic, hide far-away small props
     const S = Math.sin, C = Math.cos;
-    if (this.halo) this.halo.visible = U.fogP.value[2] > 0.2; if (this.cone) { this.cone.visible = U.fogP.value[2] > 0.5; this.cone.count = this.sets.lamp.mesh[0].count; } const fine2 = this.fine * this.fine;
+    if (this.halo) this.halo.visible = U.fogP.value[2] > 0.2; if (this.cone) { this.cone.visible = U.fogP.value[2] > 0.5; this.cone.count = this.sets.lamp.mesh[0].count; } const fine2 = this.sharp * this.sharp;
     const drv = this.driven; this.traffic.forEach((l, k) => { const M = this.trafficMesh[k]; M[0].count = M[1].count = 0; for (const c of l) {
       if (drv) { if (c.dead || c.near || c.x == null) continue; } else {
       if (c.n >= 150) continue;
       c.o += c.v * c.dir * dt; if (c.o > 1500) c.o -= 3000; else if (c.o < -1500) c.o += 3000; }
       const x = drv ? c.x : c.ax ? c.o : c.line, z = drv ? c.z : c.ax ? c.line : c.o; if (!drv && this.blocked && this.blocked.has((Math.round(x / 10)) * 10007 + Math.round(z / 10))) continue;
       const y = drv ? c.y : c.ax ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI), m = M[cam && (cam.x - x) ** 2 + cam.y * cam.y + (cam.z - z) ** 2 < fine2 ? 0 : 1], a = m.instanceMatrix.array, o = m.count * 16;
-      a.fill(0, o, o + 16); a[o] = a[o + 10] = C(y); a[o + 2] = -S(y); a[o + 5] = 1; a[o + 8] = S(y); a[o + 12] = x; a[o + 14] = z; a[o + 15] = 1; m.instanceColor.array.set(c.rgb, m.count * 3); m.count++; }
+      a.fill(0, o, o + 16); a[o] = a[o + 10] = C(y); a[o + 2] = -S(y); a[o + 5] = 1; a[o + 8] = S(y); a[o + 12] = x; a[o + 13] = -0.05; a[o + 14] = z; a[o + 15] = 1; m.instanceColor.array.set(c.rgb, m.count * 3); m.count++; }
       for (const m of M) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; });
     this.marks.update(dt); if (!cam) return;
     for (const t of this.tiles) { const d = Math.hypot(cam.x - t.x, cam.y * 1.2, cam.z - t.z) - TILE * 0.7; t.parts.visible = t.far || d < this.near * 1.2; }
@@ -167,10 +167,10 @@ export class City {
   // `all` puts in every tree and every big thing, for the one-off picture of all shadows in the city (its dots are 1.5 m wide, nothing small shows on it)
   fill(cam, all) {
     const L = this.last; if (L && L.all === all && L.near === this.near && L.v.distanceToSquared(cam) < 144) return; this.last = { all, near: this.near, v: new THREE.Vector3().copy(cam) };
-    const f2 = this.fine ** 2;
-    for (const k in this.sets) { const s = this.sets[k], [hi, lo] = s.mesh, n2 = all && /^(leaf|trunk|tank|shelter|kiosk)/.test(k) ? 1e12 : this.near ** 2, r2 = /^(car|planter|cafe|bench|awn)/.test(k) || !all && k.startsWith('kiosk') ? Math.min(n2, 270 * 270) : n2 * (/^(hvac|solar|dish)/.test(k) ? 0.6 : 1); let h = 0, l = 0; const M = s.mat, K = s.col;
+    const g2 = this.fine ** 2, c2 = this.sharp ** 2;
+    for (const k in this.sets) { const s = this.sets[k], f2 = k.startsWith('car') ? c2 : g2, [hi, lo] = s.mesh, n2 = all && /^(leaf|trunk|tank|shelter|kiosk)/.test(k) ? 1e12 : this.near ** 2, r2 = /^(car|planter|cafe|bench|awn)/.test(k) || !all && k.startsWith('kiosk') ? Math.min(n2, 270 * 270) : n2 * (/^(hvac|solar|dish)/.test(k) ? 0.6 : 1); let h = 0, l = 0; const M = s.mat, K = s.col;
       for (let i = 0; i < s.n; i++) { const dx = M[i * 16 + 12] - cam.x, dz = M[i * 16 + 14] - cam.z, d = dx * dx + dz * dz + cam.y * cam.y; if (d > r2) continue; const m = d < f2 ? hi : lo, o = d < f2 ? h++ : l++; const A = m.instanceMatrix.array, B = m.instanceColor.array; for (let q = 0; q < 16; q++) A[o * 16 + q] = M[i * 16 + q]; B[o * 3] = K[i * 3]; B[o * 3 + 1] = K[i * 3 + 1]; B[o * 3 + 2] = K[i * 3 + 2]; }
-      hi.count = h; lo.count = l; lo.castShadow = all; for (const m of [hi, lo]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; } }
+      hi.count = h; lo.count = l; lo.castShadow = all || f2 === c2; for (const m of [hi, lo]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; } }
   }
   // place everything that the track does not pass through; returns the solid boxes for the physics
   drop(t) { for (const g of [t.big, t.parts]) { g.traverse((o) => { if (o.isInstancedMesh) { o.dispose(); if (o.geometry.attributes.aB) o.geometry.dispose(); } }); this.group.remove(g); } }
@@ -226,7 +226,7 @@ export class City {
     for (const k in S) { yield; const l = S[k], n = l.length, mat = new Float32Array(n * 16), cl = new Float32Array(n * 3);
       l.forEach((p, i) => { m4.compose(v.set(p.x, p.h || 0, p.z), q.setFromAxisAngle(up, p.y), p.sv ? sc.fromArray(p.sv) : sc.setScalar(p.s)).toArray(mat, i * 16); if (p.c) col.set(p.c); else if (k.startsWith('leaf')) { const h = Math.abs((p.x * 7.3 + p.z * 3.1) % 1); col.setRGB(0.85 + 0.3 * h, 0.92 + 0.12 * h, 0.8); } else col.setRGB(1, 1, 1); col.toArray(cl, i * 3); });
       const mesh = [this.geo[k], this.lo[k] || this.geo[k]].map((g) => { const m = new THREE.InstancedMesh(g, this.mats[this.matOf[k]], n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.visible = false; return m; });
-      sets[k] = { n, mat, col: cl, mesh }; }
+      if (k.startsWith('car')) { dress(mesh[0], +k.slice(3)); dress(mesh[1], +k.slice(3), true); } sets[k] = { n, mat, col: cl, mesh }; }
     const occ = yield* this.occlusion(kept);
     const old = { sets: this.sets, tiles: this.tiles }, jobs = [];
     // tile by tile: the new one in, the old one out
