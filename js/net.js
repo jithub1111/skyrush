@@ -21,7 +21,7 @@ export class Net {
   time() { return this.now() + this.off; } // the shared race clock, ms (the first host's clock)
   async connect() {
     if (this.room || this.state === 'wait') return; this.state = 'wait'; this.on('state'); let r = null; try { r = await window.claude?.use?.('room'); } catch { /* no live channel here */ }
-    if (!r && WEB) { r = new LinkRoom(globalThis.SKYRUSH_NET); this.link = true; addEventListener('pagehide', () => r.exit()); addEventListener('pageshow', (e) => { if (e.persisted && this.code) r.enter(this.code); }); document.addEventListener('visibilitychange', () => { if (!document.hidden && this.code) r.wake(); }); }
+    if (!r && WEB) { r = new LinkRoom(globalThis.SKYRUSH_NET); this.link = true; addEventListener('pagehide', () => r.exit()); addEventListener('pageshow', (e) => { if (e.persisted && this.code) r.enter(this.code); }); document.addEventListener('visibilitychange', () => { if (!document.hidden && this.code) { this.syncs = []; r.wake(); } }); }
     if (!r) { this.state = 'none'; this.on('state'); return; }
     this.room = r; r.presence(this.me).catch(() => {}); const dead = () => { this.state = 'none'; this.on('state'); };
     r.onPeers((c) => this.peersChanged(c), dead); r.onConnection((ok) => { this.state = ok ? 'on' : 'lost'; this.on('state'); }, dead); if (this.link) { this.state = 'on'; if (this.code) r.enter(this.code); this.on('state'); }
@@ -37,12 +37,12 @@ export class Net {
   of(peer) { return this.room?.peers().find((p) => p.peer === peer)?.presence; }
   open() { const m = new Map(); for (const p of this.all()) { const r = p.presence.r; if (!p.sameTab && CODE.test(r)) { const o = m.get(r) || { code: r, n: 0, name: '', j: 1e16 }; o.n++; const j = this.rank(p); if (j < o.j) { o.j = j; o.name = clean(p.presence.n); } m.set(r, o); } } return [...m.values()].filter((o) => o.n < MAX); }
   join(code, first) { this.leave(); this.code = code; this.off = 0; this.syncs = []; this.first = null; this.put({ r: code, j: first ? 0 : Date.now(), l: 0, f: null, s: null }); this.room?.enter?.(code); this.on('room'); }
-  leave() { if (this.code) this.put({ r: null, j: null, k: null, g: null, e: null, s: null, f: null, l: null, a: null, h: null, b: null, x: null }); if (this.code) this.room?.exit?.(); this.code = null; this.on('room'); }
+  leave() { if (this.code) this.put({ r: null, j: null, k: null, g: null, e: null, s: null, f: null, l: null, a: null, h: null, b: null, x: null, o: null }); if (this.code) this.room?.exit?.(); this.code = null; this.on('room'); }
   peersChanged(c) {
     const now = this.now(); for (const p of c.updated.concat(c.joined)) if (!p.sameTab) { const T = p.presence.T; if (this.seen.get(p.peer)?.T !== T) this.seen.set(p.peer, { T, at: now }); }
     for (const p of c.left) this.seen.delete(p.peer);
     if (!this.code) { this.on('peers'); return; }
-    const h = this.host(); if (h && !h.sameTab) { // set our clock by the host's: the reply with the shortest round trip is the best
+    const h = this.host(); if (h && !h.sameTab && c.joined.some((p) => p.peer === h.peer)) this.syncs = []; if (h && !h.sameTab) { // set our clock by the host's: the reply with the shortest round trip is the best
       const e = h.presence.e?.[this.self()]; if (Array.isArray(e) && e[0] !== this.lastE) { this.lastE = e[0]; const rtt = now - num(e[0], 0, 1e12) - num(e[1], 0, 1e6); if (rtt >= 0 && rtt < 3000) { this.syncs.push([rtt, num(e[2], -1e12, 1e12) + rtt / 2 - now]); if (this.syncs.length > 24) this.syncs.shift(); this.off = this.syncs.reduce((a, b) => (b[0] < a[0] ? b : a))[1]; this.ping = rtt; } }
     }
     this.on('peers');

@@ -3,6 +3,7 @@
 // surfaces, so stone, wood, leather and lamps can all be changed here while the light stays right. The floor is a true mirror.
 import * as THREE from 'three';
 import { model } from './unpack.js';
+import { View } from './view.js';
 import { noiseTex } from './citymats.js';
 import { CARS, buildCarMesh, loadLite, loadCarModel, modelReady, carLevel } from './cars.js';
 
@@ -138,11 +139,7 @@ export class House {
   }
   build(hall, out, lift) {
     this.raise('hall', hall); this.raise('out', out); this.raise('lift', lift); this.hole('room|brass', 12.15, 13.85, -0.1, 2.58, -10.6, -10.5); this.openings(['outB|wallA', 'outB|stucco', 'outB|paver', 'outF|stucco']);
-    const c = new THREE.TextureLoader().load('./textures/garage/city.jpg', () => this.ready && this.capture()); c.colorSpace = THREE.SRGBColorSpace; c.wrapS = THREE.MirroredRepeatWrapping; c.anisotropy = 4;
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { t: { value: c } }, vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * p; }',
-      fragmentShader: `uniform sampler2D t; varying vec3 w; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); } void main(){ vec3 d = normalize(w); float yaw = atan(d.x, -d.z), el = atan(d.y, length(d.xz)); vec2 u = vec2(0.5 + yaw / 3.6652, 0.5 + el / 0.9076); float a = abs(u.x - 0.5) * 2.0; float vy = clamp(u.y, 0.004, 0.996); vec3 c = mix(textureLod(t, vec2(u.x, vy), 0.0).rgb, textureLod(t, vec2(u.x - sign(yaw) * 1.7143, vy), 0.0).rgb, 0.5 * smoothstep(2.1, 3.14159, abs(yaw))); c *= 1.0 + 1.6 * smoothstep(0.35, 0.9, max(c.r, max(c.g, c.b)));
-        c *= mix(1.0, 0.45, smoothstep(0.98, 1.35, a)); vec3 top = mix(vec3(0.020, 0.018, 0.040), vec3(0.004, 0.005, 0.014), smoothstep(0.35, 1.3, el)); c = mix(c, top, smoothstep(0.80, 1.0, u.y)); vec2 s = vec2(yaw * 90.0, el * 120.0), i = floor(s); float st = step(0.992, h(i)) * smoothstep(0.35, 0.0, length(fract(s) - 0.5)); c += vec3(0.7, 0.8, 1.0) * st * smoothstep(0.55, 0.9, el); c *= smoothstep(-0.62, -0.42, el); gl_FragColor = vec4(c * 1.05, 1.0); }` }));
-    this.dome.renderOrder = -10; this.dome.frustumCulled = false; this.group.add(this.dome); this.flames(this.plan.marks.fire, 'outB');
+    let t = 0; this.view = new View(() => { clearTimeout(t); t = setTimeout(() => (this.stale = 1), 300); }); this.dome = this.view.group; this.group.add(this.dome); this.flames(this.plan.marks.fire, 'outB');
   }
   flames([x, y, z, len], node) { // len: a long fire that runs along z, seen from both sides
     const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); const n = len ? 26 : 11, a = new Float32Array(n * 4); for (let i = 0; i < n; i++) a.set([(i / (n - 1) - 0.5) * (len || 0.9), (i * 7 % 3 - 1) * 0.06, 0.34 + (i * 5 % 4) * 0.07, i * 1.7], i * 4); g.setAttribute('i', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = n;
@@ -222,7 +219,7 @@ export class House {
   // ---------- every frame ----------
   update(dt, cam) {
     if (!this.ready || !this.group.visible) return; this.t += dt; this.uT.value = this.t % 600; if (this.stale && (this.wait = (this.wait || 0) + dt) > 0.35) { this.wait = 0; this.capture(); }
-    this.dome.position.copy(cam.position).sub(this.pos); const inside = cam.position.z - this.pos.z < 10.6 && cam.position.z - this.pos.z > -10.5; if (this.tv && this.level) this.tv.offset.x = Math.floor(this.t / 7) % 3 / 3;
+    this.dome.position.copy(cam.position).sub(this.pos); this.view.update(dt, innerHeight * Math.min(devicePixelRatio, 2)); const inside = cam.position.z - this.pos.z < 10.6 && cam.position.z - this.pos.z > -10.5; if (this.tv && this.level) this.tv.offset.x = Math.floor(this.t / 7) % 3 / 3;
     if (!this.level) for (const s of this.side) if (s.mesh) { s.mesh.getWorldPosition(_t); carLevel(s.mesh, _t.distanceTo(cam.position) * (this.low ? 2.4 : PHONE ? 1.7 : 1.1)); }
     const D = this.nodes.door, G = this.nodes.gate; { const n = this.nodes; this.liftK += Math.max(-dt / 1.15, Math.min(dt / 1.15, this.lift - this.liftK)); const k = this.liftK, e = k * k * (3 - 2 * k) * 0.79; n.cabL.position.x = -e; n.cabR.position.x = e; const on = this.riding || k > 0.001; if (on !== this.cutOn) { this.cutOn = on; n.cab.visible = on; for (const [o, whole, cut] of this.cuts) o.geometry = on ? cut : whole; } }
     D.position.y += ((this.door ? 3.15 : 0) - D.position.y) * Math.min(1, dt * 1.6); G.position.x += ((this.gate ? 7.7 : 0) - G.position.x) * Math.min(1, dt * 1.3); this.inside = inside;
