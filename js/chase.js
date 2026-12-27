@@ -32,6 +32,8 @@ export class Chase {
     this.x.traffic.dress = () => this.cars(); this.cars();
   }
   stop() { if (!this.on) return; this.on = false; this.role = null; this.target = null; for (const o of this.things) this.x.scene.remove(o.mesh); this.things = []; this.x.car.slick = 1; this.x.traffic.dress = null; for (const o of this.pool) if (o.mesh) o.mesh.visible = false; }
+  save() { const { t, cool, jump, bust, caught, slip, flat } = this; return this.on ? { t, cool, jump, bust, caught, slip, flat, told: true, bots: this.x.bots.map(({ bust, busted, hits, acts, flat, stall }) => ({ bust, busted, hits, acts, flat, stall })) } : null; }
+  load({ bots, ...o }) { Object.assign(this, o); this.x.bots.forEach((b, i) => Object.assign(b, bots[i])); }
   held(t) { return this.on && this.role === 'cop' && t < HEAD; }
   // metres of road from us to them, forward counting as positive
   gap(i, from = this.x.idx) { const p = this.x.path, n = p.samples.length; let d = i - from; if (p.closed) { d = ((d % n) + n) % n; if (d > n / 2) d -= n; } return d; }

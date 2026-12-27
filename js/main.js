@@ -25,6 +25,7 @@ import { Police } from './police.js';
 import { Chase, HEAD, sides, grid, unit, PAINT as COP_PAINT } from './chase.js';
 import { policeKit } from './livery.js';
 import { Rewind } from './rewind.js';
+import { Place } from './place.js';
 import { Replay } from './replay.js';
 import { Director, INTRO } from './director.js';
 import { Career, allEvents, targets, medal, pace } from './career.js';
@@ -247,13 +248,14 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyM') { profile.sound = !profile.sound; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); }
     if (e.code === 'Escape' || e.code === 'KeyP') pause(true);
     if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
-  } else if (mode === 'paused' && ['Escape', 'KeyG', 'Tab'].includes(e.code)) { e.preventDefault(); if ($('map').classList.contains('on')) openMap(false); else if (e.code === 'Escape') pause(false); }
+  } else if (mode === 'garage' && ['Escape', 'KeyP'].includes(e.code)) hold(!held);
+  else if (mode === 'paused' && ['Escape', 'KeyG', 'Tab'].includes(e.code)) { e.preventDefault(); if ($('map').classList.contains('on')) openMap(false); else if (e.code === 'Escape') pause(false); }
 });
 addEventListener('keyup', (e) => (keys[e.code] = false));
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 document.querySelectorAll('#touch button').forEach((b) => {
   const k = b.dataset.k;
-  b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); touch[k] = true; b.classList.add('down'); if (k === 'reset') respawn(); if (k === 'cam') cycleCam(); if (k === 'rew') startRewind(); if (k === 'use') chase.use(); if (k === 'map') { touch[k] = false; b.classList.remove('down'); openMap(true); } if (k === 'pause') { touch[k] = false; b.classList.remove('down'); pause(true); } });
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { } touch[k] = true; b.classList.add('down'); if (k === 'reset') respawn(); if (k === 'cam') cycleCam(); if (k === 'rew') startRewind(); if (k === 'use') chase.use(); if (k === 'map') { touch[k] = false; b.classList.remove('down'); openMap(true); } if (k === 'pause') { touch[k] = false; b.classList.remove('down'); pause(true); } });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { touch[k] = false; b.classList.remove('down'); });
   b.addEventListener('contextmenu', (e) => e.preventDefault());
 });
@@ -310,7 +312,7 @@ function readInput(dt = 1 / 60) {
 // ---------- audio ----------
 let audio = null, songN = Math.floor(Math.random() * 4);
 function initAudio() { if (audio) { audio.ctx.resume?.(); return; } try { audio = new Sound(); audio.volumes(profile.fx, profile.sound ? profile.mus : 0); audio.setCar(carSpec.id); audio.music.play(songN, 0.12); } catch (e) { console.warn('no sound', e); audio = null; } }
-document.addEventListener('visibilitychange', () => { if (!audio) return; if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume(); });
+document.addEventListener('visibilitychange', () => { if (!audio) return; if (document.hidden) audio.ctx.suspend(); else if (!held) audio.ctx.resume(); });
 const ear = { p: new THREE.Vector3(), r: new THREE.Vector3() }, world3 = { listener: ear };
 function updateAudio(inp, dt = 1 / 60) {
   if (!audio) return; const racing = mode === 'race' && !(race?.intro > 0) || mode === 'replay' && !replay.paused || leave.on && leave.t > 0.25; ear.p.copy(camera.position); ear.r.setFromMatrixColumn(camera.matrixWorld, 0); const M = audio.music, w = world3;
@@ -322,18 +324,18 @@ function updateAudio(inp, dt = 1 / 60) {
 const cue = (...a) => { if (audio && profile.sound) audio.tone(...a); };
 
 // ---------- screens ----------
-let mode = 'menu';
+let mode = 'menu', held = false, heldAt = 0;
 const screens = ['map', 'offer', 'menu', 'mp', 'tracks', 'career', 'photo', 'garage', 'walk', 'leave', 'settings', 'hud', 'pause', 'results', 'replay', 'ed'];
 function show(name) { if (name !== 'hud') document.body.classList.remove('cine'); if (name !== 'garage' && name !== 'walk') showroom.show(null, false); if (name !== 'walk') walk.stop(); screens.forEach((s) => $(s).classList.toggle('on', s === name)); }
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
 function go(where) {
-  initAudio();
+  if (up && ['race', 'paused', 'photo', 'results', 'replay'].includes(mode)) place.clear(); hold(false); initAudio();
   chase.stop(); if (where !== 'mp') setDuty(null); if (where !== 'garage') $('gNext').style.display = 'none'; else audio?.setCar(carSpec.id);
   clearBots(); traffic.stop(); police.stop(); guide.o.visible = false; if (where === 'mp') { mode = 'menu'; show('mp'); menuTrack(); net.connect(); renderMp(); }
   $('gLobby').style.display = net.code && where === 'garage' ? '' : 'none';
   crew.stop(); if (roam.on) { roam.close(); curTrack = null; } if (where !== 'garage') { pendingTrack = null; }
   if (where === 'career') { mode = 'menu'; show('career'); renderCareer($('careerBody'), careerCtx); }
-  if (where === 'menu') { mode = 'menu'; show('menu'); $('mWallet').innerHTML = badge(career); { const e = career.next(); $('mNext').textContent = e ? `Next: ${e.name}` : 'Every medal won'; } ghostMesh.visible = false; menuTrack(); }
+  if (where === 'menu') { mode = 'menu'; show('menu'); $('mWallet').innerHTML = badge(career); { const e = career.next(); $('mNext').textContent = e ? `Next: ${e.name}` : 'Every medal won'; const l = place.left; $('mGoOn').style.display = l ? '' : 'none'; if (l) $('mGoOn').querySelector('small').textContent = l.name; } ghostMesh.visible = false; menuTrack(); }
   if (where === 'tracks') { mode = 'menu'; show('tracks'); renderTrackList(); }
   renderTimes(); renderDiff(); if (where === 'garage') { mode = 'garage'; show('garage'); renderGarage(); beside(); }
   if (where === 'settings') { mode = 'menu'; show('settings'); }
@@ -442,7 +444,7 @@ function getIn() { // on foot: round to the door and in; then the car drives out
   const then = () => go('tracks'); $('gNext').style.display = 'none'; const E = walk.man && carMesh.userData.shared ? new Enter(walk, carMesh, carSpec, () => leaveHome(() => { E.leave(); then(); }), (k) => { if (audio && profile.sound) audio.door(k); }) : null; if (E?.ok) { walk.act = E; walk.seat = null; } else leaveHome(then);
 }
 function swapCar(i) { const ids = parked(), id = ids[i], c = CARS.find((q) => q.id === id); if (!c) return; ids[i] = carSpec.id; profile.bays = ids; carSpec = c; profile.car = c.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(c); audio?.setCar(c.id); cue([420, 640], 0.12, 0.1, 0.07); }
-function goWalk() { if (!showroom.ready) return; mode = 'garage'; lift.busy = 0; showroom.riding = false; showroom.lift = 0; $('wFloors').classList.remove('on'); floor(0); show('walk'); $('wCars').classList.remove('on'); setTimeout(() => walk.on && showroom.prepareUp().catch(() => {}), 1500); $('wDecor').classList.remove('on'); walk.start(3.4, 6.4, Math.PI + 0.5); bring(profile.who); }
+function goWalk() { if (!showroom.ready) return; mode = 'garage'; lift.busy = 0; showroom.riding = false; showroom.lift = 0; $('wFloors').classList.remove('on'); floor(0); show('walk'); $('wCars').classList.remove('on'); setTimeout(() => walk.on && showroom.prepareUp().catch(() => {}), 1500); $('wDecor').classList.remove('on'); walk.start(3.4, 6.4, Math.PI + 0.5); return bring(profile.who); }
 async function bring(id) { const w = PEOPLE.find((p) => p.id === id) || PEOPLE[0]; if (walk.man?.who.id === w.id) return; const n = (bring.n = (bring.n || 0) + 1); try { const m = await loadPerson(w.id); if (n !== bring.n) return m.dispose(); walk.put(m); } catch (e) { console.warn('person', e.message); } } // without the person it stays in first person
 walk.onview = (third) => { profile.eyes = !third; saveProfile(); $('wView').textContent = third ? 'First person' : 'Third person'; }; walk.view(!profile.eyes); $('wView').onclick = () => walk.view();
 $('wWho').onclick = () => { const i = PEOPLE.findIndex((p) => p.id === (walk.man?.who.id || profile.who)), n = PEOPLE[(i + 1) % PEOPLE.length]; profile.who = n.id; saveProfile(); $('wWho').textContent = 'Person: ' + n.name; bring(n.id); };
@@ -660,8 +662,25 @@ function pause(on) {
   for (const id of ['pzRestart', 'pzPhoto']) $(id).style.display = ''; $('pzExit').textContent = race?.opts.lobby || race?.crew ? 'Back to the lobby' : 'Quit to menu';
   { const R = !!race?.roam; $('pzRestart').style.display = R ? 'none' : ''; $('pzMap').style.display = $('pzHome').style.display = R ? '' : 'none'; $('pzCall').style.display = R && WEB ? '' : 'none'; if (R) $('pzPhoto').style.display = race.crew ? 'none' : ''; $('pzStop').style.display = R && race.live ? '' : 'none'; }
   if (on && mode === 'race') { mode = 'paused'; show('pause'); }
-  else if (!on && mode === 'paused') { mode = 'race'; show('hud'); }
+  else if (!on && mode === 'paused') { initAudio(); mode = 'race'; show('hud'); }
 }
+function hold(on) { // the same at home: on foot, in the lift, on the way out or at the garage menu, everything stands still
+  if (on === held || on && mode !== 'garage') return; held = on; heldAt = 0; walk.held = on; walk.keys = {}; $('halt').classList.toggle('on', on); if (on) audio?.ctx.suspend(); else initAudio();
+}
+$('haGo').onclick = () => hold(false); $('haExit').onclick = () => { hold(false); leave.on = false; $('fade').classList.remove('on'); go('menu'); }; $('wPause').onclick = $('gPause').onclick = () => hold(true);
+// ---------- leaving the app and coming back, see place.js ----------
+const place = (app.place = new Place({ get mode() { return mode; }, get race() { return race; }, get path() { return path; }, get W() { return W; }, get roam() { return roam; }, get carId() { return carSpec.id; }, get cam() { return camMode; }, get leaving() { return leave.on; }, walk, house: showroom, skills, get chase() { return chase; },
+  preset: (id) => PRESETS.find((t) => t.id === id), event: (id) => allEvents.find((e) => e.id === id), free: (v) => !net.code || !net.invited || !!v.crew,
+  halt() { if (mode === 'race' && !race.mp && !race.done) pause(true); else if (mode === 'replay') { replay.paused = true; $('rpPlay').textContent = 'Play'; } else hold(true); },
+  take(v) { camMode = v.cam | 0; }, startRace: (t, o) => startRace(t, o), menu: () => go('menu'), garage() { openHouse(); go('garage'); }, houseReady: () => showroom.prepare().catch(() => {}),
+  startRoam(id, at) { const c = net.code; startRoam(id, at); return c; },
+  crew() { if (net.code && !race.crew) { race.crew = true; race.rewinds = 0; crew.start(roam.dest); } },
+  settle() { cine(false); $('intro').classList.toggle('on', race.intro > 0); race.msgT = 0; $('msg').innerHTML = ''; highlightGate(); for (const b of [...bots, ...police.units]) if (b.mesh) syncCarMesh(b.mesh, b.car); syncCarMesh(carMesh, car); carMesh.visible = true; snapCam = true; if (race.intro > 0) director.intro(INTRO - race.intro, path, race.idx, car); else chaseCam(1 / 60); env.follow(car.pos, car.fw(_d)); drawHud(0); pause(true); },
+  async stand(v) { // on foot at the same spot, with the glass in hand or in the same seat
+    const man = goWalk(); if (v.lv) { await (v.lv > 1 ? showroom.prepareTop() : showroom.prepareUp()); floor(v.lv); } walk.move(v.x, v.z, v.yaw); walk.lookY = v.lookY; walk.lookP = v.lookP; showroom.keep = v.keep; await Promise.race([man, new Promise((r) => setTimeout(r, 12000))]);
+    if (v.glass && walk.man) { walk.drink.hold(walk.man); walk.drink.level(v.glass); } if (v.seat) { const s = walk.seats().find((q) => Math.hypot(q[0] - v.seat[0], q[2] - v.seat[2]) < 0.05); if (s) walk.sit(s); } for (let i = 0; i < (v.seat ? 90 : 3); i++) walk.frame(0.05); showroom.update(0.05, camera); syncCarMesh(carMesh, car);
+  } }));
+$('mGoOn').onclick = () => { initAudio(); fillScreen(WEB && profile.full !== false); $('mGoOn').style.display = 'none'; place.resume(); };
 $('pzResume').onclick = () => pause(false);
 $('pzRestart').onclick = () => startRace(race.track, race.opts);
 $('pzExit').onclick = () => { if (race.opts.lobby || race.crew) go('mp'); else if (race.mp) { if (!race.done) net.put({ f: -1 }); go('mp'); } else if (race.test) { mode = 'editor'; show('ed'); editor.resume(); } else go('menu'); };
@@ -1107,11 +1126,13 @@ function showCam(dt) {
 // ---------- main loop ----------
 const editor = new Editor(app);
 let last = performance.now(), menuT = 0, lastInp = { throttle: 0, brake: 0 };
+function stillLife() { if (showroom.ready) showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera); composer.render(0); }); else composer.render(0); }
 function frame(now) {
   renderer.info.reset();
   requestAnimationFrame(frame);
   if (!sized) resize();
   const rawMs = now - last, dt = Math.max(0, Math.min(0.05, rawMs / 1000)); last = now; if (rhythm.idle(rawMs)) return;
+  if (held) { mpFrame(dt); if (now - heldAt < 500) return; heldAt = now; stillLife(); return; } // paused at home: the picture is only kept alive
   if (mode === 'results' && camera.aspect < 0.8) { const h = $('results').querySelector('.side').getBoundingClientRect().top; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.5 - h * 0.56, innerWidth, innerHeight); } else if (mode === 'results') { const r = $('results').querySelector('.side').getBoundingClientRect(); camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight); } else if (mode !== 'garage' && !(mode === 'menu' && ($('menu').classList.contains('on') || $('mp').classList.contains('on'))) && camera.view?.enabled) camera.clearViewOffset();
   if (mode === 'race') {
     const inp = app.auto ? app.auto() : readInput(dt); lastInp = inp;
@@ -1177,7 +1198,7 @@ camera.position.set(0, 120, -500);
 { // everything the first picture needs is prepared while the bar moves: the sky, the car and all programs of the graphics chip, side by side
   const rest = (ms) => new Promise((r) => setTimeout(r, ms)), paint = () => new Promise((r) => { const t = setTimeout(r, 400); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); });
   loaded(0.6, 'Lighting the streets'); await Promise.all([Promise.race([new Promise((r) => (env.lit ? r() : (env.onLit = r))), rest(4000)]), ready && Promise.race([ready, rest(9000)])]); if (modelReady(carSpec) && carMesh.userData.lite) rebuildCar();
-  go('menu'); mpHash(); if (globalThis.__toMp) go('mp'); resize(); loaded(0.75, 'Warming up'); await paint();
+  go('menu'); mpHash(); if (globalThis.__toMp) go('mp'); resize(); await place.back(); loaded(0.75, 'Warming up'); await paint();
   const done = ahead({ traverse: (f) => scene.traverseVisible(f), traverseVisible() { } }); loaded(0.9); await Promise.race([done, rest(8000)]);
   loaded(1); await paint(); frame(performance.now()); up = true; // the first picture is drawn behind the curtain
   requestAnimationFrame(() => { $('loading').remove(); rhythm.start(); });
@@ -1190,7 +1211,7 @@ async function readyRivals() { for (const c of CARS) { if (!liteReady(c) || mode
 window.__app = app; app.car = car; app.lvl = () => [carMesh, ...bots.map((b) => b.mesh)].map((m) => (m.userData.lite ? 'lite' : m.userData.level + ':' + m.position.distanceTo(camera.position).toFixed(1) + 'x' + grain().toFixed(2))); app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
 // test hooks (used by the screenshot script)
 Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; app.walk = walk; app.leave = leave; app.goWalk = goWalk; app.lift = lift; app.floor = floor; app.bring = bring; app.leaveHome = leaveHome; Object.assign(app, { chase, setDuty, net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
-renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera); composer.render(0); }); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
+renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { stillLife(); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
 app.folk = folk; app.cam = camera;
 app.debug = (j) => {
   if (j.keys) j.keys.forEach((k) => (keys[k] = true)); if (j.up) j.up.forEach((k) => (keys[k] = false)); if (j.keep) return;

@@ -23,7 +23,7 @@ export class Walk {
     const up = (e) => { if (e.pointerId === T.walk) { T.walk = null; T.mx = T.my = T.run = 0; knob.style.transform = ''; stick.classList.remove('held', 'run'); stick.style.left = stick.style.top = ''; } if (e.pointerId === T.look) T.look = null; };
     for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(n, up);
     pad.addEventListener('contextmenu', (e) => e.preventDefault()); pad.addEventListener('wheel', (e) => { this.zoom = clamp((this.zoom || 1) + e.deltaY * 0.001, 0.6, 1.6); }, { passive: true });
-    addEventListener('keydown', (e) => { if (!this.on || e.target.matches?.('input,select,textarea')) return; this.keys[e.code] = true; if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyE' || e.code === 'Enter') this.use(0); if (e.code === 'KeyF') this.use(1); if (e.code === 'KeyV' || e.code === 'KeyC') this.view(); });
+    addEventListener('keydown', (e) => { if (!this.on || this.held || e.target.matches?.('input,select,textarea')) return; this.keys[e.code] = true; if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyE' || e.code === 'Enter') this.use(0); if (e.code === 'KeyF') this.use(1); if (e.code === 'KeyV' || e.code === 'KeyC') this.view(); });
     addEventListener('keyup', (e) => (this.keys[e.code] = false)); addEventListener('blur', () => (this.keys = {}));
   }
   turn(dx, dy) { if (dx || dy) this.trail = 0; this.lookY -= dx; this.lookP = clamp(this.lookP - dy, -1.1, 0.95); }
