@@ -4,26 +4,28 @@ import * as THREE from 'three';
 import { castU } from './cast.js';
 import { get, raw, picture, headMesh, bodyMesh } from './body.js';
 import { headMats, bodyMat } from './skin.js';
+import { SETS, garment, swimMat } from './swimwear.js';
+import { Mold } from './shape.js';
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 // who there is, and what each of them wears until told otherwise
 export const PEOPLE = [['leo', 'Leo', 'm', 'm_tee'], ['dre', 'Dre', 'm', 'm_denim'], ['ash', 'Ash', 'm', 'm_hoodie'], ['max', 'Max', 'm', 'm_suit'], ['nic', 'Nic', 'm', 'm_shirt'], ['kim', 'Kim', 'f', 'f_leather'], ['eva', 'Eva', 'f', 'f_tee'], ['zoe', 'Zoe', 'f', 'f_suit'], ['mia', 'Mia', 'f', 'f_party'], ['lea', 'Lea', 'f', 'f_green']].map(([id, name, g, fit]) => ({ id, name, g, fit }));
-export const FITS = [['m_tee', 'T-shirt and jeans'], ['m_denim', 'Denim jacket'], ['m_hoodie', 'Hoodie'], ['m_summer', 'Summer outfit'], ['m_shirt', 'Blue shirt'], ['m_track', 'Tracksuit'], ['m_sport', 'Basketball kit'], ['m_suit', 'Black suit'], ['m_navy', 'Navy suit'], ['m_white', 'White shirt'], ['m_swim', 'Swim shorts'],
-  ['f_tee', 'T-shirt and jeans'], ['f_leather', 'Leather jacket'], ['f_green', 'Green top'], ['f_shorts', 'Hoodie and shorts'], ['f_skirt', 'Sweater and skirt'], ['f_summer', 'Summer outfit'], ['f_party', 'Party dress'], ['f_suit', 'Dark suit'], ['f_red', 'Red jacket'], ['f_sport', 'Sports top'], ['f_swim', 'Swimsuit']].map(([id, name]) => ({ id, name, g: id[0] }));
+export const FITS = [['m_tee', 'T-shirt and jeans'], ['m_denim', 'Denim jacket'], ['m_hoodie', 'Hoodie'], ['m_summer', 'Summer outfit'], ['m_shirt', 'Blue shirt'], ['m_track', 'Tracksuit'], ['m_sport', 'Basketball kit'], ['m_suit', 'Black suit'], ['m_navy', 'Navy suit'], ['m_white', 'White shirt'], ['m_swim', 'Swim trunks'], ['m_board', 'Board shorts'], ['m_short', 'Striped swim shorts'], ['m_surf', 'Surf set'],
+  ['f_tee', 'T-shirt and jeans'], ['f_leather', 'Leather jacket'], ['f_green', 'Green top'], ['f_shorts', 'Hoodie and shorts'], ['f_skirt', 'Sweater and skirt'], ['f_summer', 'Summer outfit'], ['f_party', 'Party dress'], ['f_suit', 'Dark suit'], ['f_red', 'Red jacket'], ['f_sport', 'Sports top'], ['f_swim', 'Swimsuit'], ['f_racer', 'Sport swimsuit'], ['f_two', 'Sporty two-piece'], ['f_bikini', 'Bikini'], ['f_high', 'High-waist two-piece'], ['f_surf', 'Surf set'], ['f_wrap', 'Bikini and wrap']].map(([id, name]) => ({ id, name, g: id[0], swim: !!SETS[id] || id === 'm_swim', sets: SETS[id] }));
 const BOW = [['Spine', 0.33], ['Spine1', 0.33], ['Spine2', 0.33]], BACK = [['Pelvis', 0.55], ['Spine', 0.2], ['Spine1', 0.15], ['Spine2', 0.1], ['Neck', -0.4], ['Head', -0.35]];
 const LOOPS = { walk: 1, stroll: 1, run: 1, idle: 1, look: 1, sit: 1, hold: 1 };
 
 const shots = async (d) => Object.fromEntries(await Promise.all(Object.entries(d.pics).map(async ([k, p]) => [k, await picture(p, k.endsWith('_n'))])));
-const outfit = async (id) => { const d = await get(id); return { id, d, pics: await shots(d) }; };
-export const loadFit = (id) => outfit(id);
-export async function loadPerson(id, fit) {
-  const who = PEOPLE.find((p) => p.id === id) || PEOPLE[0], wear = FITS.find((f) => f.id === fit && f.g === who.g)?.id || who.fit, [d, o, mv] = await Promise.all([get(who.id), outfit(wear), get('move_' + who.g)]); return new Person(who, d, mv, await shots(d), o);
+const outfit = async (id, set = 0) => { const o = await get(id), d = o.base ? await get(o.base) : o; return { id, set, d, over: o.base ? o : null, pics: await shots(d) }; };
+export const loadFit = (id, set) => outfit(id, set);
+export async function loadPerson(id, fit, set, build) {
+  const who = PEOPLE.find((p) => p.id === id) || PEOPLE[0], wear = FITS.find((f) => f.id === fit && f.g === who.g)?.id || who.fit, [d, o, mv] = await Promise.all([get(who.id), outfit(wear, set), get('move_' + who.g)]); return new Person(who, d, mv, await shots(d), o, build);
 }
 export class Person {
-  constructor(who, d, mv, pics, fit) {
+  constructor(who, d, mv, pics, fit, build) {
     this.who = who; this.d = d; this.pics = pics; const G = (this.root = new THREE.Group()), rig = (this.rig = new THREE.Group()); rig.scale.setScalar(0.01); G.add(rig); this.b = {}; this.rest = {};
     const bones = d.bones.map((b) => { const o = new THREE.Bone(); o.name = b.n; o.position.fromArray(b.t); o.quaternion.fromArray(b.q); this.b[b.n.slice(6) || 'root'] = o; this.rest[b.n.slice(6)] = o.quaternion.clone(); return o; }); d.bones.forEach((b, i) => (b.p < 0 ? rig : bones[b.p]).add(bones[i])); this.skel = new THREE.Skeleton(bones, d.inv.map((a) => new THREE.Matrix4().fromArray(a)));
-    this.U = { uKc: { value: new THREE.Color(1, 0.9, 0.78) }, uKa: { value: 1 }, uRim: { value: new THREE.Color(0.2, 0.25, 0.35) }, uTone: { value: new V3(1, 1, 1) }, uSway: { value: new V3() }, uHy: { value: new THREE.Vector2(d.lo[1] + d.sz[1] * 0.25, d.lo[1] + d.sz[1] * 0.72) } };
-    this.headMats = headMats({ ...d, g: who.g }, pics, this.U, !matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory || 4) > 4); this.wear(fit);
+    this.U = { uKc: { value: new THREE.Color(1, 0.9, 0.78) }, uKa: { value: 1 }, uRim: { value: new THREE.Color(0.2, 0.25, 0.35) }, uTone: { value: new V3(1, 1, 1) }, uSway: { value: new V3() }, uFit: { value: new THREE.Vector2(1, 1) }, uWet: { value: new THREE.Vector2(0, 0) }, uHy: { value: new THREE.Vector2(d.lo[1] + d.sz[1] * 0.25, d.lo[1] + d.sz[1] * 0.72) } };
+    this.headMats = headMats({ ...d, g: who.g }, pics, this.U, !matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory || 4) > 4); this.mold = new Mold(d.bones, d.inv, who.g); this.build = build || null; this.wear(fit);
     this.mix = new THREE.AnimationMixer(rig); this.act = {}; this.sp = {};
     for (const [k, c] of Object.entries(mv)) {
       const q = raw(c.q, Int16Array), T = Float32Array.from({ length: c.n }, (_, i) => i / (c.n - 1) * c.dur), tr = c.names.map((nm, i) => new THREE.QuaternionKeyframeTrack(nm + '.quaternion', T, Float32Array.from(q.subarray(i * c.n * 4, (i + 1) * c.n * 4), (v) => v / 32767))); tr.push(new THREE.VectorKeyframeTrack(d.bones[0].n + '.position', T, k === 'sit' || k === 'up' ? c.r.map((v, i) => (i % 3 === 2 ? v - 46 : v)) : c.r)); // sitting and getting up go on where sitting down ended: 46 cm behind the feet
@@ -32,11 +34,19 @@ export class Person {
     this.arm = { w: 0, t: 0, d: 0, s: 0 }; this.w = {}; this.want = {}; this.play('idle', 0); this.ik = {}; this.v = 0; this.mix.update(0);
   }
   wear(fit) { // puts the head on these clothes
-    const part = (g, mats) => { const m = new THREE.SkinnedMesh(g, mats); m.frustumCulled = false; this.rig.add(m); m.bind(this.skel, new THREE.Matrix4()); return m; }, old = this.parts; this.fit = fit.id; this.dark = null; const o = fit.d, t = this.d.tone.map((v, i) => Math.min(1.6, Math.max(0.02, v / o.tone[i]))); this.U.uTone.value.set(...t);
-    const hg = headMesh(this.d, fit.id), bg = bodyMesh(o); if (this.headMats.length > 2) hg.addGroup(hg.groups[1].start, hg.groups[1].count, 2); this.parts = [part(hg, this.headMats), part(bg, [bodyMat(o, fit.pics, this.U, bg.userData.cm)])]; this.mats = [...this.headMats, ...this.parts[1].material];
-    if (old) { for (const m of old) { m.geometry.dispose(); m.removeFromParent(); } this.free(old[1].material); if (this.lit) { this.env = null; this.light(...this.lit); } if (this.hid) this.hide = true; }
+    const part = (g, mats) => { const m = new THREE.SkinnedMesh(g, mats); m.frustumCulled = false; this.rig.add(m); m.bind(this.skel, new THREE.Matrix4()); return m; }, old = this.parts; this.fit = fit.id; this.set = fit.set; this.dark = null; const o = fit.d, t = this.d.tone.map((v, i) => Math.min(1.6, Math.max(0.02, v / o.tone[i]))); this.U.uTone.value.set(...t);
+    const hg = headMesh(this.d, fit.over ? fit.over.base : fit.id), bg = bodyMesh(o, fit.over); if (this.headMats.length > 2) hg.addGroup(hg.groups[1].start, hg.groups[1].count, 2); this.parts = [part(hg, this.headMats), part(bg, [bodyMat(o, fit.pics, this.U, bg.userData.cm)])]; this.mats = [...this.headMats, ...this.parts[1].material]; if (fit.over) { this.cloth = part(garment(fit.over), [swimMat(fit.id, fit.set, this.U)]); this.parts.push(this.cloth); this.mats.push(...this.cloth.material); } else this.cloth = null;
+    this.shape(this.build);
+    if (old) { for (const m of old) { m.geometry.dispose(); m.removeFromParent(); } this.free(old[1].material); old[2]?.material[0].dispose(); if (this.lit) { this.env = null; this.light(...this.lit); } if (this.hid) this.hide = true; }
   }
-  free(mats) { for (const m of mats) { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); } }
+  shape(S) { // the build of this person, see shape.js
+    this.build = S; const f = S?.fit || 0, w = S?.weight || 0; this.U.uFit.value.set(Math.max(0.25, 1 + (f > 0 ? 0.55 : 0.6) * f - 0.35 * Math.max(0, w) + 0.15 * Math.max(0, -w)), Math.max(0.35, 1 + (f > 0 ? 0.32 : 0.5) * f - 0.3 * Math.max(0, w))); for (const m of this.parts) this.mold.apply(m.geometry, S); this.room = this.mold.pose(S); const k = this.room?.wide || 1; for (const s of ['L', 'R']) { const b = this.b[s + '_UpperArm']; (b.userData.at ||= b.position.clone()); b.position.copy(b.userData.at).multiplyScalar(k); } this.rig.scale.setScalar(0.01 * (this.room?.tall || 1));
+  }
+  spread() { // thicker arms and a wider body need room
+    const R = this.room, up = _u.set(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(_q)).clone(), sit = this.cur === 'sit' || this.cur === 'down' || this.cur === 'up'; for (const [s, k] of [['L', 1], ['R', -1]]) { const w = 1 - Math.min(1, this.ik['hand' + s]?.w || 0), h = s === 'R' ? 1 - 0.6 * this.arm.w : 1; if (w > 0.01) this.turn(this.b[s + '_UpperArm'], _u4.setFromAxisAngle(up, k * R.arm * w * h * (sit ? 0.5 : 1))); if (!sit && !(this.ik['foot' + s]?.w > 0.01)) this.turn(this.b[s + '_Thigh'], _u4.setFromAxisAngle(up, k * R.leg)); }
+  }
+  tint(k) { if (!this.cloth || k === this.set) return; this.set = k; const old = this.cloth.material[0], m = swimMat(this.fit, k, this.U); this.cloth.material = [m]; this.mats[this.mats.indexOf(old)] = m; old.dispose(); if (this.lit) { this.env = null; this.light(...this.lit); } } // the same garment in other colours
+  free(mats) { for (const m of mats) { if (m.shared) { m.dispose(); continue; } m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); } }
   play(k, fade = 0.3, at = 0) { // moves over to clip k
     if (this.cur === k) return this.act[k]; const a = this.act[k]; if (!LOOPS[k] || !a.isRunning()) { a.reset(); a.time = at; } a.play(); a.paused = false; this.cur = k; this.fade = fade; return a;
   }
@@ -46,7 +56,7 @@ export class Person {
   update(dt) {
     let sum = 0; const e = this.fade > 0 ? Math.min(1, dt / this.fade * 2.2) : 1; for (const k in this.act) { const t = k === this.cur ? 1 : 0; let w = this.w[k] || 0; w += (t - w) * e; if (Math.abs(t - w) < 0.004) w = t; this.w[k] = w; sum += w; } for (const k in this.act) { const w = this.w[k] / sum, a = this.act[k]; a.setEffectiveWeight(w); if (w === 0 && a.isRunning() && k !== this.cur) a.stop(); }
     const B = (this.all ||= Object.values(this.b)), Q = (this.raw ||= B.map((o) => o.quaternion.clone())); for (let i = 0; i < B.length; i++) B[i].quaternion.copy(Q[i]); // the mixer only writes what changed, so undo last frame's bending first
-    this.mix.update(dt); for (let i = 0; i < B.length; i++) Q[i].copy(B[i].quaternion); const A = this.arm; if (A.w > 0.001) { this.pose('hold', A.t, A.w); if (A.d > 0.001) this.pose('drink', A.s, A.w * A.d, 1); } if (this.lean) this.bend(this.lean); this.life(dt); this.plant(dt); this.reach();
+    this.mix.update(dt); for (let i = 0; i < B.length; i++) Q[i].copy(B[i].quaternion); const A = this.arm; if (A.w > 0.001) { this.pose('hold', A.t, A.w); if (A.d > 0.001) this.pose('drink', A.s, A.w * A.d, 1); } if (this.lean) this.bend(this.lean); this.life(dt); if (this.room) this.spread(); this.plant(dt); this.reach();
   }
   pose(k, t, w, head) { // lays the right arm (and the head) of another recording over whatever the body is doing: a hand that holds a glass
     const c = this.act[k].getClip(), T = ((this.tr ||= {})[k] ||= c.tracks.map((q) => [q.name.replace(/^Bip01_?/, '').replace('.quaternion', ''), q]).filter(([n]) => /^R_(Clavicle|UpperArm|Forearm|Hand|Finger)|^(Neck|Head)$/.test(n)).map(([n, q]) => [this.b[n], q.createInterpolant(new Float32Array(4)), /^(Neck|Head)/.test(n)])); t = Math.min(c.duration, t % (LOOPS[k] ? c.duration : 1e9));

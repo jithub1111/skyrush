@@ -19,8 +19,9 @@ export function headMesh(d, fit) {
   }
   return finer(s, more);
 }
-export function bodyMesh(d) {
-  const s = open(d); let a = 0, b = 0; const I = s.idx, P = s.pos, T = s.uv; for (let i = 0; i < I.length; i += 3) { const [x, y, z] = [I[i], I[i + 1], I[i + 2]], e = [0, 1, 2].map((c) => P[y * 3 + c] - P[x * 3 + c]), f = [0, 1, 2].map((c) => P[z * 3 + c] - P[x * 3 + c]); a += Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]); b += Math.abs((T[y * 2] - T[x * 2]) * (T[z * 2 + 1] - T[x * 2 + 1]) - (T[z * 2] - T[x * 2]) * (T[y * 2 + 1] - T[x * 2 + 1])); }
+export function bodyMesh(d, over) { // over: a garment on it. What lies well under the cloth is left out, and near a hem the skin goes down a little
+  const s = open(d); if (over) { const gone = raw(over.drop, Uint8Array), low = raw(over.sink, Uint8Array), J = []; for (let i = 0; i < s.idx.length; i += 3) if (!(gone[i / 24 | 0] >> (i / 3 & 7) & 1)) J.push(s.idx[i], s.idx[i + 1], s.idx[i + 2]); s.idx = Uint16Array.from(J); s.groups = [J.length]; for (let v = 0; v < s.n; v++) for (let c = 0; c < 3; c++) s.pos[v * 3 + c] -= s.nor[v * 3 + c] / 127 * low[v] / 200; }
+  let a = 0, b = 0; const I = s.idx, P = s.pos, T = s.uv; for (let i = 0; i < I.length; i += 3) { const [x, y, z] = [I[i], I[i + 1], I[i + 2]], e = [0, 1, 2].map((c) => P[y * 3 + c] - P[x * 3 + c]), f = [0, 1, 2].map((c) => P[z * 3 + c] - P[x * 3 + c]); a += Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]); b += Math.abs((T[y * 2] - T[x * 2]) * (T[z * 2 + 1] - T[x * 2 + 1]) - (T[z * 2] - T[x * 2]) * (T[y * 2 + 1] - T[x * 2 + 1])); }
   const g = finer(s, [['ao', 1, true, raw(d.ao, Uint8Array)], ['fab', 1, false, raw(d.fab, Uint8Array)]]); g.userData.cm = Math.sqrt(a / b); return g; // how many centimetres of cloth one width of the picture is
 }
 // The recorded bodies are fairly coarse. Every triangle becomes four, and the new points lie on the curve that the directions of the surface describe,
