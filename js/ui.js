@@ -1,5 +1,5 @@
 // Menus built around the race: career, track list, parts shop and the results screen.
-import { daily, TYPES, CHAPTERS, PARTS, COST, fitted, rating, targets, pace } from './career.js';
+import { daily, TYPES, CHAPTERS, PARTS, fitted, rating, targets, pace } from './career.js';
 import { buildPath } from './track.js';
 
 export const icon = (t, c = '') => `<svg class="ico ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${TYPES[t]?.icon || ''}"/></svg>`;
@@ -38,7 +38,7 @@ export function renderTracks(el, x) { // x: { list:[{t,user}], best, fmt, esc, a
 
 export function renderParts(el, x) { // x: { career, spec, buy(part) }
   const C = x.career, up = C.ups(x.spec.id), now = rating(fitted(x.spec, up));
-  el.innerHTML = `<div class="parts">${Object.entries(PARTS).map(([k, p]) => { const n = up[k] || 0, cost = COST[n], after = n < 3 ? rating(fitted(x.spec, { ...up, [k]: n + 1 })).n - now.n : 0; return `<button class="part" data-k="${k}" ${n >= 3 || C.d.credits < cost ? 'aria-disabled="true"' : ''}><b>${p.name}</b><span class="pips">${[0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><small>${p.desc}</small><span class="cost">${n >= 3 ? 'Fully fitted' : `${cost.toLocaleString('en')} cr <em>+${after}</em>`}</span></button>`; }).join('')}</div>`;
+  el.innerHTML = `<div class="parts">${Object.entries(PARTS).map(([k, p]) => { const n = up[k] || 0, cost = n < 3 ? C.cost(n) : 0, after = n < 3 ? rating(fitted(x.spec, { ...up, [k]: n + 1 })).n - now.n : 0; return `<button class="part" data-k="${k}" ${n >= 3 || C.d.credits < cost ? 'aria-disabled="true"' : ''}><b>${p.name}</b><span class="pips">${[0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><small>${p.desc}</small><span class="cost">${n >= 3 ? 'Fully fitted' : `${cost.toLocaleString('en')} cr <em>+${after}</em>`}</span></button>`; }).join('')}</div>`;
   el.querySelectorAll('.part').forEach((b) => (b.onclick = () => { if (b.getAttribute('aria-disabled')) { b.classList.remove('no'); void b.offsetWidth; b.classList.add('no'); return; } x.buy(b.dataset.k); }));
 }
 export function goalsHtml(T, best, fmt) { return `<div class="goals">${[2, 1, 0].map((i) => `<span class="g${i}${best > i ? ' got' : ''}"><b>${['Bronze', 'Silver', 'Gold'][i]}</b>${goalText(T, i, fmt)}</span>`).join('')}</div>`; }

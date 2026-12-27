@@ -87,15 +87,19 @@ export class Career {
   open(i) { return this.stars >= CHAPTERS[i].need; }
   next() { return allEvents.find((e) => this.open(e.chapter) && !this.d.stars[e.id]) || allEvents.find((e) => this.open(e.chapter) && this.d.stars[e.id] < 3); }
   ups(id) { return this.d.up[id] || {}; }
-  buy(id, part) { const u = (this.d.up[id] ||= {}), k = u[part] || 0; if (k >= 3 || this.d.credits < COST[k]) return false; this.d.credits -= COST[k]; u[part] = k + 1; this.save(); return true; }
+  has = () => false; // which houses are owned: each of them pays off in its own way
+  cost(k) { return Math.round(COST[k] * (this.has('ashford') ? 0.85 : 1) / 5) * 5; }
+  spend(n) { if (this.d.credits < n) return false; this.d.credits -= n; this.save(); return true; }
+  buy(id, part) { const u = (this.d.up[id] ||= {}), k = u[part] || 0, c = this.cost(k); if (k >= 3 || this.d.credits < c) return false; this.d.credits -= c; u[part] = k + 1; this.save(); return true; }
   // the running score against every named rival: { w: times you beat them, l: times they beat you, d: takedowns }
   versus(name) { return ((this.d.vs ||= {})[name] ||= { w: 0, l: 0, d: 0 }); }
   met(list) { for (const { name, beaten, downs } of list) { const v = this.versus(name); v[beaten ? 'w' : 'l']++; v.d += downs || 0; } this.save(); }
   // pays out after a race; returns the lines shown on the results screen
-  award({ ev, medal: m, skill, clean, beaten, downs, caught }) {
+  award({ ev, medal: m, skill, clean, beaten, downs, caught, roam }) {
     const lines = [], base = ev ? ev.pay : 500, was = ev ? this.d.stars[ev.id] || 0 : 0, lv = this.level; lines.push([['Finished', 'Bronze', 'Silver', 'Gold'][m], Math.round(base * [0.25, 0.55, 0.8, 1.2][m])]);
     if (ev?.daily) { const D = (this.d.day ||= { n: 0, run: 0, medal: 0 }), again = D.n === ev.daily; if (again) { lines[0][1] = Math.round(lines[0][1] * 0.25); D.medal = Math.max(D.medal, m); } if (m && !(again && D.paid)) { D.run = D.n === ev.daily - 1 || again && D.run ? D.run + (again ? 0 : 1) : 1; D.paid = true; lines.push([D.run > 1 ? `${D.run} days in a row` : 'Daily bonus', 800 + 200 * Math.min(6, D.run - 1)]); } else if (!again) D.paid = false; D.medal = again ? D.medal : m; if (m || again) D.n = ev.daily; }
-    else if (ev && m > was) { lines.push([was ? 'Medal improved' : 'First medal', 350 * (m - was)]); this.d.stars[ev.id] = m; } if (skill > 0) lines.push(['Skill points', Math.min(2500, Math.round(skill / 6))]); if (clean) lines.push(['Clean race', 250]); if (beaten) lines.push(['Rivals beaten', beaten * 80]); if (downs) lines.push([caught ? 'Arrests' : 'Takedowns', downs * (caught ? 260 : 120)]);
+    else if (ev && m > was) { lines.push([was ? 'Medal improved' : 'First medal', 350 * (m - was)]); this.d.stars[ev.id] = m; } if (skill > 0) lines.push(['Skill points', Math.round(Math.min(2500, skill / 6) * (this.has('canopy') ? 1.25 : 1))]); if (clean) lines.push(['Clean race', 250]); if (beaten) lines.push(['Rivals beaten', beaten * 80]); if (downs) lines.push([caught ? 'Arrests' : 'Takedowns', downs * (caught ? 260 : 120)]);
+    { const k = (this.has('ravenstone') ? 0.25 : 0) + (roam && this.has('driftwood') ? 0.1 : 0), b = Math.round(lines.reduce((a, l) => a + l[1], 0) * k); if (b) lines.push(['From your houses', b]); }
     const total = lines.reduce((a, l) => a + l[1], 0), xp = Math.round(120 + m * 90 + Math.min(500, skill / 12)); this.d.credits += total; this.d.xp += xp; this.d.races++; if (m === 3) this.d.wins++; const up = this.level - lv; if (up > 0) { const b = 750 * up; lines.push([`Driver level ${this.level}`, b]); this.d.credits += b; } this.save(); return { lines, total: lines.reduce((a, l) => a + l[1], 0), xp, levelUp: up > 0 };
   }
 }

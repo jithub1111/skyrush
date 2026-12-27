@@ -205,6 +205,9 @@ section{margin-top:16px}
 #walk.scene .wtop,#walk.scene #wHint,#walk.scene #wstick{visibility:hidden}
 .wset{display:flex;gap:8px;flex-direction:row-reverse}@media (orientation:portrait) and (max-width:700px){.wset{flex-direction:column;align-items:stretch}#wHint{top:236px!important;white-space:normal!important;width:max-content;max-width:84vw;text-align:center}}
 #map.on{display:grid;place-items:center;background:rgba(4,7,14,.55)}#map .mpBox{display:flex;gap:18px;padding:16px;max-width:96vw;max-height:94vh;pointer-events:auto}#map canvas{width:min(78vh,56vw);height:min(78vh,56vw);border-radius:14px;touch-action:manipulation;cursor:pointer}#map .mpSide{width:min(300px,32vw);display:flex;flex-direction:column;justify-content:space-between;gap:12px}#map .mpInfo .k{font-weight:600;font-size:14px}#map .mpInfo h2{margin:2px 0 6px}#map .mpInfo .row{flex-direction:column;align-items:stretch;margin:14px 0 10px;gap:8px}#map .small{font-size:13px}
+#map .mpInfo img{width:100%;aspect-ratio:16/9;max-height:min(150px,24vh);object-fit:cover;border-radius:10px;margin-bottom:10px;display:block}
+#offer.on{display:grid;place-items:center;background:rgba(4,7,14,.6)}#offer .mpBox{display:flex;gap:22px;padding:16px;width:min(900px,95vw);max-height:94vh;overflow:auto;pointer-events:auto;align-items:center}#offer img{width:54%;aspect-ratio:16/10;object-fit:cover;border-radius:12px;display:block}#offer .ofT{flex:1;min-width:0}#offer .k{color:#8fd8ff;font-weight:600;font-size:14px}#offer h2{margin:2px 0 8px;font-size:clamp(22px,4.4vh,34px)}#offer p{margin:0 0 10px;line-height:1.4}#offer .ofP{color:#ffc53d;font-weight:600}#offer .ofC{margin:0 0 12px}#offer .ofC b{font-size:22px}#offer .ofC span{display:block;opacity:.72;font-size:14px;margin-top:2px}#offer .row button{flex:1;min-height:46px}#offer button[disabled]{opacity:.5}
+@media (orientation:portrait){#offer .mpBox{flex-direction:column;gap:12px;align-items:stretch}#offer img{width:100%}}
 @media (orientation:portrait){#map .mpBox{flex-direction:column;gap:10px;padding:12px}#map canvas{width:min(92vw,58vh);height:min(92vw,58vh)}#map .mpSide{width:auto}#map .mpInfo .row{flex-direction:row}#map .mpInfo .row button{flex:1}}
 #hud.cruise .tl,#hud.cruise #hint,#hud.roam #evt .b{display:none}#hud.roam #hPos,#hud.roam #board{display:none}#fin{position:absolute;left:24px;top:24px;transform:translateX(-14px);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;padding:10px 18px 12px;border-radius:14px;background:linear-gradient(180deg,rgba(10,14,28,.86),rgba(10,14,28,.7));border:2px solid var(--m,#7d89a6);white-space:nowrap}#fin.on{opacity:1;transform:none}#fin b{display:block;font:400 25px/1.15 "Russo One",sans-serif;color:var(--m,#fff)}#fin i{font:700 23px/1 "Chakra Petch",sans-serif;font-style:normal;color:#fff;margin-left:8px}@media (max-height:500px){#fin{left:12px;top:12px}}@media (orientation:portrait) and (max-width:700px){#fin{left:14px;top:244px}}#fin span{display:block;font-size:14px;opacity:.85}
 #wHint{position:absolute;left:50%;top:70px;transform:translateX(-50%);padding:8px 16px;border-radius:99px;background:rgba(8,12,24,.55);font-size:15px;transition:opacity .8s;pointer-events:none!important;white-space:nowrap}#wHint.off{opacity:0}
@@ -266,7 +269,7 @@ section{margin-top:16px}
   <button class="pri" id="gLobby" style="display:none;width:100%;margin-bottom:10px">Back to the room</button>
   <section id="gNext" style="display:none"><div id="gRes" style="font-size:16px"></div>
     <div class="row" style="margin-top:10px"><button class="pri" id="gRace" style="flex:1;font-size:20px">Race again with this car</button><button id="gTracks">Choose another event</button></div><div class="row" style="margin-top:12px"><label>Time of day</label><div class="times"></div></div></section>
-  <div class="row" style="justify-content:space-between"><h2 style="margin-top:4px">Garage</h2><button class="sm" data-go="menu">Done</button></div>
+  <div class="row" style="justify-content:space-between"><h2 style="margin-top:4px">Garage<small id="gHouse" style="display:block;font-size:14px;font-weight:500;opacity:.7;letter-spacing:0"></small></h2><button class="sm" data-go="menu">Done</button></div>
   <button id="gWalk" class="big2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2.1"/><path d="M9.5 21l2-6.2L9 12.2l1.2-5 3.4.4 1.7 3 3 1M13.8 14.4L16.5 21M10.2 7.4L7 9.3V13"/></svg><span>Walk around<small>See your cars up close, then take the lift to the bar and balconies</small><small class="w">Your garage is loading</small></span></button>
   <section class="row carpick" style="justify-content:space-between"><button id="carPrev" aria-label="Previous car">◀</button><div style="text-align:center"><h3 id="carName"></h3><div id="carRate" style="margin:5px 0"></div><div class="muted" id="carBlurb" style="font-size:14px"></div></div><button id="carNext" aria-label="Next car">▶</button></section>
   <section id="carStats"></section>
@@ -303,7 +306,7 @@ section{margin-top:16px}
   <section><label><input type="checkbox" id="sFull"> Hide the browser's bars while driving (phones and tablets)</label></section>
   <section><label><input type="checkbox" id="sTurns"> Show a sign before sharp turns, with the speed to aim for</label></section>
   <section><label><input type="checkbox" id="sTags"> Show rivals' names over their cars</label></section>
-  <section class="muted" style="font-size:12px">Skies, city, street furniture and the house are made for Skyrush. Couches, chairs, tables and small things in the house: Poly Haven (CC0). People and their motion capture: Microsoft Rocketbox Avatar Library, © 2020 Microsoft, MIT License. Road surface: "Asphalt Texture 3D scan" by grafi (Sketchfab), CC BY 4.0. Park grass made from "Patch of Grass" by assetfactory (Sketchfab). Car model credits are shown in the Garage.</section>
+  <section class="muted" style="font-size:12px">Skies, city, street furniture and the house are made for Skyrush. Couches, chairs, tables and small things in the house: Poly Haven (CC0). Brick, stone, roof tiles, paving and trees of the houses in the city: Poly Haven and ambientCG (CC0). People and their motion capture: Microsoft Rocketbox Avatar Library, © 2020 Microsoft, MIT License. Road surface: "Asphalt Texture 3D scan" by grafi (Sketchfab), CC BY 4.0. Park grass made from "Patch of Grass" by assetfactory (Sketchfab). Car model credits are shown in the Garage.</section>
 </div></div>
 
 <div id="hud" class="screen">
@@ -339,6 +342,8 @@ section{margin-top:16px}
 </div></div>
 
 <div id="map" class="screen"><div class="mpBox panel"><canvas width="1000" height="1000" aria-label="City map"></canvas><div class="mpSide"><div class="mpInfo"></div><button id="mapX">Back to driving</button></div></div></div>
+
+<div id="offer" class="screen"><div class="mpBox panel" id="ofB"></div></div>
 
 <div id="photo" class="screen"><div class="row"><button class="pri" id="phSave">Save picture</button><button id="phDone">Back</button></div></div>
 

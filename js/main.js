@@ -33,10 +33,11 @@ import { Rings } from './rings.js';
 import { Takedowns } from './takedown.js';
 import { WetPass, Rain, Storm, SOUND } from './weather.js';
 import { Show, planStands } from './show.js';
-import { Roam, HOME, TOUR } from './roam.js';
+import { Roam, TOUR } from './roam.js';
+import { Estates, homeOf } from './estate.js';
 import { Map2, small as smallMap } from './roammap.js';
 import { Sound } from './sound.js';
-import { House } from './house.js';
+import { House, STYLES } from './house.js';
 import { Walk } from './walk.js';
 import { Drink, Pour } from './drink.js';
 import { Piano } from './piano.js';
@@ -299,7 +300,7 @@ const cue = (...a) => { if (audio && profile.sound) audio.tone(...a); };
 
 // ---------- screens ----------
 let mode = 'menu';
-const screens = ['map', 'menu', 'mp', 'tracks', 'career', 'photo', 'garage', 'walk', 'leave', 'settings', 'hud', 'pause', 'results', 'replay', 'ed'];
+const screens = ['map', 'offer', 'menu', 'mp', 'tracks', 'career', 'photo', 'garage', 'walk', 'leave', 'settings', 'hud', 'pause', 'results', 'replay', 'ed'];
 function show(name) { if (name !== 'hud') document.body.classList.remove('cine'); if (name !== 'garage' && name !== 'walk') showroom.show(null, false); if (name !== 'walk') walk.stop(); screens.forEach((s) => $(s).classList.toggle('on', s === name)); }
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
 function go(where) {
@@ -529,7 +530,7 @@ function startRace(track, opts = {}) {
   const mp = opts.mp || null, nb = mp ? mp.others.length : opts.test ? 0 : (opts.bots | 0), type = opts.test ? 'time' : opts.type || (nb ? 'race' : 'time'), ev = opts.ev || null;
   const startIdx = opts.fromPiece != null ? Math.max(0, path.pieceRange[opts.fromPiece]?.[0] ?? 0) : nb || type === 'getaway' ? 42 : 2;
   const order = [...path.cps.filter((i) => i > startIdx || path.closed && i > 50), path.finish], laps = path.closed ? Math.max(1, track.laps | 0) : 1;
-  race = { track, opts, type, ev, chase: !!side, t: 0, lap: 1, laps, order, next: 0, idx: startIdx, lastCp: startIdx, count: opts.test ? 0.6 : 3.2, done: false, test: !!opts.test, mp, T: targets(type, path, laps, nb), plan: planSpeeds(path, spec, 0.93 * tune().grip, racingLine(path)), splits: [], lapTimes: [], rewinds: mp || side ? 0 : 3, rew: 0, rate: 1, rev: 0.16, hits: 0, wrong: 0, place: 0,
+  race = { track, opts, type, ev, chase: !!side, t: 0, lap: 1, laps, order, next: 0, idx: startIdx, lastCp: startIdx, count: opts.test ? 0.6 : 3.2, done: false, test: !!opts.test, mp, T: targets(type, path, laps, nb), plan: planSpeeds(path, spec, 0.93 * tune().grip, racingLine(path)), splits: [], lapTimes: [], rewinds: mp || side ? 0 : rewindsFull(), rew: 0, rate: 1, rev: 0.16, hits: 0, wrong: 0, place: 0,
     intro: profile.intro && !mp && !opts.test && !opts.fromPiece && !app.lite ? INTRO : 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, best: store.get('best', {})[track.id], bestSplits: store.get('splits', {})[track.id] || [], ghost: (type === 'time' && !opts.test && profile.ghost) ? store.get('ghost.' + track.id, null) : null, msgT: 0, bots };
   if (opts.fromPiece) race.next = order.findIndex((i) => i > startIdx); if (race.next < 0) race.next = order.length - 1;
   if (side) { const [si, sl] = grid(startIdx, side === 'cop', mp ? mp.slot : 0, mp ? mp.runners : nb); placeAt(si, 0, sl); race.idx = race.lastCp = si; } else if (mp) { const [si, sl] = mpSlot(startIdx, mp.slot); placeAt(si, 0, sl); race.idx = si; } else placeAt(startIdx, opts.fromPiece ? 15 : 0, nb || path.two ? gridLat(-1) : 0); car.lastSample = path.samples[startIdx]; car.nitro = 1;
@@ -550,23 +551,40 @@ app.startRace = startRace;
 // ---------- free roam ----------
 function startRoam(id = null, at = null) { // id: the first goal, at: the track to start in front of (or the gate of the house)
   chase.stop(); setDuty(null); sharpen(); initAudio(); clearBots(); traffic.stop(); police.stop(); roam.close(); const goal = id || Roam.next(profile.roamed || TOUR.at(-1));
-  race = { roam: true, live: false, type: 'time', opts: {}, order: [0], next: 0, idx: 0, lastCp: 0, t: 0, lap: 1, laps: 1, count: 0, intro: 0, done: false, splits: [], lapTimes: [], bestSplits: [], rewinds: 3, rew: 0, rate: 1, rev: 0, hits: 0, wrong: 0, place: 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, msgT: 0, bots, s: {}, ghost: null };
+  race = { roam: true, live: false, type: 'time', opts: {}, order: [0], next: 0, idx: 0, lastCp: 0, t: 0, lap: 1, laps: 1, count: 0, intro: 0, done: false, splits: [], lapTimes: [], bestSplits: [], rewinds: rewindsFull(), rew: 0, rate: 1, rev: 0, hits: 0, wrong: 0, place: 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, msgT: 0, bots, s: {}, ghost: null };
   roam.open(goal); car.configure(liveSpec(), tune()); car.assist = 1; car.nitro = 1; takedowns.start([], car, null); car.paint = custom().color; car.wrecked = false; skills.reset(); skills.only = ''; race.T = targets('time', path, 1, 0); race.plan ||= planSpeeds(path, liveSpec(), 0.93 * tune().grip, racingLine(path));
-  const w = roam.spot(at); roam.put(w, at ? 14 : 5); syncCarMesh(carMesh, car); audio?.setCar(carSpec.id); audio?.setRivals([]); if (audio) audio.music.play(++songN, 0.3); warmUp(); fx.clear(); probes.cur = null; for (const k of ['pops', 'msg']) $(k).innerHTML = ''; $('chain').className = $('split').className = $('fin').className = ''; showroom.show(null, false); roam.streets.begun = false;
+  const w = roam.spot(at); roam.put(w, w.lot ? 0 : at ? 14 : 5); rent(); syncCarMesh(carMesh, car); audio?.setCar(carSpec.id); audio?.setRivals([]); if (audio) audio.music.play(++songN, 0.3); warmUp(); fx.clear(); probes.cur = null; for (const k of ['pops', 'msg']) $(k).innerHTML = ''; $('chain').className = $('split').className = $('fin').className = ''; showroom.show(null, false); roam.streets.begun = false;
   mode = 'race'; show('hud'); board.key = ''; const H = $('hud').classList; H.add('solo', 'roam'); H.remove('chase', 'down'); $('hint').textContent = ''; $('tUse').style.display = 'none'; $('intro').classList.remove('on'); cine(false); onRun(false); highlightGate();
 }
 app.startRoam = startRoam;
 function onRun(on, t) { $('hud').classList.toggle('cruise', !on); $('tRew').style.display = on ? '' : 'none'; $('tMap').style.display = on ? 'none' : ''; $('chain').className = ''; if (on) { snapGate(); flash('Go', 0.9, t.name); cue([660, 990, 1320], 0.25, 0.16, 0.05); audio?.whoosh(0.7, true); } highlightGate(); }
 const snapGate = () => { race.prevAlong = null; };
-function goHome() { cue([523, 784], 0.3, 0.12, 0.1); $('fade').classList.add('on'); setTimeout(() => { go('garage'); $('fade').classList.remove('on'); }, 420); }
-const roam = (app.roam = new Roam({ car, city, scene, store, mount, flash: (...a) => flash(...a), get path() { return path; }, get race() { return race; }, skills, goHome, onRun, snap() { snapCam = true; acc = 0; wheel.set(0); }, shadows() { env.far.shadow.needsUpdate = true; probes.reset(); },
+// ---------- the houses ----------
+const owned = (id) => !homeOf(id)?.price || (profile.homes ||= []).includes(id), homeId = () => (homeOf(profile.home) && owned(profile.home) ? profile.home : 'vista');
+const estates = (app.estates = new Estates({ scene, renderer, camera, city, owned, homeId, shadows() { env.far.shadow.needsUpdate = true; } })); career.has = owned; void estates.prepare();
+function moveIn(id) { // which house you are in: each keeps its own furnishing
+  const was = homeId(), L = (profile.looks ||= {}); if (profile.look) L[was] = profile.look; profile.home = id; profile.look = L[id] || { ...STYLES[homeOf(id).look] }; delete profile.look.name; saveProfile(); showroom.setLook(profile.look); $('gHouse').textContent = homeOf(id).name;
+}
+$('gHouse').textContent = homeOf(homeId()).name;
+function goHome(id) { cue([523, 784], 0.3, 0.12, 0.1); setTimeout(() => { $('fade').classList.add('on'); setTimeout(() => { if (id !== homeId() || !profile.home) moveIn(id); go('garage'); $('fade').classList.remove('on'); }, 420); }, id ? 700 : 0); }
+function saleCard(id) { // the card at the gate of a house that is for sale
+  const h = homeOf(id), n = career.d.credits, ok = n >= h.price; mode = 'paused'; show('offer'); cue([392, 523], 0.25, 0.12, 0.1);
+  $('ofB').innerHTML = `<img src="./models/homes/${h.id}.jpg" alt=""><div class="ofT"><span class="k">${esc(h.kind)}, for sale</span><h2>${esc(h.name)}</h2><p>${esc(h.text)}</p><p class="ofP">${esc(h.perk)}</p><div class="ofC"><b>${h.price.toLocaleString('en')}</b> credits<span>You have ${n.toLocaleString('en')}${ok ? '' : `, ${(h.price - n).toLocaleString('en')} more to go`}</span></div><div class="row"><button class="pri" id="ofYes"${ok ? '' : ' disabled'}>${ok ? 'Buy this house' : 'Not enough credits yet'}</button><button id="ofNo">Drive on</button></div></div>`;
+  const shut = () => { mode = 'race'; show('hud'); acc = 0; }; $('ofNo').onclick = shut; $('ofYes').onclick = () => { if (!career.spend(h.price)) return; (profile.homes ||= []).push(h.id); saveProfile(); shut(); cue([523, 659, 784, 1047], 0.5, 0.18, 0.09); if (audio && profile.sound) audio.music.sting(true); buzz(160); show3d.celebrate(car.pos, car.fw(_v), 10); flash(h.name + ' is yours', 2.6, 'Drive in, the gate is open'); };
+}
+function rent() { if (!owned('glasswater')) return; const d = Math.floor(Date.now() / 864e5); if (profile.rent === d) return; profile.rent = d; saveProfile(); career.spend(-1000); flash('+1,000 credits', 2, 'Glasswater, today'); }
+const rewindsFull = () => (owned('palmera') ? 4 : 3);
+const roam = (app.roam = new Roam({ car, city, scene, store, mount, flash: (...a) => flash(...a), get path() { return path; }, get race() { return race; }, skills, goHome, offer: saleCard, owned, homeId, estates, onRun, snap() { snapCam = true; acc = 0; wheel.set(0); }, shadows() { env.far.shadow.needsUpdate = true; probes.reset(); },
   onFinish({ t, m, isBest, old, next }) {
-    skills.bank(); const pay = career.award({ ev: null, medal: m, skill: skills.s.total, clean: race.hits === 0, downs: 0, beaten: 0 }), F = $('fin'); skills.reset(); profile.roamed = roam.dest === next.id ? TOUR[(TOUR.indexOf(next.id) + TOUR.length - 1) % TOUR.length] : profile.roamed; saveProfile(); if (env.p.night > 0.2 && m) show3d.celebrate(car.pos, car.fw(_v), 8); if (audio && profile.sound) audio.music.sting(m > 0); buzz(120);
+    skills.bank(); const pay = career.award({ ev: null, medal: m, skill: skills.s.total, clean: race.hits === 0, downs: 0, beaten: 0, roam: true }), F = $('fin'); skills.reset(); profile.roamed = roam.dest === next.id ? TOUR[(TOUR.indexOf(next.id) + TOUR.length - 1) % TOUR.length] : profile.roamed; saveProfile(); if (env.p.night > 0.2 && m) show3d.celebrate(car.pos, car.fw(_v), 8); if (audio && profile.sound) audio.music.sting(m > 0); buzz(120);
     F.style.setProperty('--m', ['#dfe6f5', '#d08a55', '#cfd6e2', '#ffc53d'][m]); F.innerHTML = `<b>${['Finished', 'Bronze', 'Silver', 'Gold'][m]} <i>${fmt(t)}</i></b><span>${isBest && old ? 'New best time. ' : ''}+${pay.total.toLocaleString('en')} credits</span><span>Next: ${esc(next.name)}</span>`; F.classList.add('on'); clearTimeout(F._t); F._t = setTimeout(() => F.classList.remove('on'), 5200);
   } }));
-const bigMap = new Map2($('map'), { roam, car, esc, fmt, parks: city.lots, fw: () => car.fw(new THREE.Vector3()), go(id, jump) { const home = id === 'home'; if (roam.live) roam.stop(''); if (jump && home) { openMap(false); goHome(); return; } if (jump) { openMap(false); $('fade').classList.add('on'); setTimeout(() => { startRoam(id, id); $('fade').classList.remove('on'); }, 420); return; } roam.aim(home ? null : id, home); openMap(false); flash(home ? 'Home' : PRESETS.find((t) => t.id === id).name, 1.4, 'Follow the blue line'); } });
+const bigMap = app.bigMap = new Map2($('map'), { roam, car, esc, fmt, parks: city.lots, fw: () => car.fw(new THREE.Vector3()), owned, go(id, jump) { const home = id[0] === '@' ? homeOf(id.slice(1)) : null; if (roam.live) roam.stop(''); if (jump && home && owned(home.id)) { openMap(false); goHome(home.id); return; } if (jump) { openMap(false); $('fade').classList.add('on'); setTimeout(() => { startRoam(home ? null : id, home ? home.id : id); $('fade').classList.remove('on'); }, 420); return; } roam.aim(home ? null : id, home ? home.id : false); openMap(false); flash(home ? home.name : PRESETS.find((t) => t.id === id).name, 1.4, 'Follow the blue line'); } });
 function openMap(on) { if (on) { if (!race?.roam || mode !== 'race' && mode !== 'paused') return; mode = 'paused'; show('map'); bigMap.open(); } else if (mode === 'paused') { mode = 'race'; show('hud'); } }
-$('mapX').onclick = () => openMap(false); $('pzMap').onclick = () => openMap(true); $('pzStop').onclick = () => { pause(false); roam.stop(); }; $('pzHome').onclick = () => { pause(false); roam.stop(''); goHome(); }; $('mRoam').onclick = () => { initAudio(); fillScreen(WEB && profile.full !== false); if (profile.intro === false || !showroom.ready) startRoam(); else { go('garage'); leaveHome(() => startRoam()); } };
+$('mapX').onclick = () => openMap(false); $('pzMap').onclick = () => openMap(true); $('pzStop').onclick = () => { pause(false); roam.stop(); }; $('pzHome').onclick = () => { pause(false); roam.stop(''); goHome(homeId()); }; $('mRoam').onclick = () => { initAudio(); fillScreen(WEB && profile.full !== false); estates.want(homeId()); if (profile.intro === false || !showroom.ready) fromHome(); else { go('garage'); leaveHome(fromHome); } };
+function fromHome() { // the drive in front of the house is shown once the house stands there
+  const t0 = performance.now(), F = $('fade').classList; F.add('on'); const wait = () => { if (estates.stands(homeId()) || performance.now() - t0 > 9000 || app.quick) { startRoam(); setTimeout(() => F.remove('on'), 120); } else setTimeout(wait, 80); }; setTimeout(wait, 260);
+}
 // the next corner on the blue line, on the same sign that warns of bends
 function roamSign(dt) { if ((signT -= dt) > 0) return; signT = 0.1; const E = $('turn'), I = roam.info(), t = I.turn; if (!t) { if (signOn) { signOn = 0; E.classList.remove('on', 'hot'); } return; } const key = `${t.side > 0 ? 'L' : 'R'}1`; if (E._k !== key) { E._k = key; E.firstElementChild.firstElementChild.setAttribute('d', SIGNS[1]); E.firstElementChild.style.transform = t.side > 0 ? 'scaleX(-1)' : ''; } set(E.children[1], Math.max(10, Math.round(t.d / 10) * 10) + ' m'); signOn = 1; E.className = (t.side > 0 ? 'l' : 'r') + (t.d < 45 ? ' on hot' : ' on'); }
 function cine(on) { document.body.classList.toggle('cine', on); $('bars').classList.toggle('on', on); }
@@ -1069,7 +1087,7 @@ function frame(now) {
   }
   tags(); if (mode !== 'race') { streaks.set(car.vel, 0); if ($('dmeter').className) $('dmeter').className = ''; }
   mpFrame(dt); if (mode !== 'race') updateAudio(mode === 'replay' ? lastInp : { throttle: leave.on ? leave.th : 0 }, dt);
-  city.update(dt, camera.position); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
+  estates.frame(dt, race?.roam && mode !== 'garage' ? car.pos : null, env.p.night); city.update(dt, camera.position); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
   const gar = mode === 'garage' && (showroom.ready || leave.on); U.fogP.value[2] = leave.on && leave.t > 0.4 ? 0.9 : gar ? 0 : env.p.night; U.fx.value[0] = gar ? 0 : env.p.wet; U.fx.value[1] = gar ? 0 : env.p.rain; // the hall is indoors
   wetPass.enabled = profile.quality === 'high' && !lite && !gar; show3d.update(dt, camera.position, gar ? null : camera.getWorldDirection(_v), renderer.domElement.height); bloom.strength = gar ? 0.26 : env.p.bloom * 1.15; rain.update(dt, camera.position, mode === 'race' ? car.vel : _d.set(0, 0, 0), !gar && camera.position.y > 0);
   const fu = finalPass.uniforms; fu.lift.value.fromArray(gar ? [0, 0, 0] : env.p.lift); fu.gain.value.fromArray(gar ? [1, 1, 1] : env.p.gain); fu.wetLens.value = env.p.rain && mode === 'race' ? 0.85 : 0; fu.sat.value = gar ? 1.14 : env.p.sat || 1.14; fu.con.value = gar ? 0.22 : env.p.con ?? 0.26; fu.px.value.set(0.75 / (innerWidth * renderer.getPixelRatio()), 0.75 / (innerHeight * renderer.getPixelRatio()));

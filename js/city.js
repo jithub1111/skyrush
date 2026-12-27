@@ -26,7 +26,7 @@ export class City {
     this.scene = scene; this.group = new THREE.Group(); scene.add(this.group); this.near = 900; this.fine = 130; // props are drawn out to `near`, in full detail out to `fine`
     this.lots = new Uint8Array(4 * N * N * 4); const lt = new THREE.DataTexture(this.lots, 2 * N, 2 * N); this.plan(); lt.needsUpdate = true;
     const G = 26000, ground = new THREE.Mesh(new THREE.PlaneGeometry(G, G, 64, 64), groundMaterial(HALF, asphaltTex(), lt));
-    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; ground.receiveShadow = true; this.group.add(ground); // just under street-level tracks so they always draw on top
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; ground.receiveShadow = true; this.group.add(ground); this.ground = ground; // just under street-level tracks so they always draw on top
     this.hills();
     this.mats = { bld: facadeMaterial(), part: partMaterial(), metal: partMaterial({ roughness: 0.5, metalness: 0.5 }), ad: adMaterial(), prop: propMaterial(), glo: glowMaterial(), leaf: leafMaterial(), bark: new THREE.MeshStandardMaterial({ color: '#4a3d30', roughness: 0.95 }) };
     const bx = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -41,6 +41,12 @@ export class City {
     for (const k of ['shelter', 'bench', 'planter', 'kiosk', 'cafe']) this.lo[k] = this.geo[k];
     this.marks = new Landmarks(this.group); this.tiles = []; this.sets = {}; this.baking = () => false; this.traffic = this.makeTraffic();
     this.cull(null);
+  }
+  holes(L) { // L: squares [x, z, half] cut out of the ground, for houses that bring their own ground with cellars and pools. null: whole again
+    if (this.cut === L) return; this.cut = L; this.flat ||= this.ground.geometry; if (this.ground.geometry !== this.flat) this.ground.geometry.dispose(); this.ground.geometry = this.flat; if (!L?.length) return;
+    const G = 13000, step = 2 * G / 64, X = new Set(), Z = new Set(); for (let i = 0; i <= 64; i++) { X.add(-G + i * step); Z.add(-G + i * step); } for (const [x, z, r] of L) { X.add(x - r).add(x + r); Z.add(z - r).add(z + r); } const A = [...X].sort((a, b) => a - b), B = [...Z].sort((a, b) => a - b), n = B.length, P = [], N = [], T = [], I = []; // the plane lies in x and y and is turned over, so y is -z
+    for (const x of A) for (const z of B) { P.push(x, -z, 0); N.push(0, 0, 1); T.push(x / 100, -z / 100); } for (let i = 0; i < A.length - 1; i++) for (let j = 0; j < n - 1; j++) { const x = (A[i] + A[i + 1]) / 2, z = (B[j] + B[j + 1]) / 2; if (L.some(([a, b, r]) => Math.abs(x - a) < r && Math.abs(z - b) < r)) continue; const q = i * n + j; I.push(q, q + 1, q + n, q + 1, q + n + 1, q + n); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); this.ground.geometry = g;
   }
   hills() {
     const A = 220, R = 26, pos = [], col = [], idx = [], c = new THREE.Color(), r = rng(9); const ph = Array.from({ length: 12 }, () => r() * 6.28);

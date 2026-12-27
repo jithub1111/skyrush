@@ -1,5 +1,5 @@
 // The city map of free roam: the small one that turns with the car, and the big one where the next place is chosen.
-import { TOUR, HOME, roamTrack } from './roam.js';
+import { TOUR, HOMES, homeOf, roamTrack } from './roam.js';
 import { road } from './roads.js';
 const COL = ['#ff7a2a', '#ff4d6d', '#ffc53d', '#3df59a', '#36c5ff', '#b18cff', '#ff8fd0', '#8ee06a'], F = '"Chakra Petch", system-ui, sans-serif', lines = {};
 export const color = (id) => COL[TOUR.indexOf(id) % COL.length];
@@ -20,7 +20,8 @@ export function small(g, S, roam, car, fw, others, parks) {
   if (roam.gps && !roam.live) { const l = roam.gps; g.lineWidth = 7; g.strokeStyle = '#2aa8ff'; g.beginPath(); for (let i = roam.at, n = 0; i < l.length; i += 3, n++) n ? g.lineTo(X(l[i].x), Y(l[i].z)) : g.moveTo(X(l[i].x), Y(l[i].z)); g.stroke(); }
   g.fillStyle = 'rgba(214,222,240,.75)'; for (const o of others) { g.beginPath(); g.arc(X(o.pos.x), Y(o.pos.z), 4, 0, 7); g.fill(); }
   // the goal, kept on the rim when it is further away
-  const G = roam.home ? HOME : roam.road.in, gx = X(G.x), gy = Y(G.z), ca = Math.cos(a), sa = Math.sin(a); let ux = gx * ca - gy * sa, uy = gx * sa + gy * ca + c * 0.22; const l = Math.hypot(ux, uy), m = c - 24; if (l > m) { ux *= m / l; uy *= m / l; } g.setTransform(1, 0, 0, 1, 0, 0); if (!roam.live) { if (roam.home) house(g, c + ux, c + uy, 1); else pin(g, c + ux, c + uy, 12, color(roam.dest), String(TOUR.indexOf(roam.dest) + 1), false); }
+  for (const h of HOMES) if (!roam.live && Math.abs(h.cx - P.x) < reach + 60 && Math.abs(h.cz - P.z) < reach + 60) { g.save(); g.translate(X(h.cx), Y(h.cz)); g.rotate(-a); house(g, 0, 0, 0.9, roam.x.owned(h.id) ? '#ffc53d' : '#8fd8ff'); g.restore(); }
+  const G = roam.home ? homeOf(roam.home).street : roam.road.in, gx = X(G.x), gy = Y(G.z), ca = Math.cos(a), sa = Math.sin(a); let ux = gx * ca - gy * sa, uy = gx * sa + gy * ca + c * 0.22; const l = Math.hypot(ux, uy), m = c - 24; if (l > m) { ux *= m / l; uy *= m / l; } g.setTransform(1, 0, 0, 1, 0, 0); if (!roam.live) { if (roam.home) house(g, c + ux, c + uy, 1); else pin(g, c + ux, c + uy, 12, color(roam.dest), String(TOUR.indexOf(roam.dest) + 1), false); }
   if (roam.live) { const n = T[roam.x.race.order[roam.x.race.next]].p; let nx = X(n.x), ny = Y(n.z), vx = nx * ca - ny * sa, vy = nx * sa + ny * ca + c * 0.22; const q = Math.hypot(vx, vy); if (q > m) { vx *= m / q; vy *= m / q; } g.fillStyle = '#3df59a'; g.beginPath(); g.arc(c + vx, c + vy, 8, 0, 7); g.fill(); }
   arrow(g, c, c * 1.22, 0, 1); g.restore(); g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 3; g.beginPath(); g.arc(c, c, c - 3, 0, 7); g.stroke();
 }
@@ -28,7 +29,7 @@ export function small(g, S, roam, car, fw, others, parks) {
 // the big map
 export class Map2 {
   constructor(el, api) { this.el = el; this.api = api; this.c = el.querySelector('canvas'); this.sel = null; this.c.addEventListener('click', (e) => { const r = this.c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * this.c.width, y = (e.clientY - r.top) / r.height * this.c.height; let b = null, bd = 60 * this.k; for (const q of this.spots) { const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; b = q; } } if (b) { this.pick(b.id); } }); }
-  open() { const r = this.api.roam; this.pick(r.home ? 'home' : r.dest); }
+  open() { const r = this.api.roam; this.pick(r.home ? '@' + r.home : r.dest); }
   pick(id) { this.sel = id; this.draw(); this.panel(); }
   draw() {
     const roam = this.api.roam, c = this.c, S = (c.width = c.height = 1000), g = c.getContext('2d'), k = (this.k = Math.max(1, Math.min(1.6, 620 / (c.getBoundingClientRect().width || 620)))), W = 4240, Z = S / W, X = (x) => (W / 2 + 270 - x) * Z, Y = (z) => (W / 2 + 90 - z) * Z, best = roam.best; this.spots = [];
@@ -38,12 +39,12 @@ export class Map2 {
     for (const id of TOUR) if (id !== this.sel) stroke(id, 3.2, color(id), 0.42); if (TOUR.includes(this.sel)) { stroke(this.sel, 13, '#05080f'); stroke(this.sel, 7, color(this.sel)); }
     if (roam.gps && !roam.live) { const l = roam.gps; g.lineWidth = 6; g.strokeStyle = '#2aa8ff'; g.beginPath(); for (let i = roam.at; i < l.length; i += 4) g.lineTo(X(l[i].x), Y(l[i].z)); g.stroke(); }
     TOUR.forEach((id, n) => { const w = roamTrack(id), [x, , z] = w.start?.pos || [0, 0, 0], q = { id, x: X(x), y: Y(z) }; for (const o of this.spots) if (Math.hypot(o.x - q.x, o.y - q.y) < 35 * k) q.x += 35 * k; this.spots.push(q); const m = best[id]?.m || 0; pin(g, q.x, q.y, (id === this.sel ? 19 : 14) * k, color(id), String(n + 1), id === this.sel); if (m) { g.fillStyle = ['', '#d08a55', '#cfd6e2', '#ffc53d'][m]; g.strokeStyle = '#05080f'; g.lineWidth = 2.5; g.beginPath(); g.arc(q.x + 13 * k, q.y - 13 * k, 6.5 * k, 0, 7); g.fill(); g.stroke(); } });
-    const h = { id: 'home', x: X(HOME.x), y: Y(HOME.z - 50) }; this.spots.push(h); house(g, h.x, h.y, (this.sel === 'home' ? 1.5 : 1.1) * k, this.sel === 'home' ? '#ffc53d' : '#fff'); const P = this.api.car.pos, f = this.api.fw(); arrow(g, X(P.x), Y(P.z), Math.atan2(-f.x, f.z), 1.05 * k);
+    for (const w of HOMES) { const h = { id: '@' + w.id, x: X(w.cx), y: Y(w.cz) }, on = this.sel === h.id, own = this.api.owned(w.id); this.spots.push(h); house(g, h.x, h.y, (on ? 1.6 : own ? 1.2 : 1) * k, own ? '#ffc53d' : '#8fd8ff'); if (on) { g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(h.x, h.y, 26 * k, 0, 7); g.stroke(); } } const P = this.api.car.pos, f = this.api.fw(); arrow(g, X(P.x), Y(P.z), Math.atan2(-f.x, f.z), 1.05 * k);
   }
   panel() {
-    const { roam, esc, fmt } = this.api, id = this.sel, b = this.el.querySelector('.mpInfo'), home = id === 'home', t = home ? null : roamTrack(id), B = home ? null : roam.best[id], medals = ['', 'Bronze', 'Silver', 'Gold'], won = TOUR.filter((i) => roam.best[i]?.m === 3).length;
-    b.innerHTML = home ? `<h2>Your house</h2><p class="muted">Drive there and stop in the ring of light to go in.</p>` : `<div class="k" style="color:${color(id)}">Track ${TOUR.indexOf(id) + 1} of ${TOUR.length}</div><h2>${esc(t.name)}</h2><p class="muted">${(length(id) / 1000).toFixed(1)} km${B ? `. Best ${fmt(B.t)}${B.m ? ', ' + medals[B.m].toLowerCase() : ''}` : '. Not driven yet'}</p>`;
-    b.insertAdjacentHTML('beforeend', `<div class="row"><button class="pri" data-a="go">Show me the way</button><button data-a="jump">Go there now</button></div><p class="muted small">${won} of ${TOUR.length} gold medals in free roam</p>`);
+    const { roam, esc, fmt } = this.api, id = this.sel, b = this.el.querySelector('.mpInfo'), home = id[0] === '@' ? homeOf(id.slice(1)) : null, own = home && this.api.owned(home.id), t = home ? null : roamTrack(id), B = home ? null : roam.best[id], medals = ['', 'Bronze', 'Silver', 'Gold'], won = TOUR.filter((i) => roam.best[i]?.m === 3).length;
+    b.innerHTML = home ? `<img src="./models/homes/${home.id}.jpg" alt=""><div class="k" style="color:${own ? '#ffc53d' : '#8fd8ff'}">${own ? 'Your house' : `For sale, ${home.price.toLocaleString('en')} credits`}</div><h2>${esc(home.name)}</h2><p class="muted">${esc(home.perk)}. ${own ? 'Drive in and stop in the ring of light to go inside.' : 'Stop at the gate to buy it.'}</p>` : `<div class="k" style="color:${color(id)}">Track ${TOUR.indexOf(id) + 1} of ${TOUR.length}</div><h2>${esc(t.name)}</h2><p class="muted">${(length(id) / 1000).toFixed(1)} km${B ? `. Best ${fmt(B.t)}${B.m ? ', ' + medals[B.m].toLowerCase() : ''}` : '. Not driven yet'}</p>`;
+    b.insertAdjacentHTML('beforeend', `<div class="row"><button class="pri" data-a="go">Show me the way</button><button data-a="jump">${own ? 'Go inside' : 'Go there now'}</button></div><p class="muted small">${home ? `${HOMES.filter((h) => this.api.owned(h.id)).length} of ${HOMES.length} houses are yours` : `${won} of ${TOUR.length} gold medals in free roam`}</p>`);
     b.querySelector('[data-a=go]').onclick = () => this.api.go(id, false); b.querySelector('[data-a=jump]').onclick = () => this.api.go(id, true);
   }
 }
