@@ -29,7 +29,7 @@ export function setupApp({ web, site, profile, lobby }) {
 async function allCars() {
   const note = $('mCars'), sw = navigator.serviceWorker; navigator.storage?.persist?.().catch(() => {}); await sw.ready;
   sw.addEventListener('message', ({ data: d }) => { if (d?.cars === undefined) return; note.style.display = d.cars < d.of ? '' : 'none'; note.textContent = `Saving all cars on this device: ${Math.floor(d.cars / d.of * 100)}%`; });
-  const list = await (await fetch('models/list.json')).json(); setTimeout(async () => (await sw.ready).active?.postMessage({ keep: list }), 4000);
+  const list = Object.keys(await (await fetch('models/list.json')).json()); setTimeout(async () => (await sw.ready).active?.postMessage({ keep: list }), 4000);
 }
 
 function help(steps) {

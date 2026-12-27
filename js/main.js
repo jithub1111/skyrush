@@ -379,6 +379,9 @@ $('mCopy').onclick = async () => { try { await navigator.clipboard.writeText($('
 // ---------- garage ----------
 const garagePos = new THREE.Vector3(2600, 0.5, 2600);
 const showroom = new House(scene, env, garagePos);
+function openHouse(n = 0) { // fetches the garage; when that fails it tries again, sooner first and then once a minute
+  showroom.prepare().catch(() => { $('gWalk').querySelector('.w').textContent = n < 2 ? 'Your garage is loading again' : 'Your garage could not load yet. It keeps trying'; setTimeout(openHouse, [1500, 6000, 15000][n] || 60000, n + 1); });
+}
 showroom.onready = () => { $('gWalk').classList.remove('wait'); if (mode === 'garage') renderGarage(); }; $('gWalk').classList.add('wait');
 // the cars on display: five places in the garage and three on the roof. '' stays empty; a place that was never chosen gets one of the first cars that is not shown yet
 const PLACES = ['Left, at the back', 'Left, middle', 'Left, at the front', 'Right, middle', 'Right, at the front', 'Rooftop, left', 'Rooftop, middle', 'Rooftop, right'];
@@ -1135,7 +1138,7 @@ env.set(profile.time && SKIES[profile.time] ? profile.time : 'day');
 loadTrack(PRESETS[2]);
 camera.position.set(0, 120, -500);
 await Promise.race([ready, new Promise((r) => setTimeout(r, installed() ? 9000 : 1500))]); if (modelReady(carSpec) && carMesh.userData.lite) rebuildCar();
-$('loading').remove(); setTimeout(() => showroom.prepare(), 3000); CARS.reduce((p, c) => p.then(() => loadLite(c)).catch(() => {}), new Promise((r) => setTimeout(r, 1200))); director.bindPhoto(canvas, () => mode === 'photo');
+$('loading').remove(); setTimeout(openHouse, 3000); CARS.reduce((p, c) => p.then(() => loadLite(c)).catch(() => {}), new Promise((r) => setTimeout(r, 1200))); director.bindPhoto(canvas, () => mode === 'photo');
 go('menu'); mpHash(); if (globalThis.__toMp) go('mp');
 requestAnimationFrame(frame);
 window.__app = app; app.car = car; app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };

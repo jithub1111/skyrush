@@ -67,8 +67,11 @@ export class House {
   // ---------- fetching ----------
   prepare() {
     if (this.job) return this.job;
-    const get = (n) => fetch(DIR + n).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); }), part = (n) => get(n + '.json').then((j) => model(j, DIR));
-    return (this.job = Promise.all([get('plan.json'), part('hall'), part('out'), part('lift'), this.pic('lift_main', 0, 1), this.pic('hall_main', 0, 1), this.pic('hall_led', 0, 1), this.pic('out_main', 0, 1), ...['nero', 'calacatta', 'travertine', 'walnut'].map((n) => this.pic('tex/' + n))]).then(([plan, hall, out, lift]) => { this.plan = plan; this.build(hall.scene, out.scene, lift.scene); this.ready = true; this.setLook(this.look); this.capture(); if (this.car) this.dressCar(this.car); for (const s of this.side) if (s.mesh) this.dressCar(s.mesh); if (this.want) this.show(this.car, true); this.onready?.(); }).catch((e) => { this.job = null; console.warn('the house could not load', e); throw e; }));
+    const get = (n) => fetch(DIR + n, this.fresh ? { cache: 'reload' } : {}).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); }), part = (n) => get(n + '.json').then((j) => model(j, DIR));
+    return (this.job = Promise.all([get('plan.json'), part('hall'), part('out'), part('lift'), this.pic('lift_main', 0, 1), this.pic('hall_main', 0, 1), this.pic('hall_led', 0, 1), this.pic('out_main', 0, 1), ...['nero', 'calacatta', 'travertine', 'walnut'].map((n) => this.pic('tex/' + n))]).then(([plan, hall, out, lift]) => { for (const k of ['hall', 'out', 'lift', 'suite', 'roof']) if (!plan.light[k]) throw new Error('an old plan, without ' + k); this.plan = plan; this.build(hall.scene, out.scene, lift.scene); this.ready = true; this.setLook(this.look); this.capture(); if (this.car) this.dressCar(this.car); for (const s of this.side) if (s.mesh) this.dressCar(s.mesh); if (this.want) this.show(this.car, true); this.onready?.(); }).catch((e) => { this.job = null; this.fresh = true; this.empty(); console.warn('the house could not load', e); throw e; }));
+  }
+  empty() { // back to nothing after a load that failed half way, so the next try starts clean
+    this.ready = false; this.group.clear(); this.cab.clear(); this.group.add(this.cab); this.group.removeFromParent(); this.scene.add(this.group); this.group.position.copy(this.pos); this.uG.value.copy(this.pos); this.group.visible = false; this.mats = {}; this.lit = []; this.nodes = {}; this.side = []; this.fires = []; this.floors = []; this.floorU = this.plan = this.env = this.carEnv = null;
   }
   prepareUp() { // the rooms upstairs come after the garage, or when the lift is called
     if (this.jobUp) return this.jobUp;
@@ -94,7 +97,7 @@ export class House {
   get y0() { return [0, UP, TOP][this.level]; }
   envAt(x, z) { const L = this.byLift(0, -0.9); return this.riding && Math.hypot(x - L.x, z - L.z) < 1.05 ? this.cabEnv : this.level > 1 ? this.topEnv || this.outEnv : Math.abs(z) > 10.6 ? this.outEnv : !this.level ? this.env : x < -7 ? this.envL : this.envR; }
   pic(n, linear = 0, once = 0) { // a picture, fetched once; resolves when it is there
-    const P = (this.pics ||= {}); if (P[n]) return P[n].job; const p = (P[n] = {}); return (p.job = new THREE.TextureLoader().loadAsync(`${DIR}${n}.webp`).then((t) => { t.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = once ? 1 : PHONE ? 4 : 8; if (once) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; } else t.wrapS = t.wrapT = THREE.RepeatWrapping; return (p.t = t); }));
+    const P = (this.pics ||= {}); if (P[n]) return P[n].job; const p = (P[n] = {}); return (p.job = new THREE.TextureLoader().loadAsync(`${DIR}${n}.webp`).then((t) => { t.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = once ? 1 : PHONE ? 4 : 8; if (once) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; } else t.wrapS = t.wrapT = THREE.RepeatWrapping; return (p.t = t); }).catch((e) => { delete P[n]; throw e; }));
   }
   span(m, slot, n, k, linear = 0) { // lays picture n on material m, k metres to a side
     const key = (m.userData.want ||= {}); key[slot] = n; if (!n) { if (m[slot]) { m[slot] = null; m.needsUpdate = true; } return; }
