@@ -37,7 +37,7 @@ export class Net {
   of(peer) { return this.room?.peers().find((p) => p.peer === peer)?.presence; }
   open() { const m = new Map(); for (const p of this.all()) { const r = p.presence.r; if (!p.sameTab && CODE.test(r)) { const o = m.get(r) || { code: r, n: 0, name: '', j: 1e16 }; o.n++; const j = this.rank(p); if (j < o.j) { o.j = j; o.name = clean(p.presence.n); } m.set(r, o); } } return [...m.values()].filter((o) => o.n < MAX); }
   join(code, first) { this.leave(); this.code = code; this.off = 0; this.syncs = []; this.first = null; this.put({ r: code, j: first ? 0 : Date.now(), l: 0, f: null, s: null }); this.room?.enter?.(code); this.on('room'); }
-  leave() { if (this.code) this.put({ r: null, j: null, k: null, g: null, e: null, s: null, f: null, l: null, a: null, h: null, b: null, x: null, o: null }); if (this.code) this.room?.exit?.(); this.code = null; this.on('room'); }
+  leave() { if (this.code) this.put({ r: null, j: null, k: null, g: null, e: null, s: null, f: null, l: null, a: null, h: null, b: null, x: null, o: null, ci: null, v: null }); if (this.code) this.room?.exit?.(); this.code = null; this.on('room'); }
   peersChanged(c) {
     const now = this.now(); for (const p of c.updated.concat(c.joined)) if (!p.sameTab) { const T = p.presence.T; if (this.seen.get(p.peer)?.T !== T) this.seen.set(p.peer, { T, at: now }); }
     for (const p of c.left) this.seen.delete(p.peer);

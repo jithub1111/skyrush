@@ -72,7 +72,8 @@ export class Roam {
   }
   // over the finish without the clock, or with a gate missed: the track is behind you all the same, so the blue line goes on to the next one
   over(near, on) { const p = this.x.path, was = this.seen; if (near < 0 || !on) return; this.seen = near; if (was != null && was <= p.finish && near > p.finish && near - was < 150 && !this.home && !this.job && this.dest === p.track.id) this.onward('No time this lap'); }
-  onward(why) { const id = Roam.next(this.dest); this.aim(id); this.x.flash(`Next: ${track(id).name}`, 2, why); }
+  after(id) { const g = this.x.goal?.(); return g && g !== id ? g : Roam.next(id); } // where to go when a track is done: where the friends are heading, or the next one on the tour
+  onward(why) { const id = this.after(this.dest); this.aim(id); this.x.flash(`Next: ${track(id).name}`, 2, why); }
   missed() { const race = this.x.race, p = this.x.path; if (!this.live || race.idx <= p.finish + 6 || race.order[race.next] === p.finish || this.x.car.contacts < 2) return; this.stop(''); this.onward('A gate was missed, so no time'); }
   goal() { if (this.home) { const h = homeOf(this.home).street; return { x: h.x, z: h.z }; } const w = (this.ready?.R || (this.job ? road(track(this.dest)) : this.road)).in; return w; }
   navigate(near, on) {
@@ -102,17 +103,17 @@ export class Roam {
     else for (let n = 0; n < 9 && !best; n++) { const i = Math.round(P.x / 100) + [0, 0, 1, -1, 0, 1, -1, 1, -1][n], j = Math.round(P.z / 100) + [0, 1, 0, 0, -1, 1, 1, -1, -1][n]; if (this.streets.free(false, i, j) && nearestSample(this.x.path, _v.set(i * 100, 0.5, j * 100 + 30)) < 0) best = { x: i * 100, z: j * 100 + 30, h: 0 }; }
     best ||= homeOf('vista').street; this.put(best); this.x.flash('Back on the street', 0.9);
   }
-  put({ x, z, h, lot }, speed = 0) { const side = lot ? 0 : 2.2; this.x.car.reset(_v.set(x - Math.cos(h) * side, 0.9, z + Math.sin(h) * side), _q.setFromAxisAngle(new V3(0, 1, 0), h), speed); this.x.snap(); this.gps = null; this.gpsT = 0; this.was = null; this.at = 0; }
+  put({ x, z, h, lot, side = lot ? 0 : 2.2 }, speed = 0) { this.x.car.reset(_v.set(x - Math.cos(h) * side, 0.9, z + Math.sin(h) * side), _q.setFromAxisAngle(new V3(0, 1, 0), h), speed); this.x.snap(); this.gps = null; this.gpsT = 0; this.was = null; this.at = 0; }
 
   // ---------- a timed run ----------
   begin() {
-    const race = this.x.race, p = this.x.path, id = this.dest, t = track(id); race.t = 0; race.live = true; race.next = 0; race.idx = race.lastCp = p.start; race.lapStart = 0; race.splits = []; race.lapTimes = []; race.hits = 0; race.s = {}; race.rewinds = this.x.owned('palmera') ? 4 : 3; race.prevAlong = null; race.lift = undefined; race.offT = race.stuckT = race.wrong = race.away = 0; this.x.skills.reset();
+    const race = this.x.race, p = this.x.path, id = this.dest, t = track(id); race.t = 0; race.live = true; race.next = 0; race.idx = race.lastCp = p.start; race.lapStart = 0; race.splits = []; race.lapTimes = []; race.hits = 0; race.s = {}; race.rewinds = race.crew ? 0 : this.x.owned('palmera') ? 4 : 3; // the others can not go back in time with you race.prevAlong = null; race.lift = undefined; race.offT = race.stuckT = race.wrong = race.away = 0; this.x.skills.reset();
     const B = this.best[id]; race.best = B?.t; race.bestSplits = B?.s || []; this.T ||= {}; race.T = this.T[id] ||= targets('time', buildPath(t), 1, 0); this.line.set(null); this.gps = null; this.live = id; this.x.onRun(true, t);
   }
   stop(why = 'Run stopped') { const race = this.x.race; if (!race.live) return; race.live = false; this.live = null; this.was = null; this.gpsT = 0; this.x.onRun(false); if (why) this.x.flash(why, 1.2); }
   finish() { // called instead of the results screen
     const race = this.x.race, id = this.live, t = race.t, m = medal(race.T, t), all = this.best, old = all[id], isBest = !old || t < old.t; race.live = false; this.live = null; this.was = null;
-    all[id] = { t: isBest ? t : old.t, m: Math.max(m, old?.m || 0), s: isBest ? race.splits : old.s }; this.x.store.set('roam', all); const next = Roam.next(id); this.aim(next); this.x.onRun(false); this.x.onFinish({ id, t, m, isBest, old, next: track(next) });
+    all[id] = { t: isBest ? t : old.t, m: Math.max(m, old?.m || 0), s: isBest ? race.splits : old.s }; this.x.store.set('roam', all); const next = this.after(id); this.aim(next); this.x.onRun(false); this.x.onFinish({ id, t, m, isBest, old, next: track(next) });
   }
 }
 const S0 = (R) => { const p = R._s ??= R.lead ? R.track.pieces.slice(0, R.lead).reduce((a, q) => a + (q.len || Math.abs(q.angle || 0) * Math.PI / 180 * (q.radius || 0)), 0) : 0; return p; };
