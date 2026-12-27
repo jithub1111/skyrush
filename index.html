@@ -95,6 +95,7 @@ section{margin-top:16px}
 .cine #hud .tl,.cine #hud .br,.cine #mini,.cine #touch,.cine #hint,.cine #evt,.cine #chain,.cine #pops,.cine #split,.cine #turn,.cine #draft{opacity:0!important;pointer-events:none!important}.cine #touch *{pointer-events:none!important}
 #rwd{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .15s;background:repeating-linear-gradient(0deg,rgba(160,220,255,.07) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 140px rgba(54,226,255,.4)}#rwd.on{opacity:1}#rwd b{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);font-size:34px;color:var(--cy)}
 #dmeter{position:absolute;left:0;top:0;display:flex;gap:4px;opacity:0;transition:opacity .25s;--c:#4fd8ff}#dmeter.on,#dmeter.fire{opacity:1}#dmeter i{display:block;width:44px;height:8px;margin-left:-3px;transform:translateX(-68px) skewX(-24deg);border-radius:2px;background:linear-gradient(90deg,var(--c) calc(var(--f,0)*100%),rgba(6,10,22,.62) calc(var(--f,0)*100%));box-shadow:0 0 0 1px rgba(255,255,255,.28)}#dmeter i:nth-child(2){--c:#ff9a2e}#dmeter i:nth-child(3){--c:#ff4fc0}#dmeter.s1 i:nth-child(1),#dmeter.s2 i:nth-child(-n+2),#dmeter.s3 i{box-shadow:0 0 0 1px #fff,0 0 14px var(--c)}#dmeter.fire i{animation:dfire .42s ease-out forwards}@keyframes dfire{30%{filter:brightness(2.4)}100%{transform:translateX(-68px) skewX(-24deg) scale(1.7,.2);opacity:0}}
+#news{position:fixed;left:50%;width:max-content;top:calc(10px + env(safe-area-inset-top));transform:translate(-50%,-130%);z-index:60;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 24px);padding:12px 16px;border-radius:14px;background:rgba(10,18,34,.94);border:1px solid rgba(54,226,255,.45);box-shadow:0 10px 40px rgba(0,0,0,.55);font-size:18px;font-weight:600;visibility:hidden;transition:transform .35s cubic-bezier(.2,.9,.3,1),visibility 0s .35s}#news.on{transform:translate(-50%,0);visibility:visible;transition:transform .35s cubic-bezier(.2,.9,.3,1)}#news button{min-height:44px;white-space:nowrap;flex:none}
 #pops{position:absolute;left:50%;top:22%;transform:translateX(-50%);display:grid;gap:4px;justify-items:center;pointer-events:none}
 #pops div{animation:pop 2.1s ease-out forwards;font-size:22px;text-shadow:0 2px 10px rgba(0,0,0,.8);white-space:nowrap}#pops span{margin-left:10px;color:var(--cy);font-size:18px}
 @keyframes pop{0%{opacity:0;transform:translateY(12px) scale(.9)}12%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}
@@ -225,7 +226,7 @@ section{margin-top:16px}
 </head>
 <body>
 <div id="loading">Building the city…</div>
-<canvas id="gl"></canvas><div id="cut"></div>
+<canvas id="gl"></canvas><div id="cut"></div><div id="news" role="status"><span></span><button></button></div>
 
 <div id="menu" class="screen">
   <div class="wrap panel">
@@ -236,7 +237,7 @@ section{margin-top:16px}
       <button class="pri" data-go="career">Career<small id="mNext"></small></button>
       <button id="mRoam">Free roam<small>One city that joins every track</small></button>
       <button data-go="tracks">Quick race</button>
-      <button data-go="mp">Race with friends<small>Send a link. Race, or police against runners</small></button>
+      <button data-go="mp">Race with friends<small id="mMates">Send a link. Race, or police against runners</small></button>
       <button data-go="garage">Garage</button>
       <button data-go="editor">Track builder</button>
       <button data-go="settings">Settings</button>
@@ -268,7 +269,7 @@ section{margin-top:16px}
 </div></div>
 
 <div id="garage" class="screen"><div class="side panel">
-  <button class="pri" id="gLobby" style="display:none;width:100%;margin-bottom:10px">Back to the room</button>
+  <button class="pri" id="gLobby" style="display:none;width:100%;margin-bottom:10px">Back to the lobby</button>
   <section id="gNext" style="display:none"><div id="gRes" style="font-size:16px"></div>
     <div class="row" style="margin-top:10px"><button class="pri" id="gRace" style="flex:1;font-size:20px">Race again with this car</button><button id="gTracks">Choose another event</button></div><div class="row" style="margin-top:12px"><label>Time of day</label><div class="times"></div></div></section>
   <div class="row" style="justify-content:space-between"><h2 style="margin-top:4px">Garage<small id="gHouse" style="display:block;font-size:14px;font-weight:500;opacity:.7;letter-spacing:0"></small></h2><button class="sm" data-go="menu">Done</button></div>

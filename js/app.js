@@ -5,8 +5,8 @@ export const installed = () => navigator.standalone === true || ['fullscreen', '
 let ask = null, box = null;
 
 // web: running on the public website; site: its address
-export function setupApp({ web, site, profile }) {
-  const inst = $('mInst'), share = $('mShare'), url = web ? location.origin + location.pathname : site;
+export function setupApp({ web, site, profile, lobby }) {
+  const inst = $('mInst'), share = $('mShare'), home = web ? location.origin + location.pathname : site;
   if (web && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(() => installed() && allCars()).catch(() => {});
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; draw(); }); addEventListener('appinstalled', () => { ask = null; draw(true); });
   const draw = (done) => { inst.style.display = done || installed() ? 'none' : ''; }; draw();
@@ -17,7 +17,8 @@ export function setupApp({ web, site, profile }) {
       : ['Tap the <b>⋮</b> menu of Chrome, at the top right.', 'Choose <b>Add to Home screen</b>, then <b>Install</b>.', 'Open Skyrush from its new icon. It fills the whole screen.']);
   };
   share.onclick = async () => {
-    if (navigator.share) { try { await navigator.share({ title: 'Skyrush', text: 'Play Skyrush, a stunt racing game. It runs right from the link.', url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    const room = lobby?.(), url = room || home, text = room ? 'Race me in Skyrush. Tap the link and you are in my lobby.' : 'Play Skyrush, a stunt racing game. It runs right from the link.'; // with an open lobby, the link leads into it
+    if (navigator.share) { try { await navigator.share({ title: 'Skyrush', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     const say = (t) => { const s = share.querySelector('small'), o = s.dataset.o ||= s.textContent; s.textContent = t; clearTimeout(say.t); say.t = setTimeout(() => (s.textContent = o), 6000); };
     try { await navigator.clipboard.writeText(url); say('Link copied'); } catch { say(url); }
   };
