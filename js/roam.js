@@ -25,7 +25,7 @@ function beacon(color) {
 }
 
 export const placeOf = (id) => (id?.[0] === '!' ? turfSpot(id) : homeOf(id)); // a house, or the start of a race against a gang
-const ground = (P) => Land.height(P.x, P.z), outside = (P) => Math.max(Math.abs(P.x), Math.abs(P.z)) > 1650 && Land.at(P.x + Math.sign(P.x) * 60, P.z + Math.sign(P.z) * 60) !== null; // the streets in the hills are not at nought
+const ground = (P) => Land.height(P.x, P.z, null, P.y), outside = (P) => Math.max(Math.abs(P.x), Math.abs(P.z)) > 1650 && Land.at(P.x + Math.sign(P.x) * 60, P.z + Math.sign(P.z) * 60) !== null; // the streets in the hills are not at nought
 export class Roam {
   // x: what the game lets this mode see and do, see main.js
   constructor(x) { this.x = x; this.on = false; this.streets = new Streets(x.scene, x.city.mats.prop, null); this.line = new Line(x.scene); this.mark = beacon('#ffb43a'); this.sale = beacon('#2ad0ff'); x.scene.add(this.mark, this.sale); this.gps = null; this.at = 0; this.t = 0; this.dest = null; this.job = null; }
@@ -76,7 +76,7 @@ export class Roam {
       const c = q ? GANGS[q.e.gang].color : '#ffb43a'; if (this.ringOf !== c) { this.ringOf = c; this.mark.material.uniforms.c.value.set(c); } if (q) { const k = 1.5 + 0.06 * Math.sin(this.t * 3); this.mark.visible = true; this.mark.position.set(q.street.x, ground(q.street) + 1.4, q.street.z); this.mark.scale.set(k, 1.3, k); }
       if (this.met && (!q || q.id !== this.met || d0 > 18)) this.met = null; if (q && q.id !== this.met && d0 < 7 && car.speed < 4) { this.met = q.id; if (this.home === q.id) this.aim(null); this.x.duel.ask(q.e); return; } } else if (this.ringOf && this.ringOf !== '#ffb43a') { this.ringOf = '#ffb43a'; this.mark.material.uniforms.c.value.set('#ffb43a'); }
     // upside down, stuck or fallen: back on the street
-    race.flipT = car.speed < 2.5 && car.up(_v).y < 0.25 ? (race.flipT || 0) + dt : 0; if (race.flipT > 1.8) this.rescue(); if (P.y < -8) this.rescue(); this.wetT = Land.water(P.x, P.z) ? (this.wetT || 0) + dt : 0; if (this.wetT > 0.7) { this.wetT = 0; this.rescue(); } this.x.hills?.(dt, P); void inp;
+    race.flipT = car.speed < 2.5 && car.up(_v).y < 0.25 ? (race.flipT || 0) + dt : 0; if (race.flipT > 1.8) this.rescue(); if (P.y < -8) this.rescue(); this.wetT = Land.water(P.x, P.z, P.y) ? (this.wetT || 0) + dt : 0; if (this.wetT > 0.7) { this.wetT = 0; this.rescue(); } this.x.hills?.(dt, P); void inp;
   }
   // over the finish without the clock, or with a gate missed: the track is behind you all the same, so the blue line goes on to the next one
   over(near, on) { const p = this.x.path, was = this.seen; if (near < 0 || !on) return; this.seen = near; if (was != null && was <= p.finish && near > p.finish && near - was < 150 && !this.home && !this.job && this.dest === p.track.id) this.onward('No time this lap'); }

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as Land from './land.js';
+import { Bridge } from './bridge.js';
 import { noiseTex, COMMON, BUMP } from './citymats.js';
 import { asphaltTex } from './track.js';
 import { haloMaterial } from './props.js';
@@ -37,7 +38,8 @@ function groundMaterial(L) { // one program for all regions, what differs is in 
       .replace('#include <color_fragment>', `
       { vec3 P = vFogW + cameraPosition; vec2 p = vec2(dot(uTurn.xy, P.xz), dot(uTurn.zw, P.xz)); float px = max(length(fwidth(p)) * 0.7, 0.004), nk = clamp(0.02 / px, 0.0, 1.0); gN = vec2(0.0); gH = gW = 0.0; gR = 1.0; gE = vec3(0.0); vec3 c; float up = normalize(vNormal * mat3(viewMatrix)).y, wetK = 0.0;
         vec4 n0 = texture2D(uNoise, p / 2.7), n1 = texture2D(uNoise, p / 31.0 + 0.37), n2 = texture2D(uNoise, p / 410.0);
-        if (vR.z >= 0.0) { float e = abs(vR.y) - 6.0; if (e < 0.0) { c = road(p, vR.y, vR.z, 6.0, 0.0, px, n0, n1, n2, nk); wetK = 1.0; } else c = vec3(0.24, 0.205, 0.165) * (0.6 + 0.5 * n1.g + 0.4 * n0.r); }
+        if (vR.z >= 19999.0) { float e = abs(vR.y) - 9.0, al = vR.z - 20000.0; if (e < 0.0) { c = road(p, vR.y, al, 9.0, 2.0, px, n0, n1, n2, nk); wetK = 1.0; } else { c = vec3(0.30, 0.295, 0.28) * (0.7 + 0.5 * n1.g) * (0.9 + 0.2 * n0.r); c *= 1.0 - 0.5 * bx(fract(al / 6.0) * 6.0, 0.0, 0.06, px); } gE = c * vec3(1.0, 0.72, 0.46) * glow(e, al, 1.0) * 2.4 * uFogP.z; } // the bridge
+        else if (vR.z >= 0.0) { float e = abs(vR.y) - 6.0; if (e < 0.0) { c = road(p, vR.y, vR.z, 6.0, 0.0, px, n0, n1, n2, nk); wetK = 1.0; } else c = vec3(0.24, 0.205, 0.165) * (0.6 + 0.5 * n1.g + 0.4 * n0.r); }
         else {
           vec2 g = toGrid(p), n = floor(g / 100.0 + 0.5), f = floor(g / 100.0), o = g - n * 100.0, oa = abs(o); float ve = K(0, vec2(n.x, f.y)), he = K(1, vec2(f.x, n.y)), e = 999.0, kind = 0.0, d = 0.0, al = 0.0, x0 = 50.0; // the street next to this spot
           if (city(ve) > 0.5) { e = oa.x - HW(ve); kind = ve; d = o.x; al = g.y; x0 = oa.y; } if (city(he) > 0.5 && oa.y - HW(he) < e) { e = oa.y - HW(he); kind = he; d = o.y; al = g.x; x0 = oa.x; }
@@ -71,8 +73,8 @@ function groundMaterial(L) { // one program for all regions, what differs is in 
 }
 
 // ---------- houses, pines, rails: simple shapes with their colours in the corners. aE.x: takes the colour of the instance; aE.y: 1 window, 2 shines in its own colour after dark ----------
-function paint(g, color, tint = 0, em = 0) { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const n = g.attributes.position.count, c = new THREE.Color(color), a = new Float32Array(n * 3), e = new Float32Array(n * 2); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; e[i * 2] = tint; e[i * 2 + 1] = em; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('aE', new THREE.BufferAttribute(e, 2)); return g; }
-const box = (w, h, l, x, y, z, c, t, e) => paint(new THREE.BoxGeometry(w, h, l).translate(x, y + h / 2, z), c, t, e);
+export function paint(g, color, tint = 0, em = 0) { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const n = g.attributes.position.count, c = new THREE.Color(color), a = new Float32Array(n * 3), e = new Float32Array(n * 2); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; e[i * 2] = tint; e[i * 2 + 1] = em; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.setAttribute('aE', new THREE.BufferAttribute(e, 2)); return g; }
+export const box = (w, h, l, x, y, z, c, t, e) => paint(new THREE.BoxGeometry(w, h, l).translate(x, y + h / 2, z), c, t, e);
 function solidMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }), noise = noiseTex();
   m.onBeforeCompile = (sh) => { sh.uniforms.uNoise = { value: noise };
@@ -206,8 +208,8 @@ class Outland { // one region. Its group is turned to its place, so everything i
 
 // all the land outside the old city
 export class Outlands {
-  constructor(scene, city, phone) { this.city = city; this.all = Land.regions.map((L) => new Outland(scene, city, phone, L)); this.on = false; }
-  show(on) { for (const o of this.all) o.show(on); if (this.on === on) return; this.on = on; this.city.west(on); }
+  constructor(scene, city, phone) { this.scene = scene; this.city = city; this.all = Land.regions.map((L) => new Outland(scene, city, phone, L)); this.on = false; }
+  show(on) { for (const o of this.all) o.show(on); if (on) this.bridge ||= new Bridge(this.scene, this.all[1].gm, this.all[1].sm); if (this.bridge) this.bridge.group.visible = on; if (this.on === on) return; this.on = on; this.city.west(on); }
   ready(x, z) { for (const o of this.all) o.ready(x, z); }
-  update(cam, eye, budget = 2.5) { for (const o of this.all) o.update(cam, eye, budget); }
+  update(cam, eye, budget = 2.5) { for (const o of this.all) o.update(cam, eye, budget); if (this.on) this.bridge.update(cam); }
 }

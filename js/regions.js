@@ -57,6 +57,7 @@ function plots(L, i, j, zone, x) {
 const RN = { x0: 1700, x1: 7460, z0: -1700, z1: 1500 }, RS = { x0: 1700, x1: 9700, z0: -1500, z1: 1700 };
 // Goldcoast: hotels, a strip of neon, palms and a marina, on nearly level ground by the sea
 export const NORTH = {
+  free: (x, z) => z > 1160 && Math.abs(x - 3281) < 22, // the way up to the bridge
   id: 'north', REGION: RN, RING: { i0: 22, i1: 44, j0: -14, j1: 12, r: 3 }, DIST: { i0: 24, i1: 42, j0: -12, j1: 10 },
   LINKS: [-10, 0, 10], WEST: [-9, 0, 8], EAST: [-10, -5, 0, 5], ENDS: [30, 36],
   CANYONS: [{ id: 'eagle', name: 'Eagle Spine', from: [44, -9], to: [44, 8], via: [[4800, -980], [5500, -1130], [6200, -760], [6550, -50], [6250, 640], [5500, 880], [4800, 800]], amp: 215, n: 6, s: 1.9, top: 170 }],
@@ -68,6 +69,7 @@ export const NORTH = {
 };
 // Ironside with its works next to the city, and behind it the Old Quarter with its narrow houses and lanterns
 export const SOUTH = {
+  free: (x, z) => z < -1160 && Math.abs(x - 3309) < 22,
   id: 'south', REGION: RS, RING: { i0: 22, i1: 60, j0: -12, j1: 14, r: 3 }, DIST: { i0: 24, i1: 58, j0: -10, j1: 12 },
   LINKS: [-10, 0, 10], WEST: [-10, -1, 6, 12], EAST: [-10, -5, 0, 5, 10], ENDS: [29, 41, 53],
   CANYONS: [{ id: 'coffin', name: 'Coffin Bend', from: [60, -1], to: [60, 6], via: [[6420, -180], [7100, -340], [7600, 200], [7150, 760], [6450, 690]], amp: 165, n: 5, s: 0.9, top: 130 }, { id: 'wolfjaw', name: 'Wolfjaw Pass', from: [60, -10], to: [60, 12], via: [[6500, -1050], [7300, -1060], [8150, -900], [8720, 60], [8250, 1050], [7300, 1290], [6500, 1260]], amp: 160, n: 8, s: 2.6, top: 210 }],

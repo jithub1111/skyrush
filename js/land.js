@@ -2,6 +2,7 @@
 // region.js as if it lay in the west; here they are turned to their place, and streets, heights and ways are asked for in the metres of the world.
 import { makeRegion, B, X0, CELL, CHUNK, NQ, HALF, S, C, clamp, wrap, even, smooth } from './region.js';
 import { HEIGHTS, NORTH, SOUTH } from './regions.js';
+import { bridge, nearBridge, onBridge, pushBridge, EDGE } from './bay.js';
 export { B, X0, CELL, CHUNK, NQ, HALF };
 
 // t: quarter turns. out: from the world to the region, back: the other way; both also turn a direction. dir: a direction of the grid (0 +z, 1 +x, 2 -z, 3 -x) of the region in the world
@@ -9,8 +10,10 @@ const TURN = [{ out: (x, z) => [x, z], back: (x, z) => [x, z], h: 0, dir: 0 }, {
 const settle = (cfg, t) => Object.assign(makeRegion(cfg), { turn: TURN[t], t });
 export const regions = [settle(HEIGHTS, 0), settle(NORTH, 1), settle(SOUTH, 2)], [heights, north, south] = regions;
 const Zn = [NORTH.REGION.z0, NORTH.REGION.z1], Zs = [SOUTH.REGION.z0, SOUTH.REGION.z1], Zh = [HEIGHTS.REGION.z0, HEIGHTS.REGION.z1];
-// the region a point of the world lies in, or null in the old city and out at sea. The outer edge is not looked at
-export function at(x, z) { if (x > X0) return z > Zh[0] && z < Zh[1] ? heights : null; if (z > X0) return -x > Zn[0] && -x < Zn[1] ? north : null; if (z < -X0) return x > Zs[0] && x < Zs[1] ? south : null; return null; }
+// the sea with the bridge, as far as the rest of the game asks about regions
+const same = (x, z) => [x, z], bay = { id: 'bay', t: 0, turn: TURN[0], toWorld: same, toGrid: same, street: () => 0, inside: () => true, height: (x, z, n) => { n?.set(0, 1, 0); return 0; }, water: (x) => x < -1800, nearCanyon: () => null, onCanyon: () => null, push() {} }, sea = (x, z) => x < -1500 && x > -2900 && Math.abs(z) < 3800 && (x < -1700 || Math.abs(z) > X0);
+// the region a point of the world lies in, or null in the old city. The outer edge is not looked at
+export function at(x, z) { if (sea(x, z)) return bay; if (x > X0) return z > Zh[0] && z < Zh[1] ? heights : null; if (z > X0) return -x > Zn[0] && -x < Zn[1] ? north : null; if (z < -X0) return x > Zs[0] && x < Zs[1] ? south : null; return null; }
 const onGrid = (x, z) => at(x, z);
 export function toWorld(gx, gz) { const r = onGrid(gx, gz); return r ? r.turn.back(...r.toWorld(...r.turn.out(gx, gz))) : [gx, gz]; }
 export function toGrid(x, z) { const r = at(x, z); return r ? r.turn.back(...r.toGrid(...r.turn.out(x, z))) : [x, z]; }
@@ -20,20 +23,23 @@ export function street(ax, line, k) {
   return r.t === 1 ? (ax ? north.street(0, line, -k - 1) : north.street(1, -line, k)) : ax ? south.street(0, -line, k) : south.street(1, line, -k - 1);
 }
 export const isMain = (ax, line, k) => street(ax, line, k) >= 2;
+const ground = (x, z, n) => { const r = at(x, z); if (!r) { n?.set(0, 1, 0); return 0; } const p = r.turn.out(x, z), y = r.height(p[0], p[1], n); if (n && r.t) { const q = r.turn.back(n.x, n.z); n.x = q[0]; n.z = q[1]; } return y; };
+export const theBridge = () => bridge({ toWorld, height: ground }); theBridge();
 export const inside = (x, z) => { const r = at(x, z); return !!r && r.inside(...r.turn.out(x, z)); };
-// height of the ground, and its slope in `n` if given
-export function height(x, z, n) { const r = at(x, z); if (!r) { n?.set(0, 1, 0); return 0; } const p = r.turn.out(x, z), y = r.height(p[0], p[1], n); if (n && r.t) { const q = r.turn.back(n.x, n.z); n.x = q[0]; n.z = q[1]; } return y; }
-export const water = (x, z) => { const r = at(x, z); return !!r && r.water(...r.turn.out(x, z)); };
+// height of the ground, and its slope in `n` if given. py: how high the one who asks is; under the bridge the ground counts, not the deck
+export function height(x, z, n, py = 1e9) { const b = onBridge(x, z); if (!b || py < b.y - 2.5) return ground(x, z, n); const y = ground(x, z, n); if (y > b.y) return y; n?.set(-b.g * S(b.q.h), 1, -b.g * C(b.q.h)).normalize(); return b.y; }
+export const water = (x, z, py = 1e9) => { const r = at(x, z); if (!r || !r.water(...r.turn.out(x, z))) return false; const b = r === bay && onBridge(x, z); return !b || py < b.y - 2.5; };
 const homes = new Map(regions.flatMap((r) => r.canyonIds.map((id) => [id, r]))), roads = {}, node = (r, [i, j]) => (r.t === 1 ? [-j, i] : r.t ? [j, -i] : [i, j]);
 export const junction = (id, p) => node(regions.find((r) => r.id === id), p); // a junction of a region as a junction of the world
 export const canyonIds = [...homes.keys()];
 // the middle of a canyon road, one point a metre: { x, z, y, h (heading), b (bank), k (curve), r (rail) }. out: the direction in which it leaves the highway
-export function canyon(id) { if (roads[id]) return roads[id]; const r = homes.get(id), L = r.canyon(id); if (!r.t) return (roads[id] = Object.assign(L, { out: 1 })); return (roads[id] = Object.assign(L.map((p) => { const q = r.turn.back(p.x, p.z); return { ...p, x: q[0], z: q[1], h: wrap(p.h - r.turn.h) }; }), { id, name: L.name, W: L.W, from: node(r, L.from), to: node(r, L.to), out: (1 + r.turn.dir) % 4 })); }
-export function nearCanyon(x, z, reach) { const r = at(x, z), b = r && r.nearCanyon(...r.turn.out(x, z), reach); return b ? { L: canyon(b.L.id), i: b.i, d: b.d } : null; }
-export function onCanyon(x, z, reach) { const r = at(x, z), b = r && r.onCanyon(...r.turn.out(x, z), reach); return b ? { y: b.y, s: b.s, L: canyon(b.L.id), i: b.i, q: canyon(b.L.id)[b.i] } : null; }
+export function canyon(id) { if (id === 'bay') return theBridge(); if (roads[id]) return roads[id]; const r = homes.get(id), L = r.canyon(id); if (!r.t) return (roads[id] = Object.assign(L, { out: 1 })); return (roads[id] = Object.assign(L.map((p) => { const q = r.turn.back(p.x, p.z); return { ...p, x: q[0], z: q[1], h: wrap(p.h - r.turn.h) }; }), { id, name: L.name, W: L.W, from: node(r, L.from), to: node(r, L.to), out: (1 + r.turn.dir) % 4 })); }
+export function nearCanyon(x, z, reach) { const o = nearBridge(x, z, reach); if (o) return o; const r = at(x, z), b = r && r.nearCanyon(...r.turn.out(x, z), reach); return b ? { L: canyon(b.L.id), i: b.i, d: b.d } : null; }
+export function onCanyon(x, z, reach) { const o = onBridge(x, z, reach === undefined ? undefined : Math.max(reach, EDGE)); if (o) return { y: o.y, s: o.s, L: o.L, i: o.i, q: o.q }; const r = at(x, z), b = r && r.onCanyon(...r.turn.out(x, z), reach); return b ? { y: b.y, s: b.s, L: canyon(b.L.id), i: b.i, q: canyon(b.L.id)[b.i] } : null; }
 const _p = { x: 0, y: 0, z: 0 };
-export function push(P, set, cb) { const r = at(P.x, P.z); if (!r) return; if (!r.t) { r.push(P, set, cb); return; } const p = r.turn.out(P.x, P.z); _p.x = p[0]; _p.y = P.y; _p.z = p[1]; r.push(_p, (x, y, z) => { const q = r.turn.back(x, z); return set(q[0], y, q[1]); }, cb); }
+export function push(P, set, cb) { if (pushBridge(P, set, cb)) return; const r = at(P.x, P.z); if (!r) return; if (!r.t) { r.push(P, set, cb); return; } const p = r.turn.out(P.x, P.z); _p.x = p[0]; _p.y = P.y; _p.z = p[1]; r.push(_p, (x, y, z) => { const q = r.turn.back(x, z); return set(q[0], y, q[1]); }, cb); }
 const LEAPS = regions.flatMap((r) => r.LEAPS.map((l) => ({ ...l, a: node(r, l.a), b: node(r, l.b), da: (l.da + r.turn.dir) % 4, db: (l.db + r.turn.dir) % 4 })));
+{ const L = theBridge(), len = L.length * 0.62; for (const sg of [1, -1]) LEAPS.push({ a: sg > 0 ? L.from : L.to, da: 3, b: sg > 0 ? L.to : L.from, db: 1, len, id: 'bay', sg }); }
 
 // ---------- the way there, over all streets old and new ----------
 const DIR = [[0, 1], [1, 0], [0, -1], [-1, 0]], old = (ax, line, k) => Math.abs(line) <= 15 && k >= -16 && k < 16;
@@ -47,6 +53,9 @@ export function snap(x, z, h = null) {
 const segKey = (ax, line, k) => (ax ? 1e6 : 0) + (line + 50) * 1000 + k + 50;
 // from { x, z, h }, to { x, z, h or null }: [{ x, y, z, h, d }] every two metres or so. shut: stretches of the old city that a race track lies across. plain: no lane, for laying out races
 export function wayTo(from, to, shut = null, { R = 11, plain = false, main = false } = {}) {
+  const tc = plain ? null : nearCanyon(to.x, to.z, 12); if (tc && tc.i > 60 && tc.i < tc.L.length - 60) { // to a place on a canyon road or the bridge: up to one of its ends, then along it
+    const L = tc.L, f = nearCanyon(from.x, from.z, 30); let best = null; const add = (w, i0) => { if (!w) return; const sg = Math.sign(tc.i - i0) || 1; for (let i = i0; sg * (tc.i - i) >= 0; i += sg * 2) { const q = L[i], e = w.at(-1); if (!e || Math.hypot(q.x - e.x, q.z - e.z) > 0.4) w.push({ x: q.x, y: q.y, z: q.z, h: sg > 0 ? q.h : wrap(q.h + Math.PI), d: e ? e.d + Math.hypot(q.x - e.x, q.z - e.z) : 0 }); } if (w.length > 1 && (!best || w.at(-1).d < best.at(-1).d)) best = w; };
+    if (f?.L === L) add([], f.i); else for (const i of [0, L.length - 1]) add(wayTo(from, { x: L[i].x, z: L[i].z, h: null }, shut, { R, main }), i); if (best) return best; }
   let nc = plain ? null : nearCanyon(from.x, from.z, 30), runs = []; let start; // runs: pieces of the way, on the grid or as they are
   const a = nc ? null : snap(from.x, from.z, from.h); if (!a && !nc) nc = nearCanyon(from.x, from.z, 1500); const b = snap(to.x, to.z, to.h); if (!b || !a && !nc) return null; const D = new Map(), F = new Map(), Q = [];
   const push = (i, j, d, c, f) => { const k = key(i, j, d); if (D.get(k) <= c) return; D.set(k, c); F.set(k, f); let n = Q.length; Q.push(null); while (n > 0) { const p = (n - 1) >> 1; if (Q[p].c <= c) break; Q[n] = Q[p]; n = p; } Q[n] = { i, j, d, c, k }; };
