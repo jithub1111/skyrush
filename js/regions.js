@@ -1,9 +1,14 @@
 // The three regions round the old city, see region.js. Each is written as if it lay in the west: x outwards, z along the edge of the city.
 import { S, C, clamp, sm, h2, B, HALF } from './region.js';
 
+// the streets the races of turf.js run on, which stay when the grid is thinned out: [ax, line, from, to]
+const KEEP = { heights: [[1, -10, 22, 42], [0, 32, -10, -5], [0, 32, 0, 10], [0, 32, 15, 25], [0, 32, 30, 35], [1, -5, 27, 42], [0, 42, -15, 25], [0, 42, 30, 35], [0, 37, -10, -5], [0, 37, 10, 25], [0, 37, 30, 40], [0, 27, -10, -5], [0, 27, 0, 10], [0, 20, -13, 26], [1, 0, 27, 47], [1, 5, 27, 42], [1, 10, 16, 32], [1, 10, 37, 49], [0, 22, 11, 20], [1, 20, 22, 37], [1, 15, 27, 47], [1, 25, 32, 45], [1, 30, 20, 32], [1, 30, 37, 52], [1, 40, 26, 37], [0, 47, 15, 41], [1, 35, 32, 47], [1, 39, 47, 52]], north: [[1, -5, 22, 39], [0, 29, -10, -5], [0, 29, 0, 10], [1, -10, 24, 41], [0, 24, -10, 5], [0, 34, -10, 5], [1, 5, 24, 39], [1, 10, 26, 39], [1, 0, 24, 39], [0, 39, -10, 10], [0, 44, -11, 9]], south: [[0, 24, -10, 10], [1, -5, 24, 39], [1, -5, 42, 57], [0, 29, -10, 10], [1, -10, 24, 39], [1, -10, 41, 54], [0, 34, -10, 10], [1, 0, 24, 39], [1, 0, 42, 54], [1, 10, 24, 43], [1, 10, 44, 57], [1, 5, 24, 39], [1, 5, 41, 54], [0, 22, -9, 11], [0, 39, -10, 10], [0, 49, -10, 10], [0, 44, -10, 10], [0, 54, -10, 12], [0, 60, -9, 11]] };
+
 // ---------- The Heights ----------
 const bendX = (gz) => 56 * S(gz / 205) + 13 * S(gz / 71 + 1), bendZ = (x) => (46 * S((x - 2250) / 185) + 11 * S(x / 66)) * sm(2250, 2700, x);
 export const HEIGHTS = {
+  swirl: [[41, 4, 9, -0.81, 0], [28, 15.5, 7.5, 0.85, 0], [43, 21.5, 8, 0.85, 0], [29, 32, 8.5, -0.85, 0], [44, 36.5, 6.9, 0.85, 0], [35, 44.5, 5.8, 0.68, 1], [34, -17, 5.5, 0.68, 0], [22.6, 35, 4.9, 0.77, 1], [21.6, 22.6, 4.4, 0.77, 1], [52, 24.5, 9, 0.64, 1], [27, 3.5, 5.5, 0.51, 1], [35.5, 12.5, 5, 0.34, 1], [35, 23.5, 5.4, -0.38, 1], [37, 34, 4.9, 0.38, 1]],
+  wind: (i, j) => j > -5, keep: KEEP.heights,
   id: 'heights', REGION: { x0: 1700, x1: 8260, z0: -2560, z1: 5440 }, RING: { i0: 20, i1: 52, j0: -17, j1: 44, r: 3 }, DIST: { i0: 22, i1: 50, j0: -15, j1: 42 }, LAKE: { i: 38, j: 2.5, a: 3.1, b: 2.1, y: 0 },
   LINKS: [-10, 0, 10, 15], WEST: [-10, 0, 10, 20, 30, 39], EAST: [-10, 0, 10, 15, 20, 30, 40], ENDS: [27, 37, 47],
   CANYONS: [{ id: 'serpent', name: 'Serpent Ridge', from: [52, 39], to: [52, 10], via: [[5650, 4150], [6350, 4500], [7050, 4150], [7350, 3300], [7000, 2300], [6500, 1650], [5700, 1250]], amp: 330, n: 7.5, s: 0.6, top: 215 }],
@@ -30,7 +35,7 @@ function soften(REGION, a, b, p, q) { // a, b: how far the lines swing; p, q: wh
 function plots(L, i, j, zone, x) {
   const R = (n) => h2(i, j, 300 + n), W = [x.street(0, i, j), x.street(0, i + 1, j)], H = [x.street(1, j, i), x.street(1, j + 1, i)], hw = (s) => (s ? HALF[s] : 0), a0 = hw(W[0]) + 4, a1 = 100 - hw(W[1]) - 4, b0 = hw(H[0]) + 4, b1 = 100 - hw(H[1]) - 4, cu = (a0 + a1) / 2, cv = (b0 + b1) / 2;
   const front = W[0] ? -Math.PI / 2 : W[1] ? Math.PI / 2 : H[0] ? Math.PI : 0;
-  const put = (k, u, v, a, w, l, h, c, o) => { const side = Math.abs(S(a)) > 0.5, mu = 2 * Math.min(u - a0, a1 - u) + 2, mv = 2 * Math.min(v - b0, b1 - v) + 2; if (side) { l = Math.min(l, mu); w = Math.min(w, mv); } else { w = Math.min(w, mu); l = Math.min(l, mv); } const g = [i * B + u, j * B + v], [wx, wz] = x.toWorld(...g), [x1, z1] = x.toWorld(g[0] + S(a) * 6, g[1] + C(a) * 6), aw = Math.atan2(x1 - wx, z1 - wz); let lo = 1e9, hi = -1e9; for (const p of [-1, 0, 1]) for (const q of [-1, 0, 1]) { const y = x.height(wx + p * w * 0.5 * C(aw) + q * l * 0.5 * S(aw), wz - p * w * 0.5 * S(aw) + q * l * 0.5 * C(aw)); lo = Math.min(lo, y); hi = Math.max(hi, y); } L.b.push({ x: wx, z: wz, a: aw, w, l, y: lo, up: Math.max(0.1, hi - lo), h, k, c, ...o }); };
+  const put = (k, u, v, a, w, l, h, c, o) => { const side = Math.abs(S(a)) > 0.5, mu = 2 * Math.min(u - a0, a1 - u) + 2, mv = 2 * Math.min(v - b0, b1 - v) + 2; if (side) { l = Math.min(l, mu); w = Math.min(w, mv); } else { w = Math.min(w, mu); l = Math.min(l, mv); } const g = [i * B + u, j * B + v], [wx, wz] = x.toWorld(...g), aw = x.facing(...g, a); let lo = 1e9, hi = -1e9; for (const p of [-1, 0, 1]) for (const q of [-1, 0, 1]) { const y = x.height(wx + p * w * 0.5 * C(aw) + q * l * 0.5 * S(aw), wz - p * w * 0.5 * S(aw) + q * l * 0.5 * C(aw)); lo = Math.min(lo, y); hi = Math.max(hi, y); } L.b.push({ x: wx, z: wz, a: aw, w, l, y: lo, up: Math.max(0.1, hi - lo), h, k, c, ...o }); };
   const row = (n, v, s = 0.9) => { for (let q = 0; q < 6; q++) { const t = 0.12 + q * 0.152; if (W[0]) x.tree(i * B + a0 - 0.5, (j + t) * B, s + 0.3 * R(q + n), v); if (W[1]) x.tree((i + 1) * B - (100 - a1) + 0.5, (j + t) * B, s + 0.3 * R(q + n + 6), v); if (H[0]) x.tree((i + t) * B, j * B + b0 - 0.5, s + 0.3 * R(q + n + 12), v); if (H[1]) x.tree((i + t) * B, (j + 1) * B - (100 - b1) + 0.5, s + 0.3 * R(q + n + 18), v); } };
   const park = R(1) < 0.08; if (zone === 'palm') { // the villas of The Heights, with palms
     if (!park) for (const u of [0, 1]) for (const v of [0, 1]) { if (R(2 + u * 2 + v) > 0.9) continue; const wx = u ? W[1] : W[0], a = wx ? (u ? 1 : -1) * Math.PI / 2 : v ? 0 : Math.PI; if (!wx && !H[v]) continue; put(Math.floor(4 * R(6 + u * 2 + v)), wx ? (u ? a1 - 13 : a0 + 13) : 26 + u * 48, wx ? 26 + v * 48 : v ? b1 - 13 : b0 + 13, a, 16, 11.5, 6.4, R(10 + u * 2 + v)); }
@@ -57,6 +62,7 @@ function plots(L, i, j, zone, x) {
 const RN = { x0: 1700, x1: 7460, z0: -1700, z1: 1500 }, RS = { x0: 1700, x1: 9700, z0: -1500, z1: 1700 };
 // Goldcoast: hotels, a strip of neon, palms and a marina, on nearly level ground by the sea
 export const NORTH = {
+  swirl: [[36, -5.5, 7, 0.85, 0], [29, 5.2, 5.7, -0.85, 0], [37.4, 5, 5.6, -0.55, 1], [44, -0.6, 7.4, 0.75, 0], [35, -14, 3, 0.75, 1], [39, 12, 3, 0.75, 0], [22, 5, 4.4, 0.75, 1], [22, -5, 4.4, -0.75, 1]], wind: (i, j) => i > 33 || j > -1, keep: KEEP.north, grove: () => 3,
   free: (x, z) => z > 1160 && Math.abs(x - 3281) < 22, // the way up to the bridge
   id: 'north', REGION: RN, RING: { i0: 22, i1: 44, j0: -14, j1: 12, r: 3 }, DIST: { i0: 24, i1: 42, j0: -12, j1: 10 },
   LINKS: [-10, 0, 10], WEST: [-9, 0, 8], EAST: [-10, -5, 0, 5], ENDS: [30, 36],
@@ -69,6 +75,7 @@ export const NORTH = {
 };
 // Ironside with its works next to the city, and behind it the Old Quarter with its narrow houses and lanterns
 export const SOUTH = {
+  swirl: [[34, 6, 6, 0.77, 0], [46.5, -4.5, 6.4, 0.85, 0], [54, 5.5, 6, -0.85, 0], [45.5, 6, 6, 0.51, 1], [54, -4.6, 4.8, -0.51, 1], [47, -12, 3, -0.51, 1], [41, 14, 3, 0.51, 0], [52.5, 14, 2.9, 0.51, 1], [60, 2.5, 3.4, 0.51, 1], [60, 9, 2.9, -0.6, 1], [22, 5, 4.4, 0.75, 1], [22, -5, 4.4, -0.75, 1]], wind: (i, j) => i > 41 || j > 1, keep: KEEP.south,
   free: (x, z) => z < -1160 && Math.abs(x - 3309) < 22,
   id: 'south', REGION: RS, RING: { i0: 22, i1: 60, j0: -12, j1: 14, r: 3 }, DIST: { i0: 24, i1: 58, j0: -10, j1: 12 },
   LINKS: [-10, 0, 10], WEST: [-10, -1, 6, 12], EAST: [-10, -5, 0, 5, 10], ENDS: [29, 41, 53],

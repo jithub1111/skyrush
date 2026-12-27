@@ -1,7 +1,7 @@
 // One piece of land outside the old city: the ground, the streets of its district, the highway round it and the canyon roads. Only numbers here, no
 // pictures, so the physics, the map, the traffic and the drawing all read the same ground. Every region is written as if it lay west of the city:
 // x runs outwards from the edge of the city, z along it. land.js turns the regions to where they belong and joins them. Metres.
-// Streets are laid out on a square grid of 100 m ("i" along x, "j" along z) which is then bent, so none of them is quite straight.
+// Streets are laid out on a square grid of 100 m ("i" along x, "j" along z) which is then bent, and twisted round the whirls of cfg.swirl, so the roads wind.
 export const B = 100, X0 = 1700, CELL = 8, CHUNK = 320, NQ = CHUNK / CELL + 1, HALF = [0, 6, 8, 14, 10]; // HALF: half the width of a street of each kind
 export const S = Math.sin, C = Math.cos, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 export const h2 = (a, b, c) => { let n = Math.imul(a + 101, 374761393) ^ Math.imul(b + 211, 668265263) ^ Math.imul(c + 7, 1274126177); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
@@ -13,14 +13,26 @@ const cr = (p, n) => { const o = []; for (let i = 0; i < p.length - 1; i++) { co
 export const even = (p, step) => { const o = [p[0]]; let left = step; for (let i = 1; i < p.length; i++) { let [ax, az] = p[i - 1]; const [bx, bz] = p[i]; let l = Math.hypot(bx - ax, bz - az); while (l >= left) { const t = left / l; ax += (bx - ax) * t; az += (bz - az) * t; o.push([ax, az]); l -= left; left = step; } left -= l; } return o; };
 export const smooth = (a, w) => { const n = a.length, o = new Float64Array(n), s = new Float64Array(n + 1); for (let i = 0; i < n; i++) s[i + 1] = s[i] + a[i]; for (let i = 0; i < n; i++) { const r = Math.min(w, i, n - 1 - i); o[i] = (s[i + r + 1] - s[i - r]) / (2 * r + 1); } return o; };
 
+// ---------- whirls: discs of the grid turned round their middle, most in the centre and not at all at the rim, so straight lines become long winding roads. In two
+// layers, one after the other; within a layer the discs do not touch. Each entry: [i, j, radius in blocks, angle, layer]. Turning keeps the distance from the middle, so the way back is exact.
+const turnBy = (r2, a) => { const f = 1 - r2; return a * f * f; };
+export function whirls(list = []) {
+  const D = [0, 1].map((l) => list.filter((d) => d[4] === l).map(([i, j, r, a]) => ({ x: i * B, z: j * B, r: r * B, a }))); for (const l of D) l.forEach((p, i) => { for (const q of l.slice(0, i)) p.r = Math.min(p.r, Math.hypot(p.x - q.x, p.z - q.z) - q.r); }); // a later one shrinks to the room there is
+  for (const l of D) for (let i = l.length - 1; i >= 0; i--) if (l[i].r < 200) l.splice(i, 1);
+  const go = (l, x, z, s) => { for (const d of l) { const u = x - d.x, v = z - d.z, q = (u * u + v * v) / (d.r * d.r); if (q >= 1) continue; const t = turnBy(q, d.a) * s, c = C(t), n = S(t); return [d.x + c * u - n * v, d.z + n * u + c * v]; } return [x, z]; };
+  const G = [1, 0, 0, 1], slope = (l, x, z) => { for (const d of l) { const u = x - d.x, v = z - d.z, q = (u * u + v * v) / (d.r * d.r); if (q >= 1) continue; const t = -turnBy(q, d.a), k = 4 * d.a * (1 - q) / (d.r * d.r), c = C(t), n = S(t), a = c * u - n * v, b = n * u + c * v; return [c - k * b * u, -n - k * b * v, n + k * a * u, c + k * a * v]; } return G; }; // how the grid changes from place to place
+  return { list: D, out: (x, z) => go(D[1], ...go(D[0], x, z, 1), 1), back: (x, z) => go(D[0], ...go(D[1], x, z, -1), -1),
+    scale(gx, gz) { if (!list.length) return [1, 1]; const m = go(D[0], gx, gz, 1), p = go(D[1], ...m, 1), b = slope(D[1], ...p), a = slope(D[0], ...m); return [Math.hypot(a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3]), Math.hypot(a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3])]; } }; // metres of the grid across the lines of x and of z for a metre of the land
+}
+
 // cfg: id, REGION, RING (the highway: lines of the grid with round corners, r in blocks), DIST (the district), LAKE, LINKS, WEST, EAST, ENDS (lines with avenues
 // from the city, to the canyons, into the district and to the ends), CANYONS, bend: { toWorld, toGrid, glsl }, soft, mountains, zone, street, plots
 export function makeRegion(cfg) {
-const { REGION, RING, DIST, LINKS, WEST, EAST, ENDS, CANYONS } = cfg, LAKE = cfg.LAKE || { i: -999, j: -999, a: 1, b: 1, y: 0 }, { toWorld, toGrid } = cfg.bend;
+const { REGION, RING, DIST, LINKS, WEST, EAST, ENDS, CANYONS } = cfg, LAKE = cfg.LAKE || { i: -999, j: -999, a: 1, b: 1, y: 0 }, W = whirls(cfg.swirl), scale = W.scale, toWorld = (gx, gz) => cfg.bend.toWorld(...W.out(gx, gz)), toGrid = (x, z) => W.back(...cfg.bend.toGrid(x, z));
 const inLake = (i, j, k = 1) => ((i - LAKE.i) / (LAKE.a * k)) ** 2 + ((j - LAKE.j) / (LAKE.b * k)) ** 2 < 1;
 const mainI = (i) => (i - DIST.i0) % 5 === 0, mainJ = (j) => ((j % 5) + 5) % 5 === 0;
 // ax 0: the street along z on line `line`, from junction k to k + 1; ax 1: along x. 0 none, 1 a side street, 2 an avenue, 3 the highway
-function street(ax, line, k) {
+function plain(ax, line, k) {
   const R = RING, D = DIST;
   const own = cfg.street?.(ax, line, k); if (own != null) return own;
   if (ax === 0) {
@@ -36,13 +48,24 @@ function street(ax, line, k) {
   if (k < D.i0 || k >= D.i1 || line < D.j0 || line > D.j1 || inLake(k + 0.5, line, 1.08)) return 0;
   return mainJ(line) || WEST.includes(line) ? 2 : line === D.j0 || line === D.j1 || h2(k, line, 2) > 0.34 ? 1 : 0;
 }
+// Where the roads wind (cfg.wind) the grid is thinned out: side streets run all the way between two avenues or not at all, some avenues are missing, and nothing
+// ends blind. cfg.keep: what the races need, [ax, line, from, to]
+const I0 = 16, J0 = RING.j0 - 4, NI = RING.i1 - I0 + 4, NJ = RING.j1 - J0 + 4, net = new Uint8Array(NI * NJ * 2), slot = (ax, line, k) => { const i = (ax ? k : line) - I0, j = (ax ? line : k) - J0; return i < 0 || j < 0 || i >= NI || j >= NJ ? -1 : (i * NJ + j) * 2 + ax; };
+{
+  const D = DIST, held = new Set(), each = (f) => { for (let i = I0; i < I0 + NI; i++) for (let j = J0; j < J0 + NJ; j++) { f(0, i, j, i, j); f(1, j, i, i, j); } }; for (const [ax, l, a, b] of cfg.keep || []) for (let k = a; k < b; k++) held.add(slot(ax, l, k));
+  each((ax, l, k, i, j) => { const o = slot(ax, l, k); let s = plain(ax, l, k); if (s && s < 3 && cfg.wind && !held.has(o) && i >= D.i0 && i <= D.i1 && j >= D.j0 && j <= D.j1 && (ax ? k < D.i1 : k < D.j1) && cfg.wind(i, j)) { const run = Math.floor((ax ? k - D.i0 : k) / 5), main = ax ? mainJ(l) || WEST.includes(l) : mainI(l); s = main ? (h2(l, run, 41 + ax) > 0.27 ? 2 : 0) : !inLake(i + (ax ? 0.5 : 0), j + (ax ? 0 : 0.5), 1.08) && h2(l, run, 43 + ax) > 0.5 ? 1 : 0; } net[o] = s; });
+  const at = (ax, l, k) => { const o = slot(ax, l, k); return o < 0 ? 0 : net[o]; }, deg = (i, j) => (at(0, i, j) > 0) + (at(0, i, j - 1) > 0) + (at(1, j, i) > 0) + (at(1, j, i - 1) > 0), ends = (ax, l, k) => (ax ? deg(k, l) : deg(l, k)) < 2;
+  if (cfg.wind) each((ax, l, k) => { if (!held.has(slot(ax, l, k))) return; for (const d of [1, -1]) for (let q = k, n = d > 0 ? k + 1 : k; ends(ax, l, n); n += d) { q += d; const o = slot(ax, l, q); if (o < 0 || net[o] || !plain(ax, l, d > 0 ? n - 1 : n) || n < (ax ? D.i0 : D.j0) || n > (ax ? D.i1 : D.j1)) break; net[o] = 2; held.add(o); } }); // a race that starts in the middle of nowhere: its street goes on to the next one
+  if (cfg.wind) for (let n = 1; n;) { n = 0; each((ax, l, k, i, j) => { const o = slot(ax, l, k), s = net[o]; if (!s || s > 2 || held.has(o) || i < RING.i0 || i > RING.i1 || j < RING.j0 || j > RING.j1) return; if (deg(i, j) < 2 || deg(ax ? i + 1 : i, ax ? j : j + 1) < 2) { net[o] = 0; n++; } }); }
+}
+function street(ax, line, k) { const o = slot(ax, line, k); return o < 0 ? 0 : net[o]; }
 // signed distance to the middle of the highway, in metres on the grid (negative inside the ring)
 function ring(gx, gz) { const R = RING, cx = (R.i0 + R.i1) * B / 2, cz = (R.j0 + R.j1) * B / 2, hx = (R.i1 - R.i0) * B / 2, hz = (R.j1 - R.j0) * B / 2, r = R.r * B, dx = Math.abs(gx - cx) - hx + r, dz = Math.abs(gz - cz) - hz + r; return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0) - r; }
 // the nearest street to a point of the grid: { e: metres from its edge (negative: on it), kind, d: metres from its middle }
 function nearStreet(gx, gz) {
   const i = Math.round(gx / B), j = Math.round(gz / B), kz = Math.floor(gz / B), kx = Math.floor(gx / B); let best = { e: 999, kind: 0, d: 999 }; const put = (d, kind) => { const e = d - HALF[kind]; if (kind && e < best.e) best = { e, kind, d }; };
-  const a = Math.abs(gx - i * B), b = Math.abs(gz - j * B), va = street(0, i, kz), hb = street(1, j, kx); if (va !== 3) put(a, va); if (hb !== 3) put(b, hb);
-  let k = 0; for (const s of [street(0, i, j), street(0, i, j - 1), street(1, j, i), street(1, j, i - 1)]) if (s !== 3) k = Math.max(k, s); if (k) put(Math.hypot(a, b), k); put(Math.abs(ring(gx, gz)), 3); return best;
+  const [kx1, kz1] = scale(gx, gz), a = Math.abs(gx - i * B) / kx1, b = Math.abs(gz - j * B) / kz1, va = street(0, i, kz), hb = street(1, j, kx); if (va !== 3) put(a, va); if (hb !== 3) put(b, hb);
+  let k = 0; for (const s of [street(0, i, j), street(0, i, j - 1), street(1, j, i), street(1, j, i - 1)]) if (s !== 3) k = Math.max(k, s); if (k) put(Math.hypot(a, b), k); { const R = RING, dx = Math.abs(gx - (R.i0 + R.i1) * B / 2) - (R.i1 - R.i0) * B / 2, dz = Math.abs(gz - (R.j0 + R.j1) * B / 2) - (R.j1 - R.j0) * B / 2; put(Math.abs(ring(gx, gz)) / (dx > dz ? kx1 : kz1), 3); } return best;
 }
 const isMain = (ax, line, k) => street(ax, line, k) >= 2;
 
@@ -64,8 +87,9 @@ function canyon(id) {
   for (let q = 0; q < 3; q++) { P = even(P, 2); const X = smooth(smooth(P.map((v) => v[0]), 11), 11), Z = smooth(smooth(P.map((v) => v[1]), 11), 11); P = P.map((_, i) => [X[i], Z[i]]); } P = even(P, 1); // no bend tighter than a car can take
   const N = P.length, hd = P.map((_, i) => { const p = P[Math.max(0, i - 3)], q = P[Math.min(N - 1, i + 3)]; return Math.atan2(q[0] - p[0], q[1] - p[1]); }), kv = smooth(hd.map((_, i) => wrap(hd[Math.min(N - 1, i + 4)] - hd[Math.max(0, i - 4)]) / 8), 9);
   // the climb: it follows the mountain, but never steeper than 9 in 100
-  let Y = P.map(([x, z], i) => { const t = i / N, u = Math.min(1, Math.min(i, N - i) / 420); return natural(x, z) * (1 - u) + u * (soft(x, z) + c.top * S(Math.PI * t) ** 1.2 * 0.62 + 0.42 * wild(x, z)); }); Y = smooth(smooth(Y, 130), 90); const G = 0.09; for (let i = 1; i < N; i++) Y[i] = Math.min(Y[i], Y[i - 1] + G); for (let i = N - 2; i >= 0; i--) Y[i] = Math.min(Y[i], Y[i + 1] + G); Y = smooth(Y, 45); { const y0 = natural(...P[0]) + 0.05 - Y[0], y1 = natural(...P[N - 1]) + 0.05 - Y[N - 1]; for (let i = 0; i < N; i++) Y[i] += y0 * sm(300, 0, i) + y1 * sm(300, 0, N - 1 - i); }
-  const L = P.map(([x, z], i) => ({ x, z, y: Y[i], h: hd[i], k: kv[i], b: clamp(kv[i] * 5, -0.12, 0.12) * Math.min(1, Math.min(i, N - 1 - i) / 60), r: Math.min(i, N - i) > 40 && (h2(Math.floor(i / 70), 5, 9) < 0.52 || Math.abs(kv[i]) > 0.026 && h2(Math.floor(i / 70), 6, 9) < 0.5) }));
+  let Y = P.map(([x, z], i) => { const t = i / N, u = Math.min(1, Math.min(i, N - i) / 420); return natural(x, z) * (1 - u) + u * (soft(x, z) + c.top * S(Math.PI * t) ** 1.2 * 0.62 + 0.42 * wild(x, z)); }); Y = smooth(smooth(Y, 130), 90); const G = 0.09; for (let i = 1; i < N; i++) Y[i] = Math.min(Y[i], Y[i - 1] + G); for (let i = N - 2; i >= 0; i--) Y[i] = Math.min(Y[i], Y[i + 1] + G); Y = smooth(Y, 45); { const y0 = natural(...P[0]) - 0.05 - Y[0], y1 = natural(...P[N - 1]) - 0.05 - Y[N - 1]; for (let i = 0; i < N; i++) Y[i] += y0 * sm(300, 0, i) + y1 * sm(300, 0, N - 1 - i); }
+  const rise = (i) => -0.05 + 0.13 * sm(11, 16, i) + 0.32 * sm(16, 60, i); // how far the road lies above the ground: just under the ring road where they meet, so there is no ledge to bump over
+  const L = P.map(([x, z], i) => ({ x, z, y: Y[i], g: rise(Math.min(i, N - 1 - i)), h: hd[i], k: kv[i], b: clamp(kv[i] * 5, -0.12, 0.12) * Math.min(1, Math.min(i, N - 1 - i) / 60), r: Math.min(i, N - i) > 40 && (h2(Math.floor(i / 70), 5, 9) < 0.52 || Math.abs(kv[i]) > 0.026 && h2(Math.floor(i / 70), 6, 9) < 0.5) }));
   { const V = smooth(smooth(L.map((p, i) => clamp(-p.k * 60, -1, 1) + 0.55 * S(i / 330 + c.s)), 40), 30); L.forEach((p, i) => (p.v = clamp(V[i] * 1.7, -1, 1) * Math.min(1, Math.min(i, N - i) / 500))); } // v: which side falls away, 1 left, -1 right
   const cells = new Map(); L.forEach((p, i) => { if (i % 4) return; const k = Math.floor(p.x / 64) * 4096 + Math.floor(p.z / 64); let q = cells.get(k); if (!q) cells.set(k, (q = [])); q.push(i); });
   return (made[id] = Object.assign(L, { id, name: c.name, from: c.from, to: c.to, cells, W: 12 }));
@@ -79,9 +103,9 @@ function raw(x, z, out) { // out: takes { dirt } for the drawing
   { const i = gx / B, j = gz / B; if (Math.abs(i - LAKE.i) < 5 && Math.abs(j - LAKE.j) < 4) { const q = Math.sqrt(((i - LAKE.i) / LAKE.a) ** 2 + ((j - LAKE.j) / LAKE.b) ** 2); y += (LAKE.y - y) * sm(1.5, 1.0, q); } }
   if (x < RING.i1 * B - 80) return y;
   for (const id of canyonIds) { const L = canyon(id), a = Math.floor(x / 64), b = Math.floor(z / 64); let lo = -1e9, hi = 1e9, nd = 1e9, ny = 0, np = null;
-    for (let p = a - 3; p <= a + 3; p++) for (let q = b - 3; q <= b + 3; q++) for (const i of L.cells.get(p * 4096 + q) || []) { const c = L[i], d = Math.hypot(c.x - x, c.z - z); if (d > 190) continue; if (d < nd) { nd = d; np = c; ny = c.y - Math.abs(c.b) * Math.min(d, 9); } const e = c.y - 0.4 - Math.abs(c.b) * Math.min(d, 9); lo = Math.max(lo, e - Math.max(0, d - 13) * 1.7); hi = Math.min(hi, e + Math.max(0, d - 18) * 1.5); }
+    for (let p = a - 3; p <= a + 3; p++) for (let q = b - 3; q <= b + 3; q++) for (const i of L.cells.get(p * 4096 + q) || []) { const c = L[i], d = Math.hypot(c.x - x, c.z - z); if (d > 190) continue; if (d < nd) { nd = d; np = c; ny = c.y - Math.abs(c.b) * Math.min(d, 9); } const e = c.y - c.g - Math.abs(c.b) * Math.min(d, 9); lo = Math.max(lo, e - Math.max(0, d - 13) * 1.7); hi = Math.min(hi, e + Math.max(0, d - 18) * 1.5); }
     if (nd < 1e8) { { const w = ((x - np.x) * C(np.h) - (z - np.z) * S(np.h)) / nd * np.v, f = sm(12, 40, nd) * sm(190, 110, nd) * Math.min(1, Math.abs(w) * 1.6); y += (w > 0 ? Math.min(0, np.y - 62 - y) : Math.max(0, np.y + 34 - y)) * f; } // a drop on one side, a rock face on the other
-      const k = sm(30, 14, nd); y = lo > hi ? clamp(ny - 0.4, hi, lo) : clamp(y, lo, hi); y += (ny - 0.4 - y) * k; if (out) { out.dirt = Math.max(out.dirt, sm(26, 8, nd)); out.soft = sm(20, 36, nd) * sm(60, 120, x - RING.i1 * B); } } }
+      const k = sm(30, 14, nd); y = lo > hi ? clamp(ny - np.g, hi, lo) : clamp(y, lo, hi); y += (ny - np.g - y) * k; if (out) { out.dirt = Math.max(out.dirt, sm(26, 8, nd)); out.soft = sm(20, 36, nd) * sm(60, 120, x - RING.i1 * B); } } }
   return y;
 }
 { const [x, z] = toWorld(LAKE.i * B, LAKE.j * B); LAKE.y = soft(x, z) - 1.5; }
@@ -116,32 +140,43 @@ const water = (x, z) => { if (Math.abs(x - LAKE.i * B) > 600) return false; cons
 const corners = () => { const R = RING, r = R.r; return [[[R.i0, R.j1 - r], 0, [R.i0 + r, R.j1], 1], [[R.i1 - r, R.j1], 1, [R.i1, R.j1 - r], 2], [[R.i1, R.j0 + r], 2, [R.i1 - r, R.j0], 3], [[R.i0 + r, R.j0], 3, [R.i0, R.j0 + r], 0]].flatMap(([a, da, b, db]) => [{ a, da, b, db, len: 471 }, { a: b, da: (db + 2) % 4, b: a, db: (da + 2) % 4, len: 471 }]); };
 const LEAPS = [...corners(), ...canyonIds.flatMap((id) => { const c = CANYONS.find((q) => q.id === id); return [{ a: c.from, da: 1, b: c.to, db: 3, len: 9000, id, sg: 1 }, { a: c.to, da: 1, b: c.from, db: 3, len: 9000, id, sg: -1 }]; })];
 const lotsOf = new Map();
+// the way a house looks that stands at g and has its street in the direction a of the grid: at a right angle to that street
+const facing = (gx, gz, a) => { const u = S(a), v = C(a), p = toWorld(gx + v * 4, gz - u * 4), q = toWorld(gx - v * 4, gz + u * 4), t = toWorld(gx, gz), f = toWorld(gx + u * 5, gz + v * 5), h = Math.atan2(p[0] - q[0], p[1] - q[1]) - Math.PI / 2; return (f[0] - t[0]) * S(h) + (f[1] - t[1]) * C(h) > 0 ? h : h + Math.PI; };
+// where the streets wind, blocks are skewed: houses that reach into a street step back, those that find no room are left out
+function settle(L) {
+  if (!cfg.swirl) return; const gap = (b) => { let m = 99; for (const p of [-1, 0, 1]) for (const q of [-1, 0, 1]) if (p || q) m = Math.min(m, nearStreet(...toGrid(b.x + p * b.w / 2 * C(b.a) + q * b.l / 2 * S(b.a), b.z - p * b.w / 2 * S(b.a) + q * b.l / 2 * C(b.a))).e); return m; };
+  const apart = (a, b) => { const X = b.x - a.x, Z = b.z - a.z; for (const h of [a.a, a.a + Math.PI / 2, b.a, b.a + Math.PI / 2]) { const c = S(h), s = C(h), r = (o) => (o.l * Math.abs(C(h - o.a)) + o.w * Math.abs(S(h - o.a))) / 2; if (Math.abs(X * c + Z * s) > r(a) + r(b) + 0.3) return true; } return false; };
+  const ok = []; for (const b of L.b) { let g = gap(b); if (g < 2) { const x0 = b.x, z0 = b.z; for (let n = 0; n < 4 && g < 2; n++) { b.x -= S(b.a) * (2.4 - Math.max(g, -6)); b.z -= C(b.a) * (2.4 - Math.max(g, -6)); g = gap(b); } if (g < 2) continue; if (b.x !== x0 || b.z !== z0) { let lo = 1e9, hi = -1e9; for (const p of [-1, 0, 1]) for (const q of [-1, 0, 1]) { const y = height(b.x + p * b.w / 2 * C(b.a) + q * b.l / 2 * S(b.a), b.z - p * b.w / 2 * S(b.a) + q * b.l / 2 * C(b.a)); lo = Math.min(lo, y); hi = Math.max(hi, y); } b.y = lo; b.up = Math.max(0.2, hi - lo); } } if (ok.every((o) => b.base && o.k === 10 || apart(o, b))) ok.push(b); }
+  L.b = ok; L.t = L.t.filter((t) => ok.every((b) => { const X = t.x - b.x, Z = t.z - b.z; return Math.abs(X * C(b.a) - Z * S(b.a)) > b.w / 2 + 1 || Math.abs(X * S(b.a) + Z * C(b.a)) > b.l / 2 + 1; }));
+}
 // the buildings and trees of a block: b: { x, z, a (heading of its front), w, l, h, y, k (kind), c (a number for its looks) }, t: { x, z, y, s, v }
 function lots(i, j) {
   const k = (i + 50) * 1000 + j + 100; let L = lotsOf.get(k); if (L) return L; L = { b: [], t: [], i, j }; if (lotsOf.size > 900) lotsOf.clear(); lotsOf.set(k, L); if (i < 17 || i > RING.i1 + 1 || j < RING.j0 - 2 || j > RING.j1 + 2) return L; const D = DIST, inD = i >= D.i0 && i < D.i1 && j >= D.j0 && j < D.j1, z = inD ? cfg.zone(i, j) : '';
-  const tree = (gx, gz, s, v = 0) => { const e = nearStreet(gx, gz).e; if (e < 2.2 || inLake(gx / B, gz / B, 1.04)) return; const [x, zz] = toWorld(gx, gz); if (x > REGION.x0 + 4 && !cfg.free?.(x, zz)) L.t.push({ x, z: zz, y: height(x, zz) - 0.1, s, v }); };
-  if (inD && cfg.plots?.(L, i, j, z, { street, toWorld, height, nearStreet, tree, REGION })) return L;
+  const tree = (gx, gz, s, v = 0) => { const e = nearStreet(gx, gz).e; if (e < 2.2 || inLake(gx / B, gz / B, 1.04)) return; const [x, zz] = toWorld(gx, gz); if (x > REGION.x0 + 4 && !cfg.free?.(x, zz) && !nearCanyon(x, zz, 11)) L.t.push({ x, z: zz, y: height(x, zz) - 0.1, s, v }); };
+  if (inD && cfg.wind?.(i, j) && !street(0, i, j) && !street(0, i + 1, j) && !street(1, j, i) && !street(1, j + 1, i)) { // no street on any side: a grove
+    const v = cfg.grove?.(z) ?? -1, m = 10 + Math.floor(12 * h2(i, j, 29)); for (let q = 0; q < m; q++) tree((i + h2(i, j, 30 + q)) * B, (j + h2(i, j, 60 + q)) * B, 0.9 + 0.7 * h2(i, j, 90 + q), v < 0 ? Math.floor(3 * h2(i, j, 120 + q)) : v); return L; }
+  if (inD && cfg.plots?.(L, i, j, z, { street, toWorld, height, nearStreet, tree, facing, REGION })) { settle(L); return L; }
   if (inD) {
     const V = [street(0, i, j), street(0, i + 1, j)], H = [street(1, j, i), street(1, j + 1, i)], flats = z === 'hill' ? 0.55 : z === 'orchard' ? 0.2 : 0.06, whole = h2(i, j, 11) < flats, park = h2(i, j, 12) < 0.05;
     if (!park && !inLake(i + 0.5, j + 0.5, 1.3)) for (const u of [0, 1]) for (const v of [0, 1]) { // four lots, each looking at the street it lies on
       const r = h2(i * 2 + u, j * 2 + v, 13), fx = V[u], fz = H[v], ax = fx && (!fz || h2(i * 2 + u, j * 2 + v, 14) < 0.5) ? 1 : fz ? 0 : -1; if (ax < 0 || r > 0.94) continue; const a = ax ? (u ? 1 : -1) * Math.PI / 2 : v ? 0 : Math.PI, big = whole ? 1 : 0; // a: the way the front looks
-      const half = HALF[ax ? fx : fz], w = big ? 24 + 6 * h2(i * 2 + u, j, 15) : 15 + 5 * h2(i * 2 + u, j * 2 + v, 15), l = big ? 15 : 10.5 + 3 * h2(i, j * 2 + v, 16), out = 50 - half - (big ? 7 : 9.5) - l / 2, gx = i * B + 50 + (ax ? (u ? 1 : -1) * out : (u ? 1 : -1) * 24), gz = j * B + 50 + (ax ? (v ? 1 : -1) * 24 : (v ? 1 : -1) * out), [x, zz] = toWorld(gx, gz); const [x1, z1] = toWorld(gx + S(a) * 5, gz + C(a) * 5), aw = Math.atan2(x1 - x, z1 - zz); let y = 1e9; for (const p of [-1, 1]) for (const q of [-1, 1]) y = Math.min(y, height(x + p * 8, zz + q * 8)); const top = height(x, zz);
+      const half = HALF[ax ? fx : fz], w = big ? 24 + 6 * h2(i * 2 + u, j, 15) : 15 + 5 * h2(i * 2 + u, j * 2 + v, 15), l = big ? 15 : 10.5 + 3 * h2(i, j * 2 + v, 16), out = 50 - half - (big ? 7 : 9.5) - l / 2, gx = i * B + 50 + (ax ? (u ? 1 : -1) * out : (u ? 1 : -1) * 24), gz = j * B + 50 + (ax ? (v ? 1 : -1) * 24 : (v ? 1 : -1) * out), [x, zz] = toWorld(gx, gz); const aw = facing(gx, gz, a); let y = 1e9; for (const p of [-1, 1]) for (const q of [-1, 1]) y = Math.min(y, height(x + p * 8, zz + q * 8)); const top = height(x, zz);
       L.b.push({ x, z: zz, a: aw, w, l, y, up: Math.max(0.2, top - y + 0.25), h: big ? 11 + Math.floor(3 * h2(i, j, 17)) * 3.3 : 6.4, k: big ? 9 : Math.floor(4 * h2(i * 2 + u, j * 2 + v, 18)), c: h2(i * 2 + u, j * 2 + v, 19) }); }
     const free = (x, zz) => L.b.every((q) => Math.hypot(q.x - x, q.z - zz) > Math.hypot(q.w, q.l) / 2 + 1.5), n = park ? 22 : 9; for (let q = 0; q < n; q++) { const gx = (i + h2(i, j, 30 + q)) * B, gz = (j + h2(i, j, 60 + q)) * B, [x, zz] = toWorld(gx, gz); if (free(x, zz)) tree(gx, gz, 0.75 + 0.6 * h2(i, j, 90 + q), Math.floor(3 * h2(i, j, 120 + q))); }
     V.forEach((s, u) => { if (s && s < 3) for (let q = 0; q < 5; q++) tree((i + u) * B + (u ? -1 : 1) * (HALF[s] + 3.6), (j + 0.18 + q * 0.16) * B, 0.7 + 0.2 * h2(i, j, 150 + q + u * 9), Math.floor(3 * h2(i + u, j, 160))); }); H.forEach((s, v) => { if (s && s < 3) for (let q = 0; q < 5; q++) tree((i + 0.18 + q * 0.16) * B, (j + v) * B + (v ? -1 : 1) * (HALF[s] + 3.6), 0.7 + 0.2 * h2(i, j, 180 + q + v * 9), Math.floor(3 * h2(i, j + v, 190))); });
   } else for (let q = 0; q < 12; q++) { const gx = (i + h2(i, j, 30 + q)) * B, gz = (j + h2(i, j, 60 + q)) * B; if (nearStreet(gx, gz).e > 9) tree(gx, gz, 0.9 + 0.7 * h2(i, j, 90 + q), Math.floor(3 * h2(i, j, 120 + q))); }
-  return L;
+  settle(L); return L;
 }
 const lotsAt = (x, z) => { const [gx, gz] = toGrid(x, z); return lots(Math.floor(gx / B), Math.floor(gz / B)); };
 // pines on the mountains, by squares of 64 m: [x, y, z, size] in a row
 const woods = new Map();
 function wood(a, b) { const k = a * 4096 + b; let L = woods.get(k); if (L) return L; L = []; if (woods.size > 1200) woods.clear(); woods.set(k, L); for (let q = 0; q < 9; q++) { const x = (a + h2(a, b, 200 + q)) * 64, z = (b + h2(a, b, 220 + q)) * 64; if (!inside(x, z) || x < 1760 || cfg.free?.(x, z)) continue; const [gx, gz] = toGrid(x, z), e = ring(gx, gz); if (e < 26 || noise(x / 260, z / 260) + 0.25 * h2(a, b, 260 + q) < 0.46 || nearStreet(gx, gz).e < 12 || nearCanyon(x, z, 17)) continue; const y = height(x, z), sl = Math.hypot(height(x + 5, z) - y, height(x, z + 5) - y) / 5; if (sl > 0.95) continue; L.push(x, y - 0.4, z, 0.75 + 0.75 * h2(a, b, 240 + q)); } return L; }
-const lampsOf = (ax, line, k) => { const s = street(ax, line, k), o = []; if (!s || s === 4) return o; for (const u of s === 1 ? [30, 80] : [15, 40, 65, 90]) { const sd = (Math.round(u / 25) + k) % 2 ? 1 : -1, w = sd * (HALF[s] + 0.9), g = ax ? [k * B + u, line * B + w] : [line * B + w, k * B + u]; if (nearStreet(...g).e < 0.5) continue; const [x, z] = toWorld(...g), [x1, z1] = toWorld(ax ? g[0] : g[0] - sd * 3, ax ? g[1] - sd * 3 : g[1]); o.push({ x, z, y: height(x, z), a: Math.atan2(x1 - x, z1 - z) }); } return o; };
+const lampsOf = (ax, line, k) => { const s = street(ax, line, k), o = []; if (!s || s === 4) return o; for (const u of s === 1 ? [30, 80] : [15, 40, 65, 90]) { const sd = (Math.round(u / 25) + k) % 2 ? 1 : -1, w = sd * (HALF[s] + 0.9) * scale(...(ax ? [k * B + u, line * B] : [line * B, k * B + u]))[ax], g = ax ? [k * B + u, line * B + w] : [line * B + w, k * B + u]; if (nearStreet(...g).e < 0.5) continue; const [x, z] = toWorld(...g), [x1, z1] = toWorld(ax ? g[0] : g[0] - sd * 3, ax ? g[1] - sd * 3 : g[1]); o.push({ x, z, y: height(x, z), a: Math.atan2(x1 - x, z1 - z) }); } return o; };
 // for the physics: rails of the canyon roads and walls of the buildings
 const _n = { x: 0, y: 0, z: 0 };
 function push(P, set, cb) {
   if (P.x > RING.i1 * B - 200) { const r = onCanyon(P.x, P.z, 7.4); if (r && r.q.r && Math.abs(r.s) > 6.2) { const e = P.y - r.y; if (e > -0.6 && e < 1.2) { const s = Math.sign(r.s); cb(set(-s * C(r.q.h), 0, s * S(r.q.h)), Math.abs(r.s) - 6.2, null); } } if (P.x > RING.i1 * B + 150) return; }
   void _n; for (const b of lotsAt(P.x, P.z).b) { const dx = P.x - b.x, dz = P.z - b.z; if (Math.abs(dx) + Math.abs(dz) > (b.w + b.l) * 0.75 || P.y > b.y + b.up + b.h) continue; const c = C(b.a), s = S(b.a), u = dx * c - dz * s, v = dx * s + dz * c, eu = b.w / 2 - Math.abs(u), ev = b.l / 2 - Math.abs(v); if (eu < 0 || ev < 0) continue; if (eu < ev) { const g = Math.sign(u); cb(set(c * g, 0, -s * g), eu, null); } else { const g = Math.sign(v); cb(set(s * g, 0, c * g), ev, null); } }
 }
-return { id: cfg.id, cfg, B, CELL, CHUNK, NQ, HALF, REGION, RING, DIST, LAKE, toWorld, toGrid, inLake, street, ring, nearStreet, isMain, canyonIds, canyon, nearCanyon, raw, chunkKey, makeChunk, ready, chunk, inside, onCanyon, height, water, LEAPS, lots, lotsAt, wood, lampsOf, push };
+return { id: cfg.id, cfg, B, CELL, CHUNK, NQ, HALF, REGION, RING, DIST, LAKE, toWorld, toGrid, scale, whirls: W.list, inLake, street, ring, nearStreet, isMain, canyonIds, canyon, nearCanyon, raw, chunkKey, makeChunk, ready, chunk, inside, onCanyon, height, water, LEAPS, lots, lotsAt, wood, lampsOf, push };
 }

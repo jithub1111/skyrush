@@ -16,6 +16,8 @@ const same = (x, z) => [x, z], bay = { id: 'bay', t: 0, turn: TURN[0], toWorld: 
 export function at(x, z) { if (sea(x, z)) return bay; if (x > X0) return z > Zh[0] && z < Zh[1] ? heights : null; if (z > X0) return -x > Zn[0] && -x < Zn[1] ? north : null; if (z < -X0) return x > Zs[0] && x < Zs[1] ? south : null; return null; }
 const onGrid = (x, z) => at(x, z);
 export function toWorld(gx, gz) { const r = onGrid(gx, gz); return r ? r.turn.back(...r.toWorld(...r.turn.out(gx, gz))) : [gx, gz]; }
+// the same for something that keeps to its lane: near a street line the distance from it stays in true metres, also where the streets wind and the grid is stretched
+export function toLane(gx, gz) { const r = onGrid(gx, gz); if (!r?.whirls?.[0]?.length) return toWorld(gx, gz); const p = r.turn.out(gx, gz), s = r.scale(...p), f = (v, k) => { const l = Math.round(v / B) * B, o = v - l, a = Math.abs(o); return l + o * (1 + (k - 1) * (a < 8 ? 1 : a > 40 ? 0 : (40 - a) / 32)); }; return r.turn.back(...r.toWorld(f(p[0], s[0]), f(p[1], s[1]))); }
 export function toGrid(x, z) { const r = at(x, z); return r ? r.turn.back(...r.toGrid(...r.turn.out(x, z))) : [x, z]; }
 // ax 0: the street along z on line `line`, from junction k to k + 1; ax 1: along x. 0 none, 1 a side street, 2 an avenue, 3 the highway, 4 the edge of the old city
 export function street(ax, line, k) {
@@ -70,7 +72,7 @@ export function wayTo(from, to, shut = null, { R = 11, plain = false, main = fal
     let best = null; while (Q.length) { const s = pop(); if (s.c > D.get(s.k)) continue; if (best && s.c >= best.c) break;
       for (const t of [0, 1, 3]) { const d = (s.d + t) % 4, turn = t ? 34 : 0, e = ends.get(key(s.i, s.j, d)); if (e != null && (!best || s.c + turn + e < best.c)) best = { c: s.c + turn + e, k: s.k }; if (!go(s.i, s.j, d)) continue; const ax = d % 2, i = s.i + DIR[d][0], j = s.j + DIR[d][1], line = ax ? s.j : s.i, k = ax ? Math.min(s.i, i) : Math.min(s.j, j), kind = street(ax, line, k); push(i, j, d, s.c + B * (kind === 3 ? 0.62 : kind === 1 && main ? 1.3 : 1) + turn + bar(ax, line, k), s.k); }
       for (const l of LEAPS) if (l.a[0] === s.i && l.a[1] === s.j && (l.da - s.d + 4) % 4 !== 2) push(l.b[0], l.b[1], l.db, s.c + l.len, { leap: l, k: s.k }); }
-    if (!best) return null; let g = [pt(b, b.u)], k = best.k; for (;;) { const f = F.get(k), n = [(Math.floor(k / 4000) - 50) * B, (Math.floor(k % 4000 / 4) - 200) * B]; g.push(n); if (f == null) { g.push(pt(a, a.u)); break; } if (typeof f === 'object') { runs.unshift({ g: g.reverse() }); if (f.road) { runs.unshift({ L: f.road, i: f.i, sg: f.sg }); g = null; break; } runs.unshift({ leap: f.leap }); g = [n]; g = [[f.leap.a[0] * B, f.leap.a[1] * B]]; const p = f.k, q = F.get(p); if (q == null) { g.push(pt(a, a.u)); break; } if (typeof q === 'object') { k = p; g.pop(); continue; } k = q; continue; } k = f; } if (g?.length) runs.unshift({ g: g.reverse() });
+    if (!best) return to.h == null ? null : wayTo(from, { x: to.x, z: to.z, h: null }, shut, { R, plain, main }); let g = [pt(b, b.u)], k = best.k; for (;;) { const f = F.get(k), n = [(Math.floor(k / 4000) - 50) * B, (Math.floor(k % 4000 / 4) - 200) * B]; g.push(n); if (f == null) { g.push(pt(a, a.u)); break; } if (typeof f === 'object') { runs.unshift({ g: g.reverse() }); if (f.road) { runs.unshift({ L: f.road, i: f.i, sg: f.sg }); g = null; break; } runs.unshift({ leap: f.leap }); g = [n]; g = [[f.leap.a[0] * B, f.leap.a[1] * B]]; const p = f.k, q = F.get(p); if (q == null) { g.push(pt(a, a.u)); break; } if (typeof q === 'object') { k = p; g.pop(); continue; } k = q; continue; } k = f; } if (g?.length) runs.unshift({ g: g.reverse() });
   }
   return lay(runs, R);
 }
@@ -87,9 +89,15 @@ function lay(runs, R) {
   }
   const n = out.length; if (n < 2) return null; for (let i = 0; i < n; i++) { const p = out[Math.max(0, i - 1)], q = out[Math.min(n - 1, i + 1)], o = out[i]; o.h = Math.atan2(q.x - p.x, q.z - p.z); if (o.y == null) o.y = height(o.x, o.z) + (on(o.x, o.z) ? 0.03 : 0); } return out;
 }
+// where the streets wind, corners can come out tight: the line is evened there, the more the tighter
+function round(P, loop) {
+  const n = P.length, at = (i) => P[loop ? (i + n) % n : clamp(i, 0, n - 1)]; for (let q = 0; q < 14; q++) { const w = new Float64Array(n); let any = false; for (let i = loop ? 0 : 8; i < (loop ? n : n - 8); i++) { const a = at(i - 4), b = at(i), c = at(i + 4), t = Math.abs(wrap(Math.atan2(c[0] - b[0], c[1] - b[1]) - Math.atan2(b[0] - a[0], b[1] - a[1]))); if (t > 4 / 17) { any = true; for (let k = -10; k <= 10; k++) { const j = loop ? (i + k + n) % n : i + k; if (j >= 0 && j < n) w[j] = Math.max(w[j], 1 - Math.abs(k) / 11); } } } if (!any) break;
+    P = P.map((p, i) => { if (!w[i]) return p; let x = 0, z = 0; for (let k = -6; k <= 6; k++) { const o = at(i + k); x += o[0]; z += o[1]; } return [p[0] + (x / 13 - p[0]) * w[i], p[1] + (z / 13 - p[1]) * w[i]]; }); }
+  return loop ? even([...P, P[0]], 1).slice(0, -1) : even(P, 1);
+}
 // a course for a race over the streets through the given junctions, one point a metre, with an evened height
 export function course(marks, { loop = false, R = 27 } = {}) {
   const runs = [], M = marks.map(([i, j]) => [i * B, j * B]), g = [M[0]]; void runs; for (let n = 1; n < M.length + (loop ? 1 : 0); n++) { const a = M[(n - 1) % M.length], b = M[n % M.length]; if (a[0] !== b[0] && a[1] !== b[1]) throw new Error('course ' + marks[n - 1] + ' > ' + marks[n]); g.push(b); }
-  if (loop) { const mid = [(M[0][0] + M[1][0]) / 2, (M[0][1] + M[1][1]) / 2]; g[0] = mid; g.push(mid); } const l = lay([{ g }], R), P = even(l.map((p) => [p.x, p.z]), 1), n = P.length, Y = smooth(P.map(([x, z]) => height(x, z)), 14); if (loop) for (let i = 0; i < 40; i++) { const m = (Y[i] + Y[n - 1 - i]) / 2, w = 1 - i / 40; Y[i] += (m - Y[i]) * w; Y[n - 1 - i] += (m - Y[n - 1 - i]) * w; }
+  if (loop) { const mid = [(M[0][0] + M[1][0]) / 2, (M[0][1] + M[1][1]) / 2]; g[0] = mid; g.push(mid); } const l = lay([{ g }], R), P = round(even(l.map((p) => [p.x, p.z]), 1), loop), n = P.length, Y = smooth(P.map(([x, z]) => height(x, z)), 14); if (loop) for (let i = 0; i < 40; i++) { const m = (Y[i] + Y[n - 1 - i]) / 2, w = 1 - i / 40; Y[i] += (m - Y[i]) * w; Y[n - 1 - i] += (m - Y[n - 1 - i]) * w; }
   return P.map(([x, z], i) => { const p = P[Math.max(0, i - 2)], q = P[Math.min(n - 1, i + 2)]; let y = Y[i]; for (const s of [-6, 0, 6]) y = Math.max(y, height(x + C(Math.atan2(q[0] - p[0], q[1] - p[1])) * s, z - S(Math.atan2(q[0] - p[0], q[1] - p[1])) * s)); return { x, z, y: y + 0.07, h: Math.atan2(q[0] - p[0], q[1] - p[1]) }; });
 }
