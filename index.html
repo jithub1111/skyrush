@@ -142,6 +142,7 @@ section{margin-top:16px}
 .chead{margin-top:12px}.chead h3{font-size:24px}.chead p{margin:2px 0 0;font-size:14px}
 .card{position:relative;display:flex;gap:12px;align-items:center;text-align:left;width:100%;font-weight:400;min-height:0}.card .tx{flex:1;display:block}.card .shp{flex:none;width:74px;height:74px}.shape{width:100%;height:100%;display:block}.card .k{display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-weight:600;font-size:13px}.card p{line-height:1.3}.card .ft{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:14px;gap:8px}.card .best{float:none}.card .acts{display:flex;gap:6px;position:relative;z-index:2}.card .hit{position:absolute;inset:0;background:none;border:0;border-radius:12px;padding:0}.card.locked{opacity:.4}.card.next{border-color:var(--hot);box-shadow:inset 3px 0 0 var(--hot)}.pay{color:var(--ok);font-weight:600}
 .ico{width:17px;height:17px}.stars{display:inline-flex;gap:2px}.stars svg{width:19px;fill:rgba(255,255,255,.16)}.stars .on{fill:#ffc53d}.stars.big svg{width:64px}.stars.big .on{filter:drop-shadow(0 0 14px rgba(255,197,61,.7));animation:star .5s backwards cubic-bezier(.2,1.6,.4,1)}.stars.big svg:nth-child(1){animation-delay:.15s}.stars.big svg:nth-child(2){animation-delay:.35s;transform:translateY(-10px)}.stars.big svg:nth-child(3){animation-delay:.55s}@keyframes star{0%{transform:scale(0) rotate(-50deg);opacity:0}}
+.tmap{display:block;width:100%;border-radius:12px;margin:10px 0 8px;cursor:pointer;touch-action:manipulation}.chaps button i{width:10px;height:10px;border-radius:3px}.rnote{margin:-2px 0 10px;color:var(--dim)}
 .card.day{width:100%;margin:10px 0 6px;min-height:112px!important;border-color:var(--hot)!important}
 .chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -4px;padding:4px}.chips button{flex:none;display:flex;gap:6px;align-items:center;min-height:40px;padding:6px 12px;font-size:14px}.chips .sel,.seg .sel{background:var(--ink);color:#0a1020}
 .opts{display:grid;gap:8px;margin-top:10px;font-size:14px}.opts>div{display:flex;gap:8px;align-items:center;justify-content:space-between}.seg{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}.seg button{min-height:36px;padding:5px 11px;font-size:14px}
@@ -217,7 +218,7 @@ section{margin-top:16px}
 #gWalk .w,#gWalk.wait small{display:none}#gWalk.wait .w{display:block}#gWalk.wait{opacity:.6}
 #walk.scene .wtop,#walk.scene #wHint,#walk.scene #wstick{visibility:hidden}
 .wset{display:flex;gap:8px;flex-direction:row-reverse}@media (orientation:portrait) and (max-width:700px){.wset{flex-direction:column;align-items:stretch}#wHint{top:auto!important;bottom:190px;white-space:normal!important;width:max-content;max-width:84vw;text-align:center}}
-#map.on{display:grid;place-items:center;background:rgba(4,7,14,.55)}#map .mpBox{display:flex;gap:18px;padding:16px;max-width:96vw;max-height:94vh;pointer-events:auto}#map canvas{width:min(78vh,56vw);height:min(78vh,56vw);border-radius:14px;touch-action:manipulation;cursor:pointer}#map .mpSide{width:min(300px,32vw);display:flex;flex-direction:column;justify-content:space-between;gap:12px}#map .mpInfo .k{font-weight:600;font-size:14px}#map .mpInfo h2{margin:2px 0 6px}#map .mpInfo .row{flex-direction:column;align-items:stretch;margin:14px 0 10px;gap:8px}#map .small{font-size:13px}
+#map.on{display:grid;place-items:center;background:rgba(4,7,14,.55)}#map .mpBox{display:flex;gap:18px;padding:16px;max-width:96vw;max-height:94vh;pointer-events:auto}#map canvas{display:block;width:min(78vh,56vw);height:min(78vh,56vw);border-radius:14px;touch-action:none;cursor:grab}.mpC{position:relative;flex:none;align-self:center}.mpZ{position:absolute;right:10px;bottom:10px;display:grid;gap:8px}.mpZ button{width:44px;height:44px;padding:0;font-size:22px;line-height:1}#map .mpSide{width:min(300px,32vw);display:flex;flex-direction:column;justify-content:space-between;gap:12px}#map .mpInfo .k{font-weight:600;font-size:14px}#map .mpInfo h2{margin:2px 0 6px}#map .mpInfo .row{flex-direction:column;align-items:stretch;margin:14px 0 10px;gap:8px}#map .small{font-size:13px}
 #map .mpInfo img{width:100%;aspect-ratio:16/9;max-height:min(150px,24vh);object-fit:cover;border-radius:10px;margin-bottom:10px;display:block}
 #offer.on{display:grid;place-items:center;background:rgba(4,7,14,.6)}#offer .mpBox{display:flex;gap:22px;padding:16px;width:min(900px,95vw);max-height:94vh;overflow:auto;pointer-events:auto;align-items:center}#offer img{width:54%;aspect-ratio:16/10;object-fit:cover;border-radius:12px;display:block}#offer .ofT{flex:1;min-width:0}#offer .k{color:#8fd8ff;font-weight:600;font-size:14px}#offer h2{margin:2px 0 8px;font-size:clamp(22px,4.4vh,34px)}#offer p{margin:0 0 10px;line-height:1.4}#offer .ofP{color:#ffc53d;font-weight:600}#offer .ofC{margin:0 0 12px}#offer .ofC b{font-size:22px}#offer .ofC span{display:block;opacity:.72;font-size:14px;margin-top:2px}#offer .row button{flex:1;min-height:46px}#offer button[disabled]{opacity:.5}
 @media (orientation:portrait){#offer .mpBox{flex-direction:column;gap:12px;align-items:stretch}#offer img{width:100%}}
@@ -277,6 +278,7 @@ section{margin-top:16px}
 
 <div id="career" class="screen"><div class="side panel">
   <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>Career</h2><button class="sm" data-go="menu">Back</button></div>
+  <div class="seg wide" id="careerTabs" role="group" aria-label="Part of the career"></div>
   <div id="careerBody"></div>
 </div></div>
 
@@ -358,7 +360,7 @@ section{margin-top:16px}
   <section class="cards"><button class="pri" id="pzResume">Resume</button><button id="pzRestart">Restart</button><button id="pzMap" style="display:none">City map</button><button id="pzStop" style="display:none">Stop this run</button><button id="pzHome" style="display:none">Go home</button><button id="pzCall" style="display:none">Invite friends</button><button id="pzPhoto">Photo mode</button><button id="pzExit">Quit to menu</button></section>
 </div></div>
 
-<div id="map" class="screen"><div class="mpBox panel"><canvas width="1000" height="1000" aria-label="City map"></canvas><div class="mpSide"><div class="mpInfo"></div><button id="mapX">Back to driving</button></div></div></div>
+<div id="map" class="screen"><div class="mpBox panel"><div class="mpC"><canvas width="1000" height="1000" aria-label="City map"></canvas><div class="mpZ"><button data-zoom="0.65" aria-label="Closer">+</button><button data-zoom="1.55" aria-label="Further out">−</button></div></div><div class="mpSide"><div class="mpInfo"></div><button id="mapX">Back to driving</button></div></div></div>
 
 <div id="offer" class="screen"><div class="mpBox panel" id="ofB"></div></div>
 

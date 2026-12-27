@@ -13,6 +13,7 @@ export const TYPES = {
   patrol: { name: 'Police patrol', icon: 'M4 16v-4l2-4h12l2 4v4zM7 19v-3M17 19v-3M9 5h2M13 5h2', desc: 'You drive the police car. Ram the runners, box them in and block the road before they reach the finish.' },
   chase: { name: 'Pursuit', hide: true, icon: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z', desc: 'Reach the finish before the police catch you.' },
   wreck: { name: 'Takedown', icon: 'M12 2l2.4 6.2L21 6l-3.2 5.6L22 16l-6.4.3L14 22l-3.4-5.2L4.6 20l.9-6.6L2 9l6.4-.4z', desc: 'Ram rivals, shove them into walls, and take out as many as you can.' },
+  canyon: { name: 'Canyon duel', hide: true, icon: 'M3 20l6-14 4 8 3-5 5 11z', desc: 'Two runs down the canyon. First stay close behind to earn points, then lead and keep them. Going over the edge loses.' },
   skill: { name: 'Skill run', icon: 'M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z', desc: 'Chain every trick you know for points.' },
 };
 const E = (type, track, name, time, o = {}) => ({ type, track, name, time, ...o });
@@ -54,6 +55,7 @@ export function trapSpots(path, count = 5) {
 export function targets(type, path, laps, bots) {
   const par = pace(path).lap * laps + 1, r5 = (x) => Math.round(x / 50) * 50;
   if (type === 'race' || type === 'traffic' || type === 'duel' || type === 'knockout') return { kind: 'place', at: type === 'duel' ? [2, 1, 1] : [3, 2, 1], label: ['3rd', '2nd', '1st'] };
+  if (type === 'canyon') return { kind: 'score', at: [1, 1500, 3000] };
   if (type === 'time') return { kind: 'time', at: [par * 1.4, par * 1.2, par * 1.06] };
   if (type === 'patrol') { const n = Math.max(1, bots | 0); return { kind: 'count', at: [1, Math.max(1, Math.ceil(n * 0.6)), n] }; }
   if (type === 'getaway' || type === 'chase') return { kind: 'time', at: [1e9, par * 1.35, par * 1.14] };
@@ -80,7 +82,7 @@ export function rating(s) { const x = 260 * Math.min(1.5, s.power / s.mass / 0.3
 export class Career {
   constructor(store) { this.store = store; this.d = Object.assign({ stars: {}, credits: 1500, xp: 0, up: {}, races: 0, wins: 0 }, store.get('career', {})); }
   save() { this.store.set('career', this.d); }
-  get stars() { return Object.values(this.d.stars).reduce((a, b) => a + b, 0); }
+  get stars() { return Object.entries(this.d.stars).reduce((a, [k, b]) => a + (k[0] === 'c' && k[2] === 'e' ? b : 0), 0); } // the races against the gangs count on their own map
   get level() { return 1 + Math.floor((Math.sqrt(1 + this.d.xp / 250) - 1) * 2); }
   levelAt(l) { return (((l - 1) / 2 + 1) ** 2 - 1) * 250; } // xp needed to reach a level
   get progress() { const a = this.levelAt(this.level), b = this.levelAt(this.level + 1); return (this.d.xp - a) / (b - a); }

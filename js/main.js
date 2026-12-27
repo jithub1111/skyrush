@@ -9,6 +9,8 @@ import { World, Car, DEFAULT_TUNE } from './physics.js';
 import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel, loadLite, liteReady, modelReady, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
 import * as Land from './land.js';
+import { Turf, GANGS, trackOf, turfSpot } from './turf.js';
+import { renderTurf } from './turfmap.js';
 import { Outland } from './outland.js';
 import { PRESETS } from './tracks.js';
 import { Editor } from './editor.js';
@@ -335,7 +337,7 @@ function go(where) {
   clearBots(); traffic.stop(); police.stop(); guide.o.visible = false; west(false); if (where === 'mp') { mode = 'menu'; show('mp'); menuTrack(); net.connect(); renderMp(); }
   $('gLobby').style.display = net.code && where === 'garage' ? '' : 'none';
   crew.stop(); if (roam.on) { roam.close(); curTrack = null; } if (where !== 'garage') { pendingTrack = null; }
-  if (where === 'career') { mode = 'menu'; show('career'); renderCareer($('careerBody'), careerCtx); }
+  if (where === 'career') { mode = 'menu'; show('career'); careerPage(); }
   if (where === 'menu') { mode = 'menu'; show('menu'); $('mWallet').innerHTML = badge(career); { const e = career.next(); $('mNext').textContent = e ? `Next: ${e.name}` : 'Every medal won'; } ghostMesh.visible = false; menuTrack(); }
   if (where === 'tracks') { mode = 'menu'; show('tracks'); renderTrackList(); }
   renderTimes(); renderDiff(); if (where === 'garage') { mode = 'garage'; show('garage'); renderGarage(); beside(); }
@@ -358,7 +360,10 @@ function heroCam(dt) {
 const userTracks = () => store.get('tracks', []);
 app.userTracks = userTracks; app.saveUserTracks = (l) => store.set('tracks', l);
 const careerCtx = { career, esc, presets: PRESETS, pick: (ev) => pickEvent(ev) };
-function pickEvent(ev) { const t = PRESETS.find((p) => p.id === ev.track), o = { type: ev.type, ev, laps: ev.laps, oncoming: ev.oncoming, traffic: ev.traffic, bots: { race: 3, traffic: 3, knockout: 3, duel: 1, wreck: 5, patrol: 3 }[ev.type] || 0 }; app.setTime(ev.time); offer(t, o); }
+const turf = (app.turf = new Turf(store)), turfCtx = { turf, esc, pick: (e) => pickEvent(e) };
+function careerPage(k = profile.careerTab || 'turf') { // the areas of the gangs, or the events on the tracks
+  profile.careerTab = k; saveProfile(); seg($('careerTabs'), [['turf', 'Gang areas'], ['events', 'Events']], k, careerPage); k === 'turf' ? renderTurf($('careerBody'), turfCtx) : renderCareer($('careerBody'), careerCtx); }
+function pickEvent(ev) { if (ev.turf) { const t = trackOf(ev); app.setTime(ev.time); offer(t, turfOpts(ev)); return; } const t = PRESETS.find((p) => p.id === ev.track), o = { type: ev.type, ev, laps: ev.laps, oncoming: ev.oncoming, traffic: ev.traffic, bots: { race: 3, traffic: 3, knockout: 3, duel: 1, wreck: 5, patrol: 3 }[ev.type] || 0 }; app.setTime(ev.time); offer(t, o); }
 function offer(t, o, head = '') { // the garage step before a race: what it is, what it takes to win, and the car
   if (o.type === 'patrol') { fillScreen(WEB && profile.full !== false); startRace(t, o); return; } // the police car is chosen with the event
   const b = buildPath(t), laps = b.closed ? Math.max(1, (o.laps || t.laps) | 0) : 1, T = targets(o.type, b, laps, o.bots), ev = o.ev;
@@ -538,13 +543,13 @@ const skills = new Skills({ car, on: skillPop }), replay = (app.replay = new Rep
 const LEVELS = { easy: { skill: 0.9, goal: [-6, -24, -42, -60, -75], min: 0.78, max: 1.3 }, normal: { skill: 1, goal: [18, 2, -14, -30, -46], min: 0.86, max: 1.5 }, hard: { skill: 1.03, goal: [40, 22, 5, -12, -30], min: 0.93, max: 1.6 }, expert: { skill: 1.06, goal: [75, 50, 28, 8, -12], min: 0.98, max: 1.75 } };
 function clearBots() { bots.forEach((b) => b.dispose()); bots = []; if (race) race.bots = []; }
 const FIELDS = [['brute', 'tormenta', 'comet', 'outlaw', 'vortex', 'ridge'], ['fiamma', 'notte', 'hammer', 'aurora', 'wasp', 'comet'], ['monarch', 'brio', 'lynx', 'brute', 'bastion', 'vortex'], ['toro', 'regent', 'ridge', 'coaster', 'summit', 'brute']]; // each track has its own line-up of rivals
-const rivalCars = (track) => FIELDS[Math.max(0, PRESETS.findIndex((t) => t.id === track?.id)) % FIELDS.length].filter((id) => id !== carSpec.id).map((id) => CARS.find((c) => c.id === id));
+const rivalCars = (track) => (track?.west ? ((g) => (path.samples.length && race.ev?.boss ? [g.bossCar] : g.cars))(GANGS[race.ev?.gang] || GANGS.heirs) : FIELDS[Math.max(0, PRESETS.findIndex((t) => t.id === track?.id)) % FIELDS.length]).filter((id) => id !== carSpec.id || race?.ev?.boss).map((id) => CARS.find((c) => c.id === id));
 function spawnBots(n, gridIdx, duel) {
   const D = LEVELS[profile.diff] || LEVELS.normal;
   const pool = rivalCars(path.track);
   const slots = [[gridIdx, gridLat(1)], [gridIdx - 12, gridLat(-1)], [gridIdx - 12, gridLat(1)], [gridIdx - 24, gridLat(-1)], [gridIdx - 24, gridLat(1)]];
   for (let i = 0; i < n; i++) {
-    const b = new Bot(pool[i % pool.length], i, path, world, scene, ([1.0, 0.96, 0.92, 0.9, 0.88][i] ?? 0.88) * D.skill * (duel ? 1.03 : 1)); b.goal = D.goal[i] + (duel ? 14 : 0); b.levels = D; if (duel && CARS.length) b.name = duel;
+    const b = new Bot(pool[i % pool.length], i, path, world, scene, ([1.0, 0.96, 0.92, 0.9, 0.88][i] ?? 0.88) * D.skill * (duel ? 1.03 : 1)); b.goal = D.goal[i] + (duel ? 14 : 0); b.levels = D; if (duel && CARS.length) b.name = duel; const G = GANGS[race.ev?.gang]; if (G) { b.name = race.ev.boss ? G.boss : [...G.crew, 'Finch', 'Marlow'][i]; b.custom.color = [G.color, '#15171c', '#e9ebf0', G.color, '#15171c'][i % 5]; b.car.paint = b.custom.color; b.remesh(); if (race.type === 'canyon') { b.goal = race.opts.run === 2 ? -32 : 20; b.levels = { min: 0.7, max: D.max }; } }
     b.foe = car; b.wait = b.way.react * (0.7 + Math.random() * 0.6); b.addTag(); b.lane = slots[i][1] * 0.25; b.place(Math.max(1, slots[i][0]), slots[i][1]); syncCarMesh(b.mesh, b.car); bots.push(b);
   }
   const cars = [car, ...bots.map((b) => b.car)]; for (const b of bots) b.setRivals(cars);
@@ -577,7 +582,7 @@ function startRace(track, opts = {}) {
     intro: profile.intro && !mp && !opts.test && !opts.fromPiece && !app.lite ? INTRO : 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, best: store.get('best', {})[track.id], bestSplits: store.get('splits', {})[track.id] || [], ghost: (type === 'time' && !opts.test && profile.ghost) ? store.get('ghost.' + track.id, null) : null, msgT: 0, bots };
   if (opts.fromPiece) race.next = order.findIndex((i) => i > startIdx); if (race.next < 0) race.next = order.length - 1;
   if (side) { const [si, sl] = grid(startIdx, side === 'cop', mp ? mp.slot : 0, mp ? mp.runners : nb); placeAt(si, 0, sl); race.idx = race.lastCp = si; } else if (mp) { const [si, sl] = mpSlot(startIdx, mp.slot); placeAt(si, 0, sl); race.idx = si; } else placeAt(startIdx, opts.fromPiece ? 15 : 0, nb || path.two ? gridLat(-1) : 0); car.lastSample = path.samples[startIdx]; car.nitro = 1;
-  if (mp) spawnMates(mp, startIdx); else if (nb) spawnBots(nb, startIdx, type === 'duel' ? (ev?.name || 'Vex') : null);
+  if (mp) spawnMates(mp, startIdx); else if (nb) spawnBots(nb, startIdx, type === 'duel' || type === 'canyon' ? (ev?.name || 'Vex') : null); if (type === 'canyon') { const lead = opts.run === 2; bots[0].place(startIdx + (lead ? -14 : 14), 0); placeAt(startIdx, 0, 0); }
   if (side) { if (!mp) bots.forEach((b, i) => { const [si, sl] = grid(startIdx, false, i, nb); b.place(si, sl); b.goal = [75, 45, 110][i % 3]; b.levels = { min: 0.84, max: 1.24 }; b.wait = 0.1; }); chase.start(side, mp?.id || 0); }
   if (type === 'getaway') police.start({ path, world, n: PHONE ? 2 : 3, skill: 1.02 * (LEVELS[profile.diff] || LEVELS.normal).skill, car, idx: startIdx });
   const seed = track.pieces.length + laps; traffic.dress = side || type === 'getaway' ? () => chase.cars() : null; if (side) traffic.start(path, { density: 0, oncoming: !!track.two, seed }); else if (type === 'traffic') traffic.start(path, { density: track.two ? 1.8 : 1.25, oncoming: !!opts.oncoming || !!track.two, seed }); else if (type === 'getaway') traffic.start(path, { density: track.two ? 0.8 : 0.55, blocks: true, oncoming: !!track.two, seed }); else if (opts.traffic || track.two && type === 'race' && !opts.ev && !opts.mp) traffic.start(path, { density: track.two ? 1.2 : 0.8, oncoming: !!track.two, seed });
@@ -586,7 +591,7 @@ function startRace(track, opts = {}) {
   audio?.setCar(carSpec.id); audio?.setRivals([...bots, ...police.units].map((b) => ({ id: b.spec.id, car: b.car }))); if (audio) audio.music.play(++songN, 0.3);
   warmUp(); fx.clear(); probes.cur = null; $('pops').innerHTML = ''; $('msg').innerHTML = ''; $('chain').className = ''; $('split').className = ''; showroom.show(null, false);
   mode = 'race'; show('hud'); board.key = ''; $('hud').classList.toggle('solo', !nb); $('hud').classList.remove('roam', 'cruise'); $('tMap').style.display = 'none'; $('fin').className = ''; $('hud').classList.toggle('chase', !!side); $('hPos').textContent = '';
-  $('hint').textContent = race.test ? 'Esc: back to the builder · R: respawn' : side ? `Shift: boost · F: ${side === 'cop' ? 'road block' : 'oil'} · R: respawn · C: camera · Esc: pause` : 'Shift: boost · Z: rewind · R: respawn · C: camera · Esc: pause'; $('tRew').style.display = race.test || mp || side ? 'none' : ''; $('tUse').style.display = side ? '' : 'none';
+  if (opts.run === 2) race.intro = 0; $('hint').textContent = race.test ? 'Esc: back to the builder · R: respawn' : side ? `Shift: boost · F: ${side === 'cop' ? 'road block' : 'oil'} · R: respawn · C: camera · Esc: pause` : 'Shift: boost · Z: rewind · R: respawn · C: camera · Esc: pause'; $('tRew').style.display = race.test || mp || side ? 'none' : ''; $('tUse').style.display = side ? '' : 'none';
   $('intro').innerHTML = `<span class="k">${icon(type)}${TYPES[type].name}${laps > 1 ? ` · ${laps} laps` : ''}</span><h2>${esc(ev ? ev.name : track.name)}</h2><p>${ev ? esc(track.name) + '. ' : ''}${TYPES[type].desc}</p>${nb && !mp ? (() => { const r = mainRival(), v = r && career.versus(r.name); return r && v.w + v.l ? `<p class="riv"><i style="background:${r.custom.color}"></i>${esc(r.name)}: ${rivalry(r.name).toLowerCase()}</p>` : ''; })() : ''}${race.test ? '' : goalsHtml(race.T, ev ? career.d.stars[ev.id] || 0 : 0, fmt)}`; cine(race.intro > 0); $('intro').classList.toggle('on', race.intro > 0);
   highlightGate();
 }
@@ -597,7 +602,7 @@ function startRoam(id = null, at = null, how = {}) { // id: the first goal, at: 
   chase.stop(); setDuty(null); sharpen(); initAudio(); clearBots(); traffic.stop(); police.stop(); roam.close(); const goal = id || Roam.next(profile.roamed || TOUR.at(-1));
   race = { roam: true, live: false, type: 'time', opts: {}, order: [0], next: 0, idx: 0, lastCp: 0, t: 0, lap: 1, laps: 1, count: 0, intro: 0, done: false, splits: [], lapTimes: [], bestSplits: [], rewinds: rewindsFull(), rew: 0, rate: 1, rev: 0, hits: 0, wrong: 0, place: 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, msgT: 0, bots, s: {}, ghost: null, crew: joint };
   roam.open(goal); car.configure(liveSpec(), tune()); car.assist = 1; car.nitro = 1; takedowns.start([], car, null); car.paint = custom().color; car.wrecked = false; skills.reset(); skills.only = ''; race.T = targets('time', path, 1, 0); race.plan ||= planSpeeds(path, liveSpec(), 0.93 * tune().grip, racingLine(path));
-  let w = roam.spot(at); if (joint) { crew.start(goal, by); const b = bots.find((q) => q.peer === by), q = b && crew.beside(b); if (q) w = q; else if (!homeOf(at)) { const i = how.slot ?? crew.out().length; const f = 24 - 9 * (i >> 1); w.x += Math.sin(w.h) * f; w.z += Math.cos(w.h) * f; w.side = i % 2 ? 5.4 : 1.9; } } roam.put(w, joint ? 0 : w.lot ? 0 : at ? 14 : 5); rent(); syncCarMesh(carMesh, car); audio?.setCar(carSpec.id); soundMates(); if (audio) audio.music.play(++songN, 0.3); warmUp(); fx.clear(); probes.cur = null; for (const k of ['pops', 'msg']) $(k).innerHTML = ''; $('chain').className = $('split').className = $('fin').className = ''; showroom.show(null, false); roam.streets.begun = false;
+  let w = roam.spot(at); if (joint) { crew.start(goal, by); const b = bots.find((q) => q.peer === by), q = b && crew.beside(b); if (q) w = q; else if (!homeOf(at)) { const i = how.slot ?? crew.out().length; const f = 24 - 9 * (i >> 1); w.x += Math.sin(w.h) * f; w.z += Math.cos(w.h) * f; w.side = i % 2 ? 5.4 : 1.9; } } roam.put(w, joint ? 0 : w.lot || w.still ? 0 : at ? 14 : 5); rent(); syncCarMesh(carMesh, car); audio?.setCar(carSpec.id); soundMates(); if (audio) audio.music.play(++songN, 0.3); warmUp(); fx.clear(); probes.cur = null; for (const k of ['pops', 'msg']) $(k).innerHTML = ''; $('chain').className = $('split').className = $('fin').className = ''; showroom.show(null, false); roam.streets.begun = false;
   mode = 'race'; show('hud'); board.key = ''; const H = $('hud').classList; H.add('solo', 'roam'); H.remove('chase', 'down'); $('hint').textContent = ''; $('tUse').style.display = 'none'; $('intro').classList.remove('on'); cine(false); onRun(false); highlightGate();
 }
 app.startRoam = startRoam;
@@ -616,14 +621,20 @@ function saleCard(id) { // the card at the gate of a house that is for sale
   $('ofB').innerHTML = `<img src="./models/homes/${h.id}.jpg" alt=""><div class="ofT"><span class="k">${esc(h.kind)}, for sale</span><h2>${esc(h.name)}</h2><p>${esc(h.text)}</p><p class="ofP">${esc(h.perk)}</p><div class="ofC"><b>${h.price.toLocaleString('en')}</b> credits<span>You have ${n.toLocaleString('en')}${ok ? '' : `, ${(h.price - n).toLocaleString('en')} more to go`}</span></div><div class="row"><button class="pri" id="ofYes"${ok ? '' : ' disabled'}>${ok ? 'Buy this house' : 'Not enough credits yet'}</button><button id="ofNo">Drive on</button></div></div>`;
   const shut = () => { mode = 'race'; show('hud'); acc = 0; }; $('ofNo').onclick = shut; $('ofYes').onclick = () => { if (!career.spend(h.price)) return; (profile.homes ||= []).push(h.id); saveProfile(); shut(); cue([523, 659, 784, 1047], 0.5, 0.18, 0.09); if (audio && profile.sound) audio.music.sting(true); buzz(160); show3d.celebrate(car.pos, car.fw(_v), 10); flash(h.name + ' is yours', 2.6, 'Drive in, the gate is open'); };
 }
+const TURF_BOTS = { race: 3, knockout: 3, wreck: 5, duel: 1, canyon: 1 }, turfOpts = (e) => ({ type: e.type, ev: e, laps: e.laps, bots: TURF_BOTS[e.type] || 0 });
+function turfRace(e) { $('fade').classList.add('on'); setTimeout(() => { startRace(trackOf(e), { ...turfOpts(e), back: '!' + e.id }); $('fade').classList.remove('on'); }, 420); } // from the street into the race, and afterwards back to the same place
+function turfCard(e) { // the gang waits at the start
+  const G = GANGS[e.gang], z = e.zone; mode = 'paused'; show('offer'); cue([392, 523], 0.25, 0.12, 0.1);
+  $('ofB').innerHTML = `<div class="ofT"><span class="k" style="color:${G.color}">${esc(G.name)}, ${esc(z ? z.name : e.district.name)}</span><h2>${esc(e.boss ? `${G.boss}: ${e.name}` : e.name)}</h2><p>${esc(TYPES[e.type].name)}, ${(trackOf(e).pieces[0].pts.length / 1000 * (e.laps || 1)).toFixed(1)} km. ${Turf.need(e)}.</p><p class="ofP">${z ? (turf.mine(z) ? 'You hold this area.' : `${turf.wins(z)} of 2 wins to take ${esc(z.name)}.`) : `Win and ${e.boss === 2 ? esc(e.district.name) + ' is yours' : 'the canyon duel comes next'}.`}</p><div class="row"><button class="pri" id="ofYes">Race</button><button id="ofNo">Drive on</button></div></div>`;
+  $('ofNo').onclick = () => { mode = 'race'; show('hud'); acc = 0; }; $('ofYes').onclick = () => turfRace(e); }
 function rent() { if (!owned('glasswater')) return; const d = Math.floor(Date.now() / 864e5); if (profile.rent === d) return; profile.rent = d; saveProfile(); career.spend(-1000); flash('+1,000 credits', 2, 'Glasswater, today'); }
 const rewindsFull = () => (owned('palmera') ? 4 : 3);
-const roam = (app.roam = new Roam({ car, city, west, landAt: (x, z) => { if (x > 1400) outland.ready(x, z); }, scene, store, mount, flash: (...a) => flash(...a), get path() { return path; }, get race() { return race; }, goal: () => (crew.on && !crew.alone && crew.at ? crew.goal : null), skills, goHome, offer: saleCard, owned, homeId, estates, onRun, snap() { snapCam = true; acc = 0; wheel.set(0); }, place(i, v, back = 0) { placeAt(i, v); if (back) car.pos.addScaledVector(path.samples[i].T, -back); race.idx = i; car.lastSample = path.samples[i]; acc = 0; }, shadows() { env.far.shadow.needsUpdate = true; probes.reset(); },
+const roam = (app.roam = new Roam({ car, city, west, landAt: (x, z) => { if (x > 1400) outland.ready(x, z); }, scene, store, mount, flash: (...a) => flash(...a), get path() { return path; }, get race() { return race; }, goal: () => (crew.on && !crew.alone && crew.at ? crew.goal : null), skills, goHome, duel: { turf, open: (e) => turf.open(e) && !race?.crew, ask: turfCard }, offer: saleCard, owned, homeId, estates, onRun, snap() { snapCam = true; acc = 0; wheel.set(0); }, place(i, v, back = 0) { placeAt(i, v); if (back) car.pos.addScaledVector(path.samples[i].T, -back); race.idx = i; car.lastSample = path.samples[i]; acc = 0; }, shadows() { env.far.shadow.needsUpdate = true; probes.reset(); },
   onFinish({ id, t, m, isBest, old, next }) {
     skills.bank(); const pay = career.award({ ev: null, medal: m, skill: skills.s.total, clean: race.hits === 0, downs: 0, beaten: 0, roam: true }), F = $('fin'); skills.reset(); profile.roamed = roam.dest === next.id ? TOUR[(TOUR.indexOf(next.id) + TOUR.length - 1) % TOUR.length] : profile.roamed; saveProfile(); if (env.p.night > 0.2 && m) show3d.celebrate(car.pos, car.fw(_v), 8); if (audio && profile.sound) audio.music.sting(m > 0); buzz(120);
     const vs = crew.on ? crew.done(id, t) : ''; F.style.setProperty('--m', ['#dfe6f5', '#d08a55', '#cfd6e2', '#ffc53d'][m]); F.innerHTML = `<b>${['Finished', 'Bronze', 'Silver', 'Gold'][m]} <i>${fmt(t)}</i></b><span>${isBest && old ? 'New best time. ' : ''}+${pay.total.toLocaleString('en')} credits</span>${vs ? `<span>${esc(vs)}</span>` : ''}<span>Next: ${esc(next.name)}</span>`; F.classList.add('on'); clearTimeout(F._t); F._t = setTimeout(() => F.classList.remove('on'), 5200);
   } }));
-const bigMap = app.bigMap = new Map2($('map'), { roam, car, esc, fmt, parks: city.lots, fw: () => car.fw(new THREE.Vector3()), owned, crew: () => crew, go(id, jump, all) { if (id[0] === '~') { openMap(false); jumpTo(null, null, { by: id.slice(1) }); return; } if (crew.on) { if (all) crew.lead(id); else if (!jump) crew.alone = true; } const home = id[0] === '@' ? homeOf(id.slice(1)) : null; if (roam.live) roam.stop(''); if (jump && home && owned(home.id)) { openMap(false); goHome(home.id); return; } if (jump) { openMap(false); jumpTo(home ? null : id, home ? home.id : id); return; } roam.aim(home ? null : id, home ? home.id : false); openMap(false); flash(home ? home.name : PRESETS.find((t) => t.id === id).name, 1.4, 'Follow the blue line'); } });
+const bigMap = app.bigMap = new Map2($('map'), { roam, car, esc, fmt, parks: city.lots, fw: () => car.fw(new THREE.Vector3()), owned, turf, race(e) { if (roam.live) roam.stop(''); turfRace(e); }, crew: () => crew, go(id, jump, all) { if (id[0] === '~') { openMap(false); jumpTo(null, null, { by: id.slice(1) }); return; } if (crew.on) { if (all) crew.lead(id); else if (!jump) crew.alone = true; } const home = id[0] === '@' ? homeOf(id.slice(1)) : id[0] === '!' ? turfSpot(id) : null; if (roam.live) roam.stop(''); if (jump && home && owned(home.id)) { openMap(false); goHome(home.id); return; } if (jump) { openMap(false); jumpTo(home ? null : id, home ? home.id : id); return; } roam.aim(home ? null : id, home ? home.id : false); openMap(false); flash(home ? home.name : PRESETS.find((t) => t.id === id).name, 1.4, 'Follow the blue line'); } });
 function jumpTo(id, at, how) { $('fade').classList.add('on'); setTimeout(() => { startRoam(id, at, how); $('fade').classList.remove('on'); }, 420); }
 function openMap(on) { if (on) { if (!race?.roam || mode !== 'race' && mode !== 'paused') return; mode = 'paused'; show('map'); bigMap.open(); } else if (mode === 'paused') { mode = 'race'; show('hud'); } }
 $('mapX').onclick = () => openMap(false); $('pzMap').onclick = () => openMap(true); $('pzStop').onclick = () => { pause(false); roam.stop(); }; $('pzHome').onclick = () => { pause(false); roam.stop(''); goHome(homeId()); }; $('mRoam').onclick = () => { initAudio(); fillScreen(WEB && profile.full !== false); estates.want(homeId()); if (profile.intro === false || !showroom.ready) fromHome(); else { go('garage'); leaveHome(fromHome); } };
@@ -666,7 +677,8 @@ function pause(on) {
   else if (!on && mode === 'paused') { mode = 'race'; show('hud'); }
 }
 $('pzResume').onclick = () => pause(false);
-$('pzRestart').onclick = () => startRace(race.track, race.opts);
+const again = () => startRace(race.track, race.opts.run ? { ...race.opts, run: 0, score: 0 } : race.opts); // a duel starts over with its first run
+$('pzRestart').onclick = again;
 $('pzExit').onclick = () => { if (race.opts.lobby || race.crew) go('mp'); else if (race.mp) { if (!race.done) net.put({ f: -1 }); go('mp'); } else if (race.test) { mode = 'editor'; show('ed'); editor.resume(); } else go('menu'); };
 // ---------- replay ----------
 function openReplay() { mode = 'replay'; show('replay'); replay.start(false); $('rpSeek').max = replay.length.toFixed(2); $('rpCam').textContent = 'Auto'; $('rpPlay').textContent = 'Pause'; $('rpSlow').classList.remove('sel'); canvas.style.filter = ''; }
@@ -677,9 +689,9 @@ $('rpPlay').onclick = () => { replay.paused = !replay.paused; $('rpPlay').textCo
 $('rpSlow').onclick = () => { replay.rate = replay.rate < 1 ? 1 : 0.3; $('rpSlow').classList.toggle('sel', replay.rate < 1); };
 $('rpCam').onclick = () => { replay.pin = replay.pin >= 4 ? -1 : replay.pin + 1; replay.shot = null; $('rpCam').textContent = ['Auto', 'Trackside', 'Drone', 'Wheel', 'Nose', 'Chase'][replay.pin + 1]; };
 $('rpSeek').oninput = (e) => { replayBar.held = true; replay.seek(+e.target.value); }; $('rpSeek').onchange = () => { replayBar.held = false; $('rpSeek').blur(); };
-$('rRetry').onclick = () => startRace(race.track, race.opts);
+$('rRetry').onclick = again;
 $('rNext').onclick = () => { if (race.mp || race.opts.lobby) { go('mp'); return; } if (race.type === 'patrol' && !race.ev) { go('tracks'); return; } // always back to the garage, with the next event ready to go
-  const o = race.opts, t = race.track; if (o.ev) { const nx = career.next(); if (nx) pickEvent(nx); else go('career'); } else offer(PRESETS.find((p) => p.id === t.id) || t, { ...o, type: race.type });
+  const o = race.opts, t = race.track; if (o.ev?.turf) { if (o.back) { startRoam(null, o.back); return; } go('career'); return; } if (o.ev) { const nx = career.next(); if (nx) pickEvent(nx); else go('career'); } else offer(PRESETS.find((p) => p.id === t.id) || t, { ...o, type: race.type });
 };
 $('pzPhoto').onclick = () => { mode = 'photo'; show('photo'); director.dist = 6.5; };
 $('phDone').onclick = () => { mode = 'paused'; show('pause'); };
@@ -912,7 +924,8 @@ function turnSign(dt) {
 }
 function finish(failed = '', place = 0) {
   if (race.roam) { if (race.live) roam.finish(); return; }
-  if (race.done) return; place ||= racePosition(); skills.bank(); race.place = place; race.done = true; if (race.type === 'chase' && failed) race.bustedT = race.t; if (race.mp) net.put({ f: !failed || race.type === 'patrol' ? Math.round(race.t * 1000) : race.type === 'chase' ? -2 : -1 }); race.rate = failed ? 0.5 : 0.3; const t = race.t;
+  if (race.done) return; if (race.type === 'canyon' && race.opts.run !== 2 && !failed) { const o = { ...race.opts, run: 2, score: Math.round(race.s.score || 0) }, t = race.track; race.done = true; flash('First run over', 2, `${o.score.toLocaleString('en')} points. Now you lead.`); cue([660, 880], 0.3, 0.15, 0.1); const mine = race; setTimeout(() => { $('fade').classList.add('on'); setTimeout(() => { if (race === mine && (mode === 'race' || mode === 'paused')) startRace(t, o); $('fade').classList.remove('on'); }, 380); }, app.quick ? 0 : 1900); return; }
+  place ||= racePosition(); skills.bank(); race.place = place; race.done = true; if (race.type === 'chase' && failed) race.bustedT = race.t; if (race.mp) net.put({ f: !failed || race.type === 'patrol' ? Math.round(race.t * 1000) : race.type === 'chase' ? -2 : -1 }); race.rate = failed ? 0.5 : 0.3; const t = race.t;
   const T = race.T, value = events.result(race, X), m = failed && race.type !== 'knockout' ? 0 : medal(T, value), good = m > 0; race.medal = m;
   if (env.p.night > 0.2 && good) show3d.celebrate(car.pos, car.fw(_v), 8); if (audio && profile.sound) audio.music.sting(good); audio?.whoosh(0.8, true);
   if (bots.length && !race.mp && !race.test && T.kind === 'place') { const me = playerProgress() % 1e9, sp = Math.max(18, path.length * race.laps / Math.max(20, t)); // who came where, and how that leaves the score with each rival
@@ -920,7 +933,8 @@ function finish(failed = '', place = 0) {
   const best = store.get('best', {}), comparable = !failed && !race.mp && !race.test && !race.opts.laps && !race.chase, isBest = comparable && (!best[race.track.id] || t < best[race.track.id]);
   if (isBest) { best[race.track.id] = t; store.set('best', best); store.set('ghost.' + race.track.id, race.rec); const sp = store.get('splits', {}); sp[race.track.id] = race.splits; store.set('splits', sp); }
   const clean = !failed && race.hits === 0, beaten = bots.length && !race.chase ? bots.length + 1 - place : 0, pay = race.test ? null : career.award({ ev: race.ev, medal: m, skill: skills.s.total, clean, downs: race.s.downs || 0, caught: race.type === 'patrol', beaten: failed && race.type !== 'knockout' ? 0 : beaten });
-  $('msg').innerHTML = ''; const head = !race.chase ? '' : race.type === 'chase' ? (failed ? 'Busted' : 'You got away') : failed || (value >= chase.all ? 'All caught' : `${value} of ${chase.all} caught`); flash(head || failed || 'Finish', 2.2, failed && !head || race.type === 'patrol' ? '' : fmt(t)); director.startOrbit(); setTimeout(() => cine(mode === 'race'), 500); const mine = race;
+  const land = race.ev?.turf ? (race.land = turf.result(race.ev, m)) : null; if (land?.credits) { career.d.credits += land.credits; pay.lines.push([land.big ? 'Area taken' : 'Area held', land.credits]); pay.total += land.credits; career.save(); }
+  $('msg').innerHTML = ''; const head = land && !failed ? land.title : !race.chase ? '' : race.type === 'chase' ? (failed ? 'Busted' : 'You got away') : failed || (value >= chase.all ? 'All caught' : `${value} of ${chase.all} caught`); flash(head || failed || 'Finish', 2.2, failed && !head || race.type === 'patrol' ? '' : fmt(t)); director.startOrbit(); setTimeout(() => cine(mode === 'race'), 500); const mine = race;
   setTimeout(() => {
     if (mode !== 'race' || race !== mine) return; cine(false);
     if (race.test) { mode = 'editor'; show('ed'); editor.resume(); return; }
@@ -928,7 +942,7 @@ function finish(failed = '', place = 0) {
     if (kind !== 'time' && !failed) rows.push(['Time', fmt(t), isBest]); if (kind === 'time' && !race.chase && !race.opts.laps && best[race.track.id]) rows.push(['Best', fmt(best[race.track.id]), isBest]); if (race.lapTimes.length > 1) rows.push(['Best lap', fmt(Math.min(...race.lapTimes))]);
     if (kind !== 'score') rows.push(['Skill points', skills.s.total.toLocaleString('en')]); if (skills.s.best) rows.push(['Best chain', skills.s.best.toLocaleString('en')]); const nm = skills.s.count['Near miss'] || 0; if (nm) rows.push(['Near misses', nm]); if (police.s.wrecks && race.type === 'getaway') rows.push(['Police wrecked', police.s.wrecks]); rows.push(['Knocks', race.hits, race.hits === 0]);
     if (m < 3 && !race.mp) rows.push([`For ${['bronze', 'silver', 'gold'][m]}`, goalText(T, m, fmt)]);
-    renderResults($('rBody'), { title: head || failed || (isBest ? 'New best time' : ['Finished', 'Bronze', 'Silver', 'Gold'][m]), medal: m, big, rows, pay, level: career.level, xp: career.progress }, { fmt }); mode = 'results'; show('results'); if (!race.mp && replay.ready) { replay.start(true); if (failed) replay.parts = replay.parts.slice(-1); } $('rReplay').style.display = replay.on ? '' : 'none'; $('rRetry').style.display = race.mp ? 'none' : ''; $('rNext').textContent = race.mp || race.opts.lobby ? 'Back to the lobby' : 'Continue'; $('rMates').innerHTML = race.table ? standingsHtml(race.table, t) : ''; mpBoardT = 0;
+    renderResults($('rBody'), { title: head || failed || (isBest ? 'New best time' : ['Finished', 'Bronze', 'Silver', 'Gold'][m]), medal: m, big, rows, pay, note: race.land?.line, level: career.level, xp: career.progress }, { fmt }); mode = 'results'; show('results'); if (!race.mp && replay.ready) { replay.start(true); if (failed) replay.parts = replay.parts.slice(-1); } $('rReplay').style.display = replay.on ? '' : 'none'; $('rRetry').style.display = race.mp ? 'none' : ''; $('rNext').textContent = race.mp || race.opts.lobby ? 'Back to the lobby' : race.opts.back ? 'Back to the streets' : 'Continue'; $('rMates').innerHTML = race.table ? standingsHtml(race.table, t) : ''; mpBoardT = 0;
   }, failed ? 2300 : 3000);
 }
 
