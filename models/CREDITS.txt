@@ -27,6 +27,7 @@ Summit Sport: "Range Rover Sport SVR" by iSteven (https://sketchfab.com/Steven00
 Bastion V8: "Mercedes Benz G-class W263" by Lexyc16 (https://sketchfab.com/Lexyc16), CC BY 4.0, https://sketchfab.com/3d-models/mercedes-benz-g-class-w263-1a2a52b16cad4e618af347461817895c
 Motorcycles (own names, badges, maker's letters, plates and luggage removed, repainted, made lighter, moving parts split off):
 Ronin 636: "Kawasaki ninja ZX-6R" by valvetin (https://sketchfab.com/valvetin), CC BY 4.0, https://sketchfab.com/3d-models/kawasaki-ninja-zx-6r-4af2b6840b8045a5af5e8df8a85f04fa
+Shiden 750: engine, frame and wheels of the same "Kawasaki ninja ZX-6R" by valvetin, CC BY 4.0; nose, screen, tail, exhaust and paint made for Skyrush (tools/bikes/shiden.py)
 Nomad X: "Honda CB500X" by DevanirGrau (https://sketchfab.com/devanirgrau), CC BY 4.0, https://sketchfab.com/3d-models/honda-cb500x-c2e1bff4afa34fc0b1957a5c418d666a
 Dusty 450: "2022 Yamaha YZ450F" by Res1n (https://sketchfab.com/Res1n), CC BY 4.0, https://sketchfab.com/3d-models/2022-yamaha-yz450f-dfff1637219f44d6bfa3ed3c9708d523
 Sentinel V2: "Harley-Davidson Police" by Comrade1280 (https://sketchfab.com/comrade1280), CC BY 4.0, https://sketchfab.com/3d-models/harley-davidson-police-79dc00298bf449d7bcfdf6eb32bd15ac

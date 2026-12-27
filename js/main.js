@@ -498,6 +498,7 @@ const TUNES = [
 ];
 function renderGarage() {
   staticPose(); syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); showroom.show(carMesh, true, carSpec.look); showroom.repark();
+  (profile.kind ||= {})[carSpec.bike ? 'bike' : 'car'] = carSpec.id; $('carKind').querySelectorAll('button').forEach((b) => { const on = (b.dataset.kind === 'bike') === !!carSpec.bike; b.classList.toggle('sel', on); b.ariaPressed = on; });
   $('carName').textContent = carSpec.name; const ls = liveSpec(), rt = rating(ls); $('carRate').innerHTML = `<span class="rate"><b class="${rt.c}">${rt.c}</b><span>${rt.n}</span></span>`; $('gCr').textContent = career.d.credits.toLocaleString('en') + ' cr'; renderParts($('partsBody'), { career, spec: carSpec, buy(k) { if (career.buy(carSpec.id, k)) { cue([660, 880, 1320], 0.18, 0.16, 0.06); car.configure(liveSpec(), tune()); renderGarage(); } } }); $('carBlurb').textContent = carSpec.blurb;
   $('carCredit').textContent = carSpec.model ? (carMesh.userData.shared ? carSpec.model.credit : 'Loading the detailed 3D model…') : '';
   const st = [['Power', ls.power / 780], ['Grip', (ls.grip - 0.9) / 0.72], ['Downforce', ls.downforce / 3.1], ['Lightness', carSpec.bike ? 1.12 - ls.mass / 9000 : 1.25 - ls.mass / 1900], ['Brakes', (ls.brake - 0.7) / 0.9]];
@@ -520,10 +521,11 @@ $('pNeonC').oninput = (e) => setCustom({ neon: e.target.value });
 $('pFinish').onchange = (e) => setCustom({ finish: e.target.value });
 $('pSpoiler').onchange = (e) => setCustom({ spoiler: e.target.checked });
 $('pNeon').onchange = (e) => setCustom({ neonOn: e.target.checked });
+$('carKind').onclick = (e) => { const k = e.target.closest('button')?.dataset.kind; if (!k || (k === 'bike') === !!(wanted || carSpec).bike) return; const l = CARS.filter((c) => !c.bike === (k !== 'bike')); pickCar(l.find((c) => c.id === profile.kind?.[k]) || l[0]); };
 $('tuneReset').onclick = () => { delete profile.tune[carSpec.id]; saveProfile(); car.configure(liveSpec(), tune()); renderGarage(); };
-let wanted = null; const nextCar = (d) => CARS[(CARS.indexOf(wanted || carSpec) + d + CARS.length) % CARS.length];
+let wanted = null; const nextCar = (d) => { const c = wanted || carSpec, l = CARS.filter((q) => !q.bike === !c.bike); return l[(l.indexOf(c) + d + l.length) % l.length]; }; // cars and motorcycles each go round on their own
 const beside = () => { const c = carSpec; if (!navigator.connection?.saveData) loadCarModel(c).then(() => (carSpec === c ? loadCarModel(nextCar(1)) : 0)).then(() => (carSpec === c ? loadCarModel(nextCar(-1)) : 0)).catch(() => {}); }; // the cars one tap away are fetched ahead
-let picking = 0; const pickCar = (d) => { const c = nextCar(d), n = ++picking; wanted = c; (modelReady(c) ? Promise.resolve() : loadLite(c)).catch(() => {}).then(() => { if (n !== picking) return; wanted = null; carSpec = c; profile.car = c.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(c); audio?.setCar(c.id); beside(); }); };
+let picking = 0; const pickCar = (d) => { const c = d.id ? d : nextCar(d), n = ++picking; wanted = c; (modelReady(c) ? Promise.resolve() : loadLite(c)).catch(() => {}).then(() => { if (n !== picking) return; wanted = null; carSpec = c; profile.car = c.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(c); audio?.setCar(c.id); beside(); }); };
 $('carPrev').onclick = () => pickCar(-1); $('carNext').onclick = () => pickCar(1);
 
 // time of day: day, sunset or night, chosen beside the car or in the track list

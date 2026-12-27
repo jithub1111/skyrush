@@ -3,7 +3,7 @@ import * as THREE from 'three';
 const V3 = THREE.Vector3, _a = new V3(), _b = new V3(), _n = new V3(), _v = new V3(), _fa = new V3(), _fb = new V3();
 const HALF = 0.99, slim = (s) => !!(s && s.bike);
 export function touch(a, b, fa, fb, out, sa, sb) { // deepest pair of ends; out.n points from a to b. sa, sb: what kind of car each is, as a motorcycle takes far less room
-  const ea = slim(sa) ? 0.62 : 1.25, eb = slim(sb) ? 0.62 : 1.25, R = (slim(sa) ? 0.46 : HALF) + (slim(sb) ? 0.46 : HALF);
+  const ea = slim(sa) ? 0.62 : 1.25, eb = slim(sb) ? 0.62 : 1.25, R = (slim(sa) ? 0.54 : HALF) + (slim(sb) ? 0.54 : HALF);
   let best = R; for (const i of [1, -1]) for (const j of [1, -1]) { _a.copy(a).addScaledVector(fa, i * ea); _b.copy(b).addScaledVector(fb, j * eb); const d = _a.distanceTo(_b); if (d < best) { best = d; out.n.subVectors(_b, _a).multiplyScalar(1 / Math.max(d, 1e-3)); out.i = i; out.j = j; } }
   if (best >= R) { // ends clear each other but the middles may not
     _a.subVectors(b, a); const d = _a.length(); if (d < R - 0.05 && d > 1e-3) { best = d; out.n.copy(_a).multiplyScalar(1 / d); out.i = out.j = 0; } }
