@@ -96,7 +96,8 @@ function profile(pc, st, W) {
 }
 
 // runoff: a road that simply ends at the finish gets 220 m more to slow down on
-export function buildPath(track, { runoff = false, own = track.pieces.length } = {}) {
+// lead: pieces of road that bring you to the start line, own: where the road after the finish begins (free roam)
+export function buildPath(track, { runoff = false, own = track.pieces.length, lead = 0 } = {}) {
   if (runoff) { const p = buildPath(track); return p.closed || p.samples.length < 20 ? p : buildPath({ ...track, pieces: [...track.pieces, { type: 'straight', len: 220, bank: 0, walls: true }] }, { own: track.pieces.length }); }
   const W = track.width || 14, PR = W * 0.55;
   const s0 = track.start || { pos: [0, 0.3, 0], heading: 0 };
@@ -113,6 +114,11 @@ export function buildPath(track, { runoff = false, own = track.pieces.length } =
       const f = fwd(st.psi, 0);
       st.p.addScaledVector(f, pc.len).y += pc.rise; st.th = (pc.pitch || 0) * D2R; st.ph = 0; brk = true; // a landing can slope down with the flight of the car, like a ski jump
       dist += pc.len; pieceRange[k] = [samples.length, samples.length]; return;
+    }
+    if (pc.type === 'route') { // a road through given points: [{ x, z, h }], a metre or so apart, that ends y1 high
+      const P = pc.pts, n = P.length, a = samples.length, D = [0]; for (let i = 1; i < n; i++) D[i] = D[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z); const y0 = st.p.y, L = D[n - 1], dy = pc.y1 - y0, y = (d) => y0 + dy * sm(d / L); if (brk) push(st.p, st.psi, st.th, st.ph, pc, k, 0.5);
+      for (let i = 1; i < n; i++) { st.p.set(P[i].x, y(D[i]), P[i].z); dist += D[i] - D[i - 1]; push(st.p, P[i].h, Math.atan((y(D[i] + 0.5) - y(D[i] - 0.5))), lerp(st.ph, 0, Math.min(1, D[i] / 30)), pc, k, (D[i] - D[i - 1]) / 2 + 0.02); }
+      st.psi = P[n - 1].h; st.th = st.ph = 0; pieceRange[k] = [a, samples.length - 1]; return;
     }
     const pr = profile(pc, st, W); if (!pr) return;
     const n = Math.max(2, Math.ceil(pr.L / 1.0)), ds = pr.L / n;
@@ -160,9 +166,9 @@ export function buildPath(track, { runoff = false, own = track.pieces.length } =
   }
   if (lifted) frames();
   // checkpoints: piece starts spaced >= 140 m, never in loops/gaps
-  const cps = []; let lastD = 0;
+  const cps = []; let lastD = lead ? samples[pieceRange[lead][0]].dist : 0;
   track.pieces.forEach((pc, k) => {
-    const r = pieceRange[k]; if (!r || pc.type === 'gap' || pc.type === 'loop' || k === 0 || k >= own) return;
+    const r = pieceRange[k]; if (!r || pc.type === 'gap' || pc.type === 'loop' || k <= lead || k >= own) return;
     const s = samples[r[0]]; if (!s) return;
     if (track.float) { let q = r[0] + 1; while (q < samples.length && !samples[q].brk) q++; let a = r[0]; while (a > 0 && !samples[a].brk) a--; // giant jumps: a run-up after a respawn, and no gate where cars come down, up to 300 m past the edge
       const fits = (i) => q >= samples.length || samples[q - 1].dist - samples[i].dist >= 150, far = a + 350; if (samples[a].brk && r[0] <= far && far < r[1] && fits(far)) { cps.push(far); lastD = samples[far].dist; return; } if (!fits(r[0]) || samples[a].brk && r[0] < far) return; }
@@ -172,7 +178,7 @@ export function buildPath(track, { runoff = false, own = track.pieces.length } =
   const last = pieceRange[own - 1]?.[1] ?? samples.length - 1;
   const closed = own === track.pieces.length && samples.length > 10 && samples[last].p.distanceTo(samples[0].p) < 6 && samples[last].T.dot(samples[0].T) > 0.95;
   if (cps.length && (samples[last]?.dist || 0) - samples[cps[cps.length - 1]].dist < 60) cps.pop();
-  const path = { track, two: !!track.two, W, PR, samples, pieceStart, pieceRange, cps, finish: closed ? 0 : Math.max(0, last - 2), closed, length: dist };
+  const path = { track, two: !!track.two, W, PR, samples, pieceStart, pieceRange, cps, start: lead ? pieceRange[lead][0] + 2 : 0, finish: closed ? 0 : Math.max(0, last - 2), closed, length: dist };
   buildHash(path);
   return path;
 }
@@ -269,6 +275,7 @@ export function laneSet(path) {
   const h = path.W / 2, two = !!path.two, edge = h > 12 ? 2.1 : 0.95; if (!two) { const n = h >= 8.5 ? 4 : 3, w = h >= 8.5 ? 4.2 : 4.5; return { two, per: 3, edge, w: h / 1.5, at: Array.from({ length: n }, (_, k) => (k - (n - 1) / 2) * w) }; }
   const per = Math.max(1, Math.round((h - edge) / 3.9)), w = (h - edge) / per, at = []; for (let k = 0; k < per; k++) at.push((k + 0.5) * w, -(k + 0.5) * w); return { two, per, edge, w, at };
 }
+export const useLanes = (path) => { HALF_W.value[0] = path.W / 2; markLanes(path); };
 export function markLanes(path) { const L = laneSet(path); LANES.value.set([L.two ? 1 : 0, L.per, L.edge, L.w]); return L; }
 let ASPH = null, ASPHN = null;
 export function asphaltTex() {
@@ -450,8 +457,10 @@ function runsOf(path) { // consecutive sample index lists of the same kind
   return runs.filter((r) => r.idx.length > 1);
 }
 
-export function buildTrackMeshes(path, mats = MATS || trackMaterials(), opts = {}) {
-  const grp = new THREE.Group(), S = path.samples, W = path.W, W2 = W / 2, PR = path.PR; HALF_W.value[0] = W2; markLanes(path);
+export function buildTrackMeshes(...a) { const g = trackSteps(...a); let r; do r = g.next(); while (!r.done); return r.value; }
+// the same in small steps, so a road can be built while the player drives
+export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
+  const grp = new THREE.Group(), S = path.samples, W = path.W, W2 = W / 2, PR = path.PR; if (!opts.later) useLanes(path);
   const road = new GeoBuilder(), kerb = new GeoBuilder(), side = new GeoBuilder(), under = new GeoBuilder(), glow = new GeoBuilder(), wall = new GeoBuilder(), rail = new GeoBuilder(), tube = new GeoBuilder(), ring = new GeoBuilder();
   const P = (s, lat, h) => s.p.clone().addScaledVector(s.R, lat).addScaledVector(s.U, h);
   for (const run of runsOf(path)) {
@@ -501,14 +510,16 @@ export function buildTrackMeshes(path, mats = MATS || trackMaterials(), opts = {
         ring.grid(r2, [0, 1]);
       }
     }
+    yield;
   }
   const add = (b, m, shadow = true) => { if (!b.idx.length) return; const me = new THREE.Mesh(b.build(), m); me.castShadow = shadow; me.receiveShadow = true; grp.add(me); return me; };
-  add(road, mats.road); add(kerb, mats.kerb); add(side, mats.side); add(under, mats.under); add(glow, mats.glow, false); add(wall, mats.wall); add(rail, mats.rail); add(ring, mats.ring, false);
+  for (const [b, m, sh] of [[road, mats.road], [kerb, mats.kerb], [side, mats.side], [under, mats.under], [glow, mats.glow, false], [wall, mats.wall], [rail, mats.rail], [ring, mats.ring, false]]) { add(b, m, sh); yield; }
   const tm = add(tube, mats.tube, false); if (tm) tm.renderOrder = 2;
   // steel structure under the deck: cross-beams and two girders
   { const bm = []; for (let i = 2; i < S.length; i += 5) { const s = S[i]; if (!s.pipe && !s.brk && s.p.y > 1.6) bm.push(s); }
     if (bm.length) { const g = mergeGeometries([new THREE.BoxGeometry(W * 0.98, 0.42, 0.22).translate(0, -1.08, 0), new THREE.BoxGeometry(0.34, 0.5, 5.1).translate(W * 0.27, -1.2, 0), new THREE.BoxGeometry(0.34, 0.5, 5.1).translate(-W * 0.27, -1.2, 0)]);
       const im = new THREE.InstancedMesh(g, mats.beam, bm.length), m = new THREE.Matrix4(); bm.forEach((s, j) => im.setMatrixAt(j, m.makeBasis(s.R.clone().negate(), s.U, s.T).setPosition(s.p))); im.castShadow = im.receiveShadow = true; grp.add(im); } }
+  yield;
   // chevron boards on the outside of corners
   const turnSigns = [[], []];
   for (let i = 6; i < S.length; i += 10) {
@@ -534,7 +545,7 @@ export function buildTrackMeshes(path, mats = MATS || trackMaterials(), opts = {
   if (!opts.noGates) {
     path.cpMeshes = path.cps.map((i) => { const g = gate(S[i], path, mats.cp); grp.add(g); return g; });
     const f = gate(S[path.finish], path, mats.cp, true); grp.add(f); path.finishMesh = f;
-    if (!path.closed) { const st = gate(S[0], path, mats.cp, true); grp.add(st); }
+    if (!path.closed) { const st = gate(S[path.start], path, mats.cp, true); grp.add(st); path.startMesh = st; }
   }
   return grp;
 }

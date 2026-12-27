@@ -49,7 +49,7 @@ label{color:var(--dim);font-size:14px}
 #menu .wrap{top:auto;bottom:max(14px,env(safe-area-inset-bottom));transform:none;padding:14px}
 #menu .tag{display:none}#menu #mWallet{margin-top:8px}
 #menu .stack{grid-template-columns:1fr 1fr;gap:8px}#menu .stack button{font-size:18px;padding:11px 14px}
-#menu .stack [data-go=career],#menu .stack [data-go=mp]{grid-column:1/-1}#menu .stack [data-go=mp]{order:-1}#menu .stack [data-go=career]{order:-2}
+#menu .stack [data-go=career],#menu .stack [data-go=mp],#menu .stack #mRoam{grid-column:1/-1}#menu .stack [data-go=mp],#menu .stack #mRoam{order:-1}#menu .stack [data-go=career]{order:-2}
 }
 @media (orientation:landscape) and (max-height:540px){
 #menu .wrap{width:min(420px,52vw);padding:12px 14px;max-height:96vh;overflow:auto}#menu h1{font-size:34px}#menu .tag,#menu .keys{display:none}
@@ -127,7 +127,7 @@ section{margin-top:16px}
 #steerPad span.down{background:rgba(255,106,31,.6);border-color:#ff6a1f;transform:scale(.96)}
 #touch.on ~ #hint,.touchmode #hint{display:none}
 .touchmode #board li.far{display:none}.touchmode #pops{top:34%}.touchmode #draft{bottom:auto;top:30%}
-#tRew{right:76px;top:198px;width:54px;height:54px;border-radius:50%!important;font-size:13px!important;padding:0}#tRew small{display:block;font-size:11px;opacity:.85;line-height:1}#tRew.none{opacity:.35}#tRew.pulse{animation:pl 1s infinite}@keyframes pl{50%{box-shadow:0 0 0 7px rgba(54,226,255,.35);border-color:var(--cy)}}
+#tMap{right:76px;top:198px;width:54px;height:54px;border-radius:50%!important;font-size:12px!important;padding:0}#tRew{right:76px;top:198px;width:54px;height:54px;border-radius:50%!important;font-size:13px!important;padding:0}#tRew small{display:block;font-size:11px;opacity:.85;line-height:1}#tRew.none{opacity:.35}#tRew.pulse{animation:pl 1s infinite}@keyframes pl{50%{box-shadow:0 0 0 7px rgba(54,226,255,.35);border-color:var(--cy)}}
 .touchmode #menu .keys{display:none}
 /* career, tracks, parts, results */
 .wallet{display:flex;gap:14px;align-items:center;font-family:"Russo One";font-size:18px;margin-bottom:12px}.wallet small{font:600 12px "Chakra Petch";color:var(--dim);margin-left:3px}.wallet .lvl{position:relative;width:38px;height:38px;border-radius:50%;display:grid;place-items:center}.wallet .lvl i{position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--cy) var(--p),rgba(255,255,255,.14) 0);-webkit-mask:radial-gradient(closest-side,transparent 82%,#000 84%);mask:radial-gradient(closest-side,transparent 82%,#000 84%)}.wallet .lvl b{font-weight:400}.wallet .st{margin-left:auto;display:flex;gap:5px;align-items:center}.wallet svg{width:18px;fill:#ffc53d}
@@ -174,7 +174,7 @@ section{margin-top:16px}
 .carpick{flex-wrap:nowrap!important}.carpick button{flex:none}
 @media (max-width:600px){
 #hud .tl{left:12px;top:10px;min-width:0}#hPos{font-size:40px}#hPos i{font-size:19px}#hLap{font-size:13px}#hTime{font-size:23px}
-.touchmode #hud .br{right:auto;left:calc((100vw - 32px)/2);bottom:170px;transform:translateX(-50%) scale(.72);transform-origin:50% 100%}#board{margin-top:10px;width:142px;font-size:12.5px}#tReset,#tRew,#tPause,#tCam{top:130px!important;width:46px!important;height:46px!important}#tPause{right:14px!important}#tCam{right:66px!important}#tReset{right:118px!important}#tRew{right:170px!important}
+.touchmode #hud .br{right:auto;left:calc((100vw - 32px)/2);bottom:170px;transform:translateX(-50%) scale(.72);transform-origin:50% 100%}#board{margin-top:10px;width:142px;font-size:12.5px}#tReset,#tRew,#tMap,#tPause,#tCam{top:130px!important;width:46px!important;height:46px!important}#tPause{right:14px!important}#tCam{right:66px!important}#tReset{right:118px!important}#tRew,#tMap{right:170px!important}
 #turn{top:180px}#turn.l{left:12px}#turn.r{right:12px}#evt{top:10px;min-width:112px;left:49%}#evt .v{font-size:24px}#split{top:86px;font-size:18px}#chain{top:21.5%}#chain b{font-size:29px}.touchmode #pops{top:28.5%}
 #tNitro{right:auto;left:14px;bottom:176px;width:84px;height:84px;border-radius:50%!important}
 }
@@ -183,7 +183,7 @@ section{margin-top:16px}
 .touchmode #steerPad{left:14px;bottom:14px;width:264px;height:116px}.touchmode #tNitro{left:14px;bottom:140px;width:264px;height:54px}
 .touchmode #tGas{right:14px;bottom:14px;width:112px;height:128px}.touchmode #tBrake{right:136px;bottom:14px;width:96px;height:104px}.touchmode #tDrift{right:14px;bottom:152px;width:112px;height:62px}
 .touchmode #mini{width:108px;height:108px;top:10px;right:14px}
-.touchmode #tPause,.touchmode #tCam,.touchmode #tReset,.touchmode #tRew{top:10px;width:46px;height:46px}.touchmode #tPause{right:132px}.touchmode #tCam{right:184px;font-size:11px!important}.touchmode #tReset{right:236px}.touchmode #tRew{right:288px}
+.touchmode #tPause,.touchmode #tCam,.touchmode #tReset,.touchmode #tMap,.touchmode #tRew{top:10px;width:46px;height:46px}.touchmode #tPause{right:132px}.touchmode #tCam{right:184px;font-size:11px!important}.touchmode #tReset{right:236px}.touchmode #tRew,.touchmode #tMap{right:288px}
 .touchmode #hud .tl{left:16px;top:8px}.touchmode #hPos{font-size:42px}.touchmode #hPos i{font-size:20px}.touchmode #hTime{font-size:22px}
 .touchmode #board{position:absolute;top:4px;left:128px;width:150px;margin:0;font-size:12px}
 .touchmode #hud .br{top:auto;bottom:4px;left:auto;right:246px;transform:scale(.7);transform-origin:100% 100%}
@@ -204,6 +204,9 @@ section{margin-top:16px}
 #gWalk .w,#gWalk.wait small{display:none}#gWalk.wait .w{display:block}#gWalk.wait{opacity:.6}
 #walk.scene .wtop,#walk.scene #wHint,#walk.scene #wstick{visibility:hidden}
 .wset{display:flex;gap:8px;flex-direction:row-reverse}@media (orientation:portrait) and (max-width:700px){.wset{flex-direction:column;align-items:stretch}#wHint{top:236px!important;white-space:normal!important;width:max-content;max-width:84vw;text-align:center}}
+#map.on{display:grid;place-items:center;background:rgba(4,7,14,.55)}#map .mpBox{display:flex;gap:18px;padding:16px;max-width:96vw;max-height:94vh;pointer-events:auto}#map canvas{width:min(78vh,56vw);height:min(78vh,56vw);border-radius:14px;touch-action:manipulation;cursor:pointer}#map .mpSide{width:min(300px,32vw);display:flex;flex-direction:column;justify-content:space-between;gap:12px}#map .mpInfo .k{font-weight:600;font-size:14px}#map .mpInfo h2{margin:2px 0 6px}#map .mpInfo .row{flex-direction:column;align-items:stretch;margin:14px 0 10px;gap:8px}#map .small{font-size:13px}
+@media (orientation:portrait){#map .mpBox{flex-direction:column;gap:10px;padding:12px}#map canvas{width:min(92vw,58vh);height:min(92vw,58vh)}#map .mpSide{width:auto}#map .mpInfo .row{flex-direction:row}#map .mpInfo .row button{flex:1}}
+#hud.cruise .tl,#hud.cruise #hint,#hud.roam #evt .b{display:none}#hud.roam #hPos,#hud.roam #board{display:none}#fin{position:absolute;left:24px;top:24px;transform:translateX(-14px);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;padding:10px 18px 12px;border-radius:14px;background:linear-gradient(180deg,rgba(10,14,28,.86),rgba(10,14,28,.7));border:2px solid var(--m,#7d89a6);white-space:nowrap}#fin.on{opacity:1;transform:none}#fin b{display:block;font:400 25px/1.15 "Russo One",sans-serif;color:var(--m,#fff)}#fin i{font:700 23px/1 "Chakra Petch",sans-serif;font-style:normal;color:#fff;margin-left:8px}@media (max-height:500px){#fin{left:12px;top:12px}}@media (orientation:portrait) and (max-width:700px){#fin{left:14px;top:244px}}#fin span{display:block;font-size:14px;opacity:.85}
 #wHint{position:absolute;left:50%;top:70px;transform:translateX(-50%);padding:8px 16px;border-radius:99px;background:rgba(8,12,24,.55);font-size:15px;transition:opacity .8s;pointer-events:none!important;white-space:nowrap}#wHint.off{opacity:0}
 #wdo{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));width:min(300px,calc(100vw - 196px));opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s;visibility:hidden;text-align:right;text-shadow:0 1px 8px #000}#wdo.on{opacity:1;transform:none;visibility:visible}
 #wdo b{display:block;font:400 21px/1.15 "Russo One",sans-serif}#wdo span{display:block;color:#d5dcec;font-size:14px;margin:2px 0 8px}#wBtns{display:grid;gap:8px}#wBtns button{background:rgba(8,12,24,.62);text-shadow:none;width:100%}#wBtns button.pri{background:var(--hot)}
@@ -226,6 +229,7 @@ section{margin-top:16px}
     <div id="mWallet"></div>
     <div class="stack">
       <button class="pri" data-go="career">Career<small id="mNext"></small></button>
+      <button id="mRoam">Free roam<small>One city that joins every track</small></button>
       <button data-go="tracks">Quick race</button>
       <button data-go="mp">Race with friends<small>Send a link. Race, or police against runners</small></button>
       <button data-go="garage">Garage</button>
@@ -312,7 +316,7 @@ section{margin-top:16px}
       <circle cx="100" cy="90" r="66" fill="rgba(6,9,18,.5)"/><g mask="url(#seg)" fill="none" stroke-width="13"><path d="M41.3 128.7 A70 70 0 1 1 158.7 128.7" stroke="rgba(255,255,255,.2)"/><path id="sweet" d="M41.3 128.7 A70 70 0 1 1 158.7 128.7" pathLength="100" stroke="#3df59a" stroke-dasharray="20 100" stroke-dashoffset="-64"/><path id="revs" d="M41.3 128.7 A70 70 0 1 1 158.7 128.7" pathLength="100" stroke="url(#gRev)" stroke-dasharray="100" stroke-dashoffset="100"/></g>
       <path d="M55.6 118.7 A53 53 0 1 1 144.4 118.7" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="5" stroke-linecap="round"/><path id="boostarc" d="M55.6 118.7 A53 53 0 1 1 144.4 118.7" pathLength="100" fill="none" stroke="#36e2ff" stroke-width="5" stroke-dasharray="100" stroke-dashoffset="0"/></svg>
     <div id="spd">0</div><div id="unit">km/h</div><div id="gear">1</div></div>
-  <div id="msg"></div>
+  <div id="msg"></div><div id="fin" aria-live="polite"></div>
   <div id="hint"></div>
   <div id="touch">
     <div id="steerPad" aria-label="Steer left or right"><span id="tL"><svg viewBox="0 0 40 40"><path d="M24 8 12 20l12 12"/></svg></span><span id="tR"><svg viewBox="0 0 40 40"><path d="M16 8l12 12-12 12"/></svg></span></div>
@@ -322,6 +326,7 @@ section{margin-top:16px}
     <button data-k="reset" id="tReset" aria-label="Respawn">↺</button>
     <button data-k="nitro" id="tNitro">BOOST</button>
     <button data-k="use" id="tUse" style="display:none">ROAD BLOCK</button>
+    <button data-k="map" id="tMap" style="display:none" aria-label="City map">MAP</button>
     <button data-k="cam" id="tCam" aria-label="Change camera">CAM</button>
     <button data-k="rew" id="tRew" aria-label="Rewind">◀◀<small id="rewN">3</small></button>
     <button data-k="pause" id="tPause" aria-label="Pause"><svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" style="vertical-align:middle"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
@@ -330,8 +335,10 @@ section{margin-top:16px}
 
 <div id="pause" class="screen"><div class="side panel" style="bottom:auto">
   <h2>Paused</h2>
-  <section class="cards"><button class="pri" id="pzResume">Resume</button><button id="pzRestart">Restart</button><button id="pzPhoto">Photo mode</button><button id="pzExit">Quit to menu</button></section>
+  <section class="cards"><button class="pri" id="pzResume">Resume</button><button id="pzRestart">Restart</button><button id="pzMap" style="display:none">City map</button><button id="pzStop" style="display:none">Stop this run</button><button id="pzHome" style="display:none">Go home</button><button id="pzPhoto">Photo mode</button><button id="pzExit">Quit to menu</button></section>
 </div></div>
+
+<div id="map" class="screen"><div class="mpBox panel"><canvas width="1000" height="1000" aria-label="City map"></canvas><div class="mpSide"><div class="mpInfo"></div><button id="mapX">Back to driving</button></div></div></div>
 
 <div id="photo" class="screen"><div class="row"><button class="pri" id="phSave">Save picture</button><button id="phDone">Back</button></div></div>
 

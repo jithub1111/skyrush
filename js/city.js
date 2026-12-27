@@ -137,7 +137,7 @@ export class City {
   }
   makeTraffic() { // cars that keep moving along the streets
     const r = rng(4242), list = [], per = [[], [], []];
-    for (let i = 0; i < 150; i++) { const ax = r() < 0.5, line = Math.round((r() - 0.5) * 20), dir = r() < 0.5 ? 1 : -1; const c = { ax, line: line * 100 + (ax ? 1 : -1) * dir * (r() < 0.7 ? 1.9 : 5.4), dir, o: (r() - 0.5) * 2400, v: 9 + r() * 7, k: r() < 0.6 ? 0 : r() < 0.8 ? 1 : 2, c: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)] }; per[c.k].push(c); list.push(c); }
+    for (let i = 0; i < 230; i++) { const ax = r() < 0.5, line = Math.round((r() - 0.5) * 20), dir = r() < 0.5 ? 1 : -1; const c = { n: i, ax, line: line * 100 + (ax ? 1 : -1) * dir * (r() < 0.7 ? 1.9 : 5.4), dir, o: (r() - 0.5) * 2400, v: 9 + r() * 7, k: r() < 0.6 ? 0 : r() < 0.8 ? 1 : 2, c: CAR_COLORS[Math.floor(r() * CAR_COLORS.length)] }; per[c.k].push(c); list.push(c); }
     const mk = (geo, n) => { const m = new THREE.InstancedMesh(geo, this.mats.prop, n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.setColorAt(0, new THREE.Color()); this.group.add(m); return m; };
     this.trafficMesh = per.map((l, k) => [mk(this.geo['car' + k], l.length), mk(this.lo['car' + k], l.length)]); for (const l of per) for (const c of l) c.rgb = new THREE.Color(c.c).toArray();
     return per;
@@ -145,10 +145,12 @@ export class City {
   update(dt, cam) { // move traffic, hide far-away small props
     const S = Math.sin, C = Math.cos;
     if (this.halo) this.halo.visible = U.fogP.value[2] > 0.2; if (this.cone) { this.cone.visible = U.fogP.value[2] > 0.5; this.cone.count = this.sets.lamp.mesh[0].count; } const fine2 = this.fine * this.fine;
-    this.traffic.forEach((l, k) => { const M = this.trafficMesh[k]; M[0].count = M[1].count = 0; for (const c of l) {
-      c.o += c.v * c.dir * dt; if (c.o > 1500) c.o -= 3000; else if (c.o < -1500) c.o += 3000;
-      const x = c.ax ? c.o : c.line, z = c.ax ? c.line : c.o; if (this.blocked && this.blocked.has((Math.round(x / 10)) * 10007 + Math.round(z / 10))) continue;
-      const y = c.ax ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI), m = M[cam && (cam.x - x) ** 2 + cam.y * cam.y + (cam.z - z) ** 2 < fine2 ? 0 : 1], a = m.instanceMatrix.array, o = m.count * 16;
+    const drv = this.driven; this.traffic.forEach((l, k) => { const M = this.trafficMesh[k]; M[0].count = M[1].count = 0; for (const c of l) {
+      if (drv) { if (c.dead || c.near || c.x == null) continue; } else {
+      if (c.n >= 150) continue;
+      c.o += c.v * c.dir * dt; if (c.o > 1500) c.o -= 3000; else if (c.o < -1500) c.o += 3000; }
+      const x = drv ? c.x : c.ax ? c.o : c.line, z = drv ? c.z : c.ax ? c.line : c.o; if (!drv && this.blocked && this.blocked.has((Math.round(x / 10)) * 10007 + Math.round(z / 10))) continue;
+      const y = drv ? c.y : c.ax ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI), m = M[cam && (cam.x - x) ** 2 + cam.y * cam.y + (cam.z - z) ** 2 < fine2 ? 0 : 1], a = m.instanceMatrix.array, o = m.count * 16;
       a.fill(0, o, o + 16); a[o] = a[o + 10] = C(y); a[o + 2] = -S(y); a[o + 5] = 1; a[o + 8] = S(y); a[o + 12] = x; a[o + 14] = z; a[o + 15] = 1; m.instanceColor.array.set(c.rgb, m.count * 3); m.count++; }
       for (const m of M) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; });
     this.marks.update(dt); if (!cam) return;
@@ -156,21 +158,23 @@ export class City {
     this.fill(cam, this.baking());
   }
   // choose which props to draw: full detail close by, simple shapes further out, nothing beyond `near`.
-  // `all` puts every prop in, for the one-off picture of all shadows in the city
+  // `all` puts in every tree and every big thing, for the one-off picture of all shadows in the city (its dots are 1.5 m wide, nothing small shows on it)
   fill(cam, all) {
     const L = this.last; if (L && L.all === all && L.near === this.near && L.v.distanceToSquared(cam) < 144) return; this.last = { all, near: this.near, v: new THREE.Vector3().copy(cam) };
-    const f2 = this.fine ** 2, n2 = all ? 1e12 : this.near ** 2;
-    for (const k in this.sets) { const s = this.sets[k], [hi, lo] = s.mesh, r2 = /^(car|planter|cafe|bench|kiosk|awn)/.test(k) ? Math.min(n2, all ? 1e12 : 270 * 270) : n2 * (/^(hvac|solar|dish)/.test(k) ? 0.6 : 1); let h = 0, l = 0; const M = s.mat, K = s.col;
+    const f2 = this.fine ** 2;
+    for (const k in this.sets) { const s = this.sets[k], [hi, lo] = s.mesh, n2 = all && /^(leaf|trunk|tank|shelter|kiosk)/.test(k) ? 1e12 : this.near ** 2, r2 = /^(car|planter|cafe|bench|awn)/.test(k) || !all && k.startsWith('kiosk') ? Math.min(n2, 270 * 270) : n2 * (/^(hvac|solar|dish)/.test(k) ? 0.6 : 1); let h = 0, l = 0; const M = s.mat, K = s.col;
       for (let i = 0; i < s.n; i++) { const dx = M[i * 16 + 12] - cam.x, dz = M[i * 16 + 14] - cam.z, d = dx * dx + dz * dz + cam.y * cam.y; if (d > r2) continue; const m = d < f2 ? hi : lo, o = d < f2 ? h++ : l++; const A = m.instanceMatrix.array, B = m.instanceColor.array; for (let q = 0; q < 16; q++) A[o * 16 + q] = M[i * 16 + q]; B[o * 3] = K[i * 3]; B[o * 3 + 1] = K[i * 3 + 1]; B[o * 3 + 2] = K[i * 3 + 2]; }
       hi.count = h; lo.count = l; lo.castShadow = all; for (const m of [hi, lo]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; } }
   }
   // place everything that the track does not pass through; returns the solid boxes for the physics
-  cull(path) {
-    for (const k in this.sets) for (const m of this.sets[k].mesh) { this.group.remove(m); m.dispose(); } this.sets = {}; this.last = null;
-    for (const t of this.tiles) { for (const g of [t.big, t.parts]) { g.traverse((o) => { if (o.isInstancedMesh) { o.dispose(); if (o.geometry.attributes.aB) o.geometry.dispose(); } }); this.group.remove(g); } }
+  drop(t) { for (const g of [t.big, t.parts]) { g.traverse((o) => { if (o.isInstancedMesh) { o.dispose(); if (o.geometry.attributes.aB) o.geometry.dispose(); } }); this.group.remove(g); } }
+  cull(path) { const g = this.steps(path); let r; do r = g.next(); while (!r.done); r.value.go(); return r.value.solid; }
+  // The city around a new track, in small steps so it can be prepared while the player drives. Nothing changes until go() of the result is called; with
+  // `soft` it returns a list of small jobs to run one after the other
+  * steps(path, keep = null) { // keep: free roam's own plan: { marks: fixed places for the landmarks, blocks: blocks left empty for houses, clear(x, z): no street furniture here }
     // coarse grid of track points for quick "is the track here" tests
-    const grid = new Map(), key = (x, z) => Math.floor(x / 20) * 10007 + Math.floor(z / 20); this.blocked = new Set();
-    const addPt = (x, y, z, m) => { const k = key(x, z); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push([x, y, z, m]); if (y < 9) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) this.blocked.add((Math.round(x / 10) + i) * 10007 + Math.round(z / 10) + j); };
+    const grid = new Map(), key = (x, z) => Math.floor(x / 20) * 10007 + Math.floor(z / 20), blocked = new Set(), sets = {};
+    const addPt = (x, y, z, m) => { const k = key(x, z); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push([x, y, z, m]); if (y < 9) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) blocked.add((Math.round(x / 10) + i) * 10007 + Math.round(z / 10) + j); };
     if (path) {
       path.samples.forEach((s, i) => { if (i % 3 === 0) addPt(s.p.x, s.p.y, s.p.z, (s.pipe ? path.PR * 1.2 : path.W / 2) + 4); });
       path.stands?.forEach((q) => { for (let a = -15; a <= 15; a += 5) for (const b of [2, 7]) addPt(q.p.x + q.T.x * a + q.R.x * b, 0, q.p.z + q.T.z * a + q.R.z * b, 4); });
@@ -188,16 +192,16 @@ export class City {
       const t = tile((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2); put(b.shp ? G : t, 'bld' + (b.shp || ''), b); solid.push(b); kept.push(b);
       b.parts?.forEach((p) => (DET.test(p[0]) ? put(S, p[0], { x: p[1], h: p[2], z: p[3], y: 0, sv: [p[4], p[5], p[6]], c: p[7] }) : put(ONE.test(p[0]) ? G : t, p[0], p))); b.sub.forEach(place);
     };
-    const lm0 = this.marks.place(path, (a, b, c, d, h) => !hit(a, b, c, d, h, 3)); solid.push(...lm0.solid); const tips = lm0.beacons;
-    this.blds.forEach((b) => { if (!lm0.blocks.has(b.bl)) place(b); });
+    yield; const lm0 = this.marks.place(path, (a, b, c, d, h) => !hit(a, b, c, d, h, 3), keep?.marks); if (keep) for (const b of keep.blocks) lm0.blocks.add(b); solid.push(...lm0.solid); const tips = lm0.beacons;
+    { let n = 0; for (const b of this.blds) { if (!lm0.blocks.has(b.bl)) place(b); if (++n % 150 === 0) yield; } }
     for (const b of kept) if (b.tip) tips.push((b.x0 + b.x1) / 2, b.tip + 0.8, (b.z0 + b.z1) / 2);
-    if (this.bcn) { this.group.remove(this.bcn); this.bcn.geometry.dispose(); } { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tips, 3)); this.bcn = new THREE.Points(g, this.bcnM ||= beaconMaterial()); this.bcn.frustumCulled = false; this.bcn.renderOrder = 5; this.group.add(this.bcn); }
-    const spr = this.makeSprawl(hit, solid);
-    for (const p of this.props) { if (p.bl != null && lm0.blocks.has(p.bl)) continue; const e = p.k === 'tree' ? 2.2 * p.s : p.k === 'signal' ? 3 : 0.8; if (hit(p.x - e, p.x + e, p.z - e, p.z + e, p.k === 'tree' ? 8 : 6)) continue;
+    let bcn; { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tips, 3)); bcn = new THREE.Points(g, this.bcnM ||= beaconMaterial()); bcn.frustumCulled = false; bcn.renderOrder = 5; }
+    yield; const spr = this.makeSprawl(hit, solid); let np = 0;
+    for (const p of this.props) { if (++np % 2500 === 0) yield; if (p.bl != null && lm0.blocks.has(p.bl) || keep?.clear(p.x, p.z, p.k)) continue; const e = p.k === 'tree' ? 2.2 * p.s : p.k === 'signal' ? 3 : 0.8; if (hit(p.x - e, p.x + e, p.z - e, p.z + e, p.k === 'tree' ? 8 : 6)) continue;
       if (p.k === 'tree') { put(S, 'trunk' + p.v, p); put(S, 'leaf' + p.v, p); } else put(S, p.k, p);
       if (p.solid) { const c = Math.abs(Math.cos(p.y)) > 0.7, hw = c ? 0.92 : 2.3, hl = c ? 2.3 : 0.92; solid.push({ x0: p.x - hw, x1: p.x + hw, z0: p.z - hl, z1: p.z + hl, h: 1.35 }); } }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    G.bld = spr; T.push(G); this.tiles = T.map((t, i) => {
+    G.bld = spr; T.push(G); const tiles = []; for (let i = 0; i < T.length; i++) { const t = T[i]; if (i % 4 === 0) yield;
       const far = i === NT * NT, cx = -HALF + (Math.floor(i / NT) + 0.5) * TILE, cz = -HALF + ((i % NT) + 0.5) * TILE, o = { x: cx, z: cz, far, big: new THREE.Group(), parts: new THREE.Group()};
       for (const k in t) {
         const l = t[k], isB = k.startsWith('bld'); let geo = this.geo[k]; if (isB) { geo = geo.clone(); }
@@ -211,27 +215,36 @@ export class City {
         m.castShadow = !(far && k === 'bld'); m.frustumCulled = !far; m.receiveShadow = true; m.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, top / 2, cz), Math.hypot(TILE * 0.71 + 40, top / 2));
         (isB ? o.big : o.parts).add(m);
       }
-      this.group.add(o.big, o.parts); return o;
-    });
-    for (const k in S) { const l = S[k], n = l.length, mat = new Float32Array(n * 16), cl = new Float32Array(n * 3);
+      tiles.push(o);
+    }
+    for (const k in S) { yield; const l = S[k], n = l.length, mat = new Float32Array(n * 16), cl = new Float32Array(n * 3);
       l.forEach((p, i) => { m4.compose(v.set(p.x, p.h || 0, p.z), q.setFromAxisAngle(up, p.y), p.sv ? sc.fromArray(p.sv) : sc.setScalar(p.s)).toArray(mat, i * 16); if (p.c) col.set(p.c); else if (k.startsWith('leaf')) { const h = Math.abs((p.x * 7.3 + p.z * 3.1) % 1); col.setRGB(0.85 + 0.3 * h, 0.92 + 0.12 * h, 0.8); } else col.setRGB(1, 1, 1); col.toArray(cl, i * 3); });
-      const mesh = [this.geo[k], this.lo[k] || this.geo[k]].map((g) => { const m = new THREE.InstancedMesh(g, this.mats[this.matOf[k]], n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.visible = false; this.group.add(m); return m; });
-      this.sets[k] = { n, mat, col: cl, mesh }; }
+      const mesh = [this.geo[k], this.lo[k] || this.geo[k]].map((g) => { const m = new THREE.InstancedMesh(g, this.mats[this.matOf[k]], n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.visible = false; return m; });
+      sets[k] = { n, mat, col: cl, mesh }; }
+    const occ = yield* this.occlusion(kept);
+    const old = { sets: this.sets, tiles: this.tiles }, jobs = [];
+    // tile by tile: the new one in, the old one out
+    const swap = () => {
+      this.sets = sets; this.blocked = blocked; this.last = null; for (const k in old.sets) for (const m of old.sets[k].mesh) { this.group.remove(m); m.dispose(); } for (const k in sets) this.group.add(...sets[k].mesh);
+      if (this.bcn) { this.group.remove(this.bcn); this.bcn.geometry.dispose(); } this.group.add(this.bcn = bcn); this.lamps(); setOcclusion(occ, 400);
+    };
+    tiles.forEach((o, i) => jobs.push(() => { this.group.add(o.big, o.parts); if (old.tiles[i]) this.drop(old.tiles[i]); this.tiles[i] = o; })); jobs.push(swap);
+    return { solid, jobs, marks: lm0, go() { for (const j of jobs) j(); } };
+  }
+  lamps() { const m4 = new THREE.Matrix4();
     // halos round the street lamps after dark
     if (this.halo) { this.group.remove(this.halo); this.halo.geometry.dispose(); } const lm = this.sets.lamp; if (lm) { const P = new Float32Array(lm.n * 3), e = new THREE.Vector3(); for (let i = 0; i < lm.n; i++) { e.set(0, 7.84, 2.5).applyMatrix4(m4.fromArray(lm.mat, i * 16)).toArray(P, i * 3); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); this.halo = new THREE.Points(g, this.haloM ||= haloMaterial()); this.halo.frustumCulled = false; this.halo.renderOrder = 5; this.group.add(this.halo);
       // visible shafts of light under the nearest lamps; they share the lamps' own positions
       if (this.cone) this.group.remove(this.cone); this.cone = new THREE.InstancedMesh(this.coneG ||= new THREE.CylinderGeometry(0.22, 3.6, 7.8, 16, 1, true).translate(0, 3.95, 2.5), this.coneM ||= coneMaterial(), 1); this.cone.instanceMatrix = lm.mesh[0].instanceMatrix; this.cone.frustumCulled = false; this.cone.renderOrder = 5; this.group.add(this.cone); }
-    this.occlusion(kept);
-    return solid;
   }
-  occlusion(list) { // how much sky each spot in the streets can see, from the building heights
+  * occlusion(list) { // how much sky each spot in the streets can see, from the building heights
     const n = 400, c = OCC_SIZE / n, H = new Float32Array(n * n), w = OCC_SIZE / 2;
     for (const b of list) { const i0 = Math.max(0, Math.round((b.x0 + w) / c)), i1 = Math.min(n - 1, Math.round((b.x1 + w) / c) - 1), j0 = Math.max(0, Math.round((b.z0 + w) / c)), j1 = Math.min(n - 1, Math.round((b.z1 + w) / c) - 1); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) H[j * n + i] = Math.max(H[j * n + i], b.h); }
     const out = new Uint8Array(n * n * 4), D = [[1, 0], [0.7, 0.7], [0, 1], [-0.7, 0.7], [-1, 0], [-0.7, -0.7], [0, -1], [0.7, -0.7]], ST = [1, 2, 3, 4.5, 6.5, 9.5];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0, near = 0; for (const [dx, dy] of D) { let t = 0; for (const k of ST) { const x = Math.round(i + dx * k), y = Math.round(j + dy * k); if (x < 0 || y < 0 || x >= n || y >= n) break; const h = H[y * n + x]; if (h > 0) { t = Math.max(t, h / (k * c)); if (k < 5) near = Math.max(near, h); } } s += 1 / (1 + t * t); }
-      const o = (j * n + i) * 4; out[o] = Math.min(255, 255 * Math.pow(s / 8, 0.8)); out[o + 1] = Math.min(255, near); out[o + 3] = 255; }
+    for (let j = 0; j < n; j++) { if (j % 12 === 0) yield; for (let i = 0; i < n; i++) { let s = 0, near = 0; for (const [dx, dy] of D) { let t = 0; for (const k of ST) { const x = Math.round(i + dx * k), y = Math.round(j + dy * k); if (x < 0 || y < 0 || x >= n || y >= n) break; const h = H[y * n + x]; if (h > 0) { t = Math.max(t, h / (k * c)); if (k < 5) near = Math.max(near, h); } } s += 1 / (1 + t * t); }
+      const o = (j * n + i) * 4; out[o] = Math.min(255, 255 * Math.pow(s / 8, 0.8)); out[o + 1] = Math.min(255, near); out[o + 3] = 255; } }
     // two soft passes hide the grid
-    for (let p = 0; p < 2; p++) { const a = out.slice(); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) for (let q = 0; q < 2; q++) { const o = (j * n + i) * 4 + q; out[o] = (a[o] * 2 + a[o - 4] + a[o + 4] + a[o - n * 4] + a[o + n * 4]) / 6; } }
-    setOcclusion(out, n);
+    for (let p = 0; p < 2; p++) { const a = out.slice(); for (let j = 1; j < n - 1; j++) { if (j % 100 === 0) yield; for (let i = 1; i < n - 1; i++) for (let q = 0; q < 2; q++) { const o = (j * n + i) * 4 + q; out[o] = (a[o] * 2 + a[o - 4] + a[o + 4] + a[o - n * 4] + a[o + n * 4]) / 6; } } }
+    return out;
   }
 }

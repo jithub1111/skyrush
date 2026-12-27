@@ -24,7 +24,7 @@ export const SKIES = {
 export const U = {
   sunDir: { value: new Float32Array([0, 1, 0]) }, haze: { value: new Float32Array(3) }, hazeSun: { value: new Float32Array(3) },
   head: { value: new Float32Array([0, -999, 0, 0]) }, headDir: { value: new Float32Array([0, 0, 1]) }, // headlights: position + strength, direction
-  fx: { value: new Float32Array([0, 0, 0, 0]) }, // wetness, rain, spare, spare
+  fx: { value: new Float32Array([0, 0, 2, 2]) }, // wetness, rain, traffic lights for the streets along x and along z (2 green, 1 amber, 0 red)
   fogP: { value: new Float32Array([0.0001, 1 / 420, 0, 0]) }, // density, height falloff, night amount, time
 };
 const occTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); occTex.needsUpdate = true; occTex.clone = () => occTex;

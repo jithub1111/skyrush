@@ -18,12 +18,13 @@ const cyl = (r1, r2, h, n, x, y, z, c, em) => paint(new THREE.CylinderGeometry(r
 export function propMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15 });
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aE; varying float vGl; varying float vTi;')
-      .replace('#include <color_vertex>', '#include <color_vertex>\n vGl = aE.y; vTi = aE.x;\n #ifdef USE_INSTANCING_COLOR\n vColor.rgb = mix(color.rgb, color.rgb * instanceColor.rgb, aE.x);\n #endif');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGl; varying float vTi;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.2, vTi); if (vGl > 3.5) roughnessFactor = 0.06;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aE; varying float vGl; varying float vTi; varying float vAx;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\n vGl = aE.y; vTi = aE.x; vAx = 1.0;\n #ifdef USE_INSTANCING\n vAx = step(0.5, abs(instanceMatrix[0].x));\n #endif\n #ifdef USE_INSTANCING_COLOR\n vColor.rgb = mix(color.rgb, color.rgb * instanceColor.rgb, aE.x);\n #endif');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGl; varying float vTi; varying float vAx;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.2, vTi); if (vGl > 3.5 && vGl < 4.5) roughnessFactor = 0.06;')
       .replace('#include <emissivemap_fragment>', `float nt = uFogP.z;
-        if (vGl > 0.5 && vGl < 1.5) totalEmissiveRadiance += vec3(1.0, 0.7, 0.4) * nt * 9.0; else if (vGl > 1.5 && vGl < 2.5) totalEmissiveRadiance += vec3(1.0, 0.03, 0.02) * (0.25 + nt * 2.2); else if (vGl > 2.5 && vGl < 3.5) totalEmissiveRadiance += vec3(1.0, 0.94, 0.82) * (0.4 + nt * 5.0);`);
+        if (vGl > 0.5 && vGl < 1.5) totalEmissiveRadiance += vec3(1.0, 0.7, 0.4) * nt * 9.0; else if (vGl > 1.5 && vGl < 2.5) totalEmissiveRadiance += vec3(1.0, 0.03, 0.02) * (0.25 + nt * 2.2); else if (vGl > 2.5 && vGl < 3.5) totalEmissiveRadiance += vec3(1.0, 0.94, 0.82) * (0.4 + nt * 5.0);
+        if (vGl > 4.5) { float g = vAx > 0.5 ? uFx.z : uFx.w; if (vGl < 5.5) totalEmissiveRadiance += vec3(0.08, 1.0, 0.42) * step(1.5, g) * 3.2; else totalEmissiveRadiance += (g < 0.5 ? vec3(1.0, 0.06, 0.03) : vec3(1.0, 0.55, 0.05)) * step(g, 1.5) * 3.6; }`);
   };
   return m;
 }
@@ -34,7 +35,7 @@ export function lampGeometry(lo = false) {
 }
 export function signalGeometry() {
   const p = [cyl(0.08, 0.12, 6, 7, 0, 3, 0, '#2f3336'), box(0.1, 0.1, 5.4, 0, 5.9, 2.7, '#2f3336')];
-  for (const z of [2.6, 5.1]) { p.push(box(0.3, 0.95, 0.32, 0, 5.4, z, '#15171a')); p.push(box(0.05, 0.2, 0.2, 0.17, 5.1, z, '#36c56b', 3)); p.push(box(0.05, 0.2, 0.2, 0.17, 5.7, z, '#4a1512')); }
+  for (const z of [2.6, 5.1]) { p.push(box(0.3, 0.95, 0.32, 0, 5.4, z, '#15171a')); p.push(box(0.05, 0.2, 0.2, 0.17, 5.1, z, '#0f3a20', 5)); p.push(box(0.05, 0.2, 0.2, 0.17, 5.7, z, '#4a1512', 6)); }
   return mergeGeometries(p);
 }
 
