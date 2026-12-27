@@ -53,6 +53,7 @@ import { Drink, Pour } from './drink.js';
 import { Piano } from './piano.js';
 import { decor } from './decor.js';
 import { PEOPLE, FITS, loadPerson, loadFit } from './person.js';
+import { Swim } from './swim.js';
 import { Closet } from './closet.js';
 import { Depart } from './depart.js';
 import { Enter } from './enter.js';
@@ -434,15 +435,16 @@ const carLine = (c) => { const r = rating(fitted(c, career.ups(c.id))); return `
 const walk = new Walk({ camera, house: showroom, el: $('walk'), step: (out) => audio && profile.sound && audio.step(out), spots: () => {
   const up = showroom.level, L = showroom.byLift(0, 1.0), ride = { x: L.x, z: L.z, r: 2.4, key: 'lift' + up, name: 'Lift', info: ['Bar, kitchen, lounge and bedroom upstairs' + (showroom.plan.roof ? ', and the rooftop above' : ''), '', ''][up], acts: rides() };
   const place = (i, x, z) => { const s = showroom.side[i], c = CARS.find((q) => q.id === s?.id); return c ? { x, z, r: 4.4, key: i + c.id, name: c.name, info: carLine(c), acts: [[c.bike ? 'Take this bike' : 'Take this car', () => swapCar(i)], ['Paint it', () => showCars(i)], ['Change the car', () => { showCars(i); $('wCarsB').querySelector('h4.put')?.scrollIntoView({ block: 'start' }); }]] } : { x, z, r: 4.4, key: 'empty' + i, name: 'Empty place', acts: [['Choose a car for it', () => showCars(i)]] }; };
-  const change = (x, z, r) => ({ x, z, r, key: 'wear', name: 'Wardrobe', acts: [['Change clothes', closet]] }); if (up) { const M = showroom.here.marks, D = walk.drink, G = D?.held, l = [ride]; if (up === 1 && walk.man) l.push(change(-6.6, 7.75, 2.4)); if (up === 2) M.cars.forEach((p, i) => l.push(place(i + 5, p[0], p[1]))); if (walk.man) for (const p of M.bar) l.push({ x: p[0] + 0.3, z: p[1], r: 1.5, key: 'bar' + p[1] + !!G + (G && D.full < 0.75), name: 'Bar', info: G ? '' : 'Whisky on ice', acts: G ? [...(D.full < 0.75 ? [['Fill the glass', () => { D.level(1); audio && profile.sound && audio.glass('clink'); walk.near = '-'; }]] : [['Take a sip', () => D.drink()]]), ['Put the glass down', () => { walk.act = new Pour(D, p, 1); }]] : [['Pour a drink', () => { walk.act = new Pour(D, p); }]] }); return l; }
+  const change = (x, z, r) => ({ x, z, r, key: 'wear', name: 'Wardrobe', acts: [['Change clothes', closet]] }); if (up) { const M = showroom.here.marks, D = walk.drink, G = D?.held, l = [ride]; if (up === 1 && walk.man) l.push(change(-6.6, 7.75, 2.4)); if (up === 2) walk.swim.offers(l); if (up === 2) M.cars.forEach((p, i) => l.push(place(i + 5, p[0], p[1]))); if (walk.man) for (const p of M.bar) l.push({ x: p[0] + 0.3, z: p[1], r: 1.5, key: 'bar' + p[1] + !!G + (G && D.full < 0.75), name: 'Bar', info: G ? '' : 'Whisky on ice', acts: G ? [...(D.full < 0.75 ? [['Fill the glass', () => { D.level(1); audio && profile.sound && audio.glass('clink'); walk.near = '-'; }]] : [['Take a sip', () => D.drink()]]), ['Put the glass down', () => { walk.act = new Pour(D, p, 1); }]] : [['Pour a drink', () => { walk.act = new Pour(D, p); }]] }); return l; }
   const B = showroom.bays, l = [ride, { x: 0, z: 0, r: 4.6, key: 'me' + carSpec.id, name: carSpec.name, info: carLine(carSpec), acts: [[carSpec.bike ? 'Get on and ride' : 'Get in and drive', getIn], ['Paint and tuning', () => go('garage')]] }];
   B.forEach((b, i) => l.push(place(i, b[0], b[1])));
   { const q = (showroom.up3 || []).slice().sort((a, b) => Math.abs((a.a + a.b) / 2 - walk.x) - Math.abs((b.a + b.b) / 2 - walk.x))[0]; if (q) l.push({ x: Math.max(q.a + 1, Math.min(q.b - 1, walk.x)), z: 10.6, r: 2.3, key: 'gates' + !!showroom.keep, name: 'Garage doors', info: showroom.keep ? '' : 'A door goes up when you walk to it', acts: [[showroom.keep ? 'Close the doors' : 'Open all three', () => { showroom.keep = !showroom.keep; walk.near = '-'; cue([196, 262], 0.25, 0.1, 0.08); }]] }); }
-  if (walk.man && walk.z < -12) l.push({ x: Math.max(-10.5, Math.min(10.5, walk.x)), z: -17.2, r: 2.6, key: 'swim' + wearing(), name: swim.name, info: swim.info, acts: swim.acts() });
+  walk.swim.offers(l); if (walk.man && walk.z < -12 && !walk.swim.in) l.push({ x: Math.max(-10.5, Math.min(10.5, walk.x)), z: -17.2, r: 2.6, key: 'swim' + wearing(), name: swim.name, info: swim.info, acts: swim.acts() });
   return l;
 } });
 const shadow = new Cast(); // of the person
 walk.piano = new Piano(walk, () => (profile.sound ? audio : null));
+walk.swim = new Swim(walk, (k, v) => audio && profile.sound && audio.water(k, v));
 walk.drink = new Drink(walk, (k) => audio && profile.sound && audio.glass(k));
 const FLOOR_NAMES = ['Garage', 'Living rooms', 'Rooftop'], floors = () => (showroom.plan?.roof ? [0, 1, 2] : [0, 1]);
 const rides = (r) => floors().filter((n) => n !== showroom.level).map((n) => [n === 1 ? 'To the living rooms' : n ? 'To the rooftop' : 'Down to the garage', () => lift(n)]);
@@ -468,7 +470,7 @@ const hue = (f) => profile.hue?.[f] || 0, swims = (f) => !!FITS.find((q) => q.id
 function dress(id, fit) { profile.who = id; if (fit) { const old = wearing(); if (swims(fit)) { if (!swims(old) && FITS.find((q) => q.id === old)?.g === fit[0]) profile.dry = { ...profile.dry, [id]: old }; profile.wet = { ...profile.wet, [id]: fit }; } profile.fits = { ...profile.fits, [id]: fit }; } saveProfile(); return bring(id); }
 const closet = (part) => { if (part === 'swim' || part === 'body') Closet.tab = part; if (!walk.man || walk.act?.frame || lift.busy) return; if (walk.seat) { walk.stand(); return; } $('wDecor').classList.remove('on'); $('wCars').classList.remove('on'); walk.view(true); walk.act = new Closet(walk, $('wWear'), { who: me, fit: wearing, wear: dress, hue, tint: (f, k) => { profile.hue = { ...profile.hue, [f]: k }; saveProfile(); walk.man?.tint(k); }, build: () => profile.build?.[me()], mold: (S, keep) => { walk.man?.shape(S); if (keep) { profile.build = { ...profile.build, [me()]: S }; saveProfile(); } } }); $('wFace').textContent = 'Face'; }, inSwim = () => swims(wearing());
 $('wWho').onclick = closet; $('wWearX').onclick = () => walk.act?.close?.(); $('wFace').onclick = () => { const c = walk.act; if (!c || c.face === undefined) return; c.face = c.face ? 0 : 1; $('wFace').textContent = c.face ? 'Whole body' : 'Face'; };
-const swim = { name: 'Pool', info: '', acts: () => [[inSwim() ? 'Put your clothes back on' : 'Put on swimwear', () => { const id = me(); $('fade').classList.add('on'); setTimeout(async () => { await dress(id, inSwim() ? profile.dry?.[id] || PEOPLE.find((p) => p.id === id).fit : profile.wet?.[id] || PEOPLE.find((p) => p.id === id).g + '_swim'); walk.near = '-'; $('fade').classList.remove('on'); }, 280); }], ['Choose swimwear', () => closet('swim')]] };
+const swim = { name: 'Pool', info: 'Walk down the steps or jump in', acts: () => [...(showroom.water.here ? [['Jump in', () => walk.swim.jump()]] : []), [inSwim() ? 'Put your clothes back on' : 'Put on swimwear', () => { const id = me(); $('fade').classList.add('on'); setTimeout(async () => { await dress(id, inSwim() ? profile.dry?.[id] || PEOPLE.find((p) => p.id === id).fit : profile.wet?.[id] || PEOPLE.find((p) => p.id === id).g + '_swim'); walk.near = '-'; $('fade').classList.remove('on'); }, 280); }], ['Choose swimwear', () => closet('swim')]] };
 walk.onview = (third) => { profile.eyes = !third; saveProfile(); $('wView').textContent = third ? 'First person' : 'Third person'; }; walk.view(!profile.eyes); $('wView').onclick = () => walk.view();
 walk.onplace = (at) => { if (at === walk.wasAt) return; walk.wasAt = at; const b = $('wPool'); b.style.display = at < 0 ? 'none' : ''; b.textContent = at ? 'Inside' : 'Pool'; }; $('wPool').onclick = () => { if (lift.busy || walk.act?.frame || showroom.level) return; const out = walk.z < -10.7; $('fade').classList.add('on'); setTimeout(() => { if (walk.on) walk.move(-4.5, out ? -8.7 : -12.1, out ? 0.35 : Math.PI + 0.2); setTimeout(() => $('fade').classList.remove('on'), 120); }, 320); };
 $('gWalk').onclick = goWalk; $('wLift').onclick = () => { const F = $('wFloors'); F.innerHTML = floors().map((n) => `<button data-n="${n}"${n === showroom.level ? ' disabled' : ''}>${FLOOR_NAMES[n]}</button>`).join(''); F.querySelectorAll('button').forEach((b) => (b.onclick = () => lift(+b.dataset.n))); F.classList.toggle('on'); }; $('wBack').onclick = () => { walk.drink.gone(); floor(0); show('garage'); renderGarage(); };
@@ -1163,7 +1165,7 @@ function showCam(dt) {
 // ---------- main loop ----------
 const editor = new Editor(app);
 let last = performance.now(), menuT = 0, lastInp = { throttle: 0, brake: 0 };
-function stillLife() { if (showroom.ready) showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera); composer.render(0); }); else composer.render(0); }
+function stillLife() { if (showroom.ready) showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(0); }); else composer.render(0); }
 function frame(now) {
   renderer.info.reset();
   requestAnimationFrame(frame);
@@ -1225,7 +1227,7 @@ function frame(now) {
   fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
   fu.exposure.value = gar ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = gar ? 0 : env.p.sunI + fl * 3.2; if (gar || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
   fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * 0.075 + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
-  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera); composer.render(dt); }); } else composer.render(dt); } autoResolution(rawMs);
+  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else composer.render(dt); } autoResolution(rawMs);
 }
 applyQuality();
 if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); } // the wet night city shows the new lighting best
