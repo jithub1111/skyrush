@@ -108,7 +108,7 @@ export class Walk {
     this.eye += ((S ? S[1] + 0.22 : EYE) - this.eye) * g; const head = _a.set(this.x, this.y + this.eye, this.z);
     if (third) {
       this.mid ??= 1.42; this.mid += ((S ? S[1] + 0.12 : 1.42) - this.mid) * g; const sx = -Math.cos(this.yaw), sz = Math.sin(this.yaw), side = tall ? 0.12 : 0.38; head.set(this.x + sx * side, this.y + this.mid, this.z + sz * side); if (M.root.visible === false) M.root.visible = true;
-      const max = (tall ? 3.0 : 2.55) * (this.zoom || 1), can = Math.max(0.35, this.clear(_b.copy(head), _q3.copy(d).negate(), max)); this.dist += (can - this.dist) * (can < this.dist ? 1 - Math.exp(-dt * 22) : 1 - Math.exp(-dt * 3)); C.position.copy(head).addScaledVector(d, -this.dist); M.fade = this.dist < 0.75;
+      const max = (tall ? 3.0 : 2.55) * (this.zoom || 1), can = Math.max(0.35, this.clear(_b.copy(head), _q3.copy(d).negate(), max)); this.dist += (can - this.dist) * (can < this.dist ? 1 - Math.exp(-dt * 22) : 1 - Math.exp(-dt * 3)); C.position.copy(head).addScaledVector(d, -this.dist);
     } else { if (M && this.act?.k && !this.act.eyes) { M.at('Head', _b).sub(P); head.set(_b.x, _b.y + 0.1, _b.z).addScaledVector(d, 0.12); } C.position.copy(head); }
     if (M) M.hide = !third && !this.act?.eyes; C.position.add(P); C.up.set(0, 1, 0); C.lookAt(_b.copy(C.position).add(d)); if (C.view?.enabled) C.clearViewOffset(); C.fov = tall ? 72 : clamp(72 - (C.aspect - 1.3) * 12, 52, 72); C.updateProjectionMatrix();
   }

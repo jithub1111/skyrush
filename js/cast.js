@@ -16,7 +16,8 @@ export class Cast {
   }
   draw(renderer, man, k) { // man: the person, k: how strong the light from above is here
     U.uSk.value = man ? k : 0; if (!man) return; const c = this.cam, p = man.root.getWorldPosition(_p); p.y += 0.92; c.position.copy(p).addScaledVector(U.uKd.value, FAR / 2); c.up.set(0, 0, 1); c.lookAt(p); c.updateMatrixWorld(); U.uShM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
-    const o = man.mesh, was = o.material, L = o.layers.mask, old = renderer.getRenderTarget(), sh = renderer.shadowMap.autoUpdate; if (!man.dark) man.dark = was.map((m) => (m.alphaTest ? new THREE.MeshBasicMaterial({ map: m.map, alphaTest: 0.5, colorWrite: false, side: THREE.DoubleSide, fog: false }) : this.m)); o.material = man.dark; o.layers.set(0); renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(o, c); renderer.setRenderTarget(old); renderer.shadowMap.autoUpdate = sh; o.material = was; o.layers.mask = L;
+    const P = man.parts, was = P.map((o) => o.material), L = P[0].layers.mask, old = renderer.getRenderTarget(), sh = renderer.shadowMap.autoUpdate; man.dark ||= was.map((w) => w.map((m) => (m.transparent ? NONE : m.alphaTest ? new THREE.MeshBasicMaterial({ map: m.map, alphaTest: 0.5, colorWrite: false, side: THREE.DoubleSide, fog: false }) : this.m)));
+    P.forEach((o, i) => { o.material = man.dark[i]; o.layers.set(0); }); renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(man.rig, c); renderer.setRenderTarget(old); renderer.shadowMap.autoUpdate = sh; P.forEach((o, i) => { o.material = was[i]; o.layers.mask = L; });
   }
 }
-const _p = new V3();
+const _p = new V3(), NONE = new THREE.MeshBasicMaterial({ visible: false });
