@@ -203,7 +203,7 @@ section{margin-top:16px}
 .wtop{position:absolute;left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none!important}.wtop button{background:rgba(8,12,24,.55);min-height:44px;padding:8px 16px;font-size:15px}
 #gWalk .w,#gWalk.wait small{display:none}#gWalk.wait .w{display:block}#gWalk.wait{opacity:.6}
 #walk.scene .wtop,#walk.scene #wHint,#walk.scene #wstick{visibility:hidden}
-.wset{display:flex;gap:8px;flex-direction:row-reverse}@media (orientation:portrait) and (max-width:700px){.wset{flex-direction:column;align-items:stretch}#wHint{top:178px!important;white-space:normal!important;width:max-content;max-width:84vw;text-align:center}}
+.wset{display:flex;gap:8px;flex-direction:row-reverse}@media (orientation:portrait) and (max-width:700px){.wset{flex-direction:column;align-items:stretch}#wHint{top:236px!important;white-space:normal!important;width:max-content;max-width:84vw;text-align:center}}
 #wHint{position:absolute;left:50%;top:70px;transform:translateX(-50%);padding:8px 16px;border-radius:99px;background:rgba(8,12,24,.55);font-size:15px;transition:opacity .8s;pointer-events:none!important;white-space:nowrap}#wHint.off{opacity:0}
 #wdo{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));width:min(300px,calc(100vw - 196px));opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s;visibility:hidden;text-align:right;text-shadow:0 1px 8px #000}#wdo.on{opacity:1;transform:none;visibility:visible}
 #wdo b{display:block;font:400 21px/1.15 "Russo One",sans-serif}#wdo span{display:block;color:#d5dcec;font-size:14px;margin:2px 0 8px}#wBtns{display:grid;gap:8px}#wBtns button{background:rgba(8,12,24,.62);text-shadow:none;width:100%}#wBtns button.pri{background:var(--hot)}
@@ -263,7 +263,7 @@ section{margin-top:16px}
   <section id="gNext" style="display:none"><div id="gRes" style="font-size:16px"></div>
     <div class="row" style="margin-top:10px"><button class="pri" id="gRace" style="flex:1;font-size:20px">Race again with this car</button><button id="gTracks">Choose another event</button></div><div class="row" style="margin-top:12px"><label>Time of day</label><div class="times"></div></div></section>
   <div class="row" style="justify-content:space-between"><h2 style="margin-top:4px">Garage</h2><button class="sm" data-go="menu">Done</button></div>
-  <button id="gWalk" class="big2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2.1"/><path d="M9.5 21l2-6.2L9 12.2l1.2-5 3.4.4 1.7 3 3 1M13.8 14.4L16.5 21M10.2 7.4L7 9.3V13"/></svg><span>Walk around<small>Look at your cars up close and sit on the couches</small><small class="w">Your garage is loading</small></span></button>
+  <button id="gWalk" class="big2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2.1"/><path d="M9.5 21l2-6.2L9 12.2l1.2-5 3.4.4 1.7 3 3 1M13.8 14.4L16.5 21M10.2 7.4L7 9.3V13"/></svg><span>Walk around<small>See your cars up close, then take the lift to the bar and balconies</small><small class="w">Your garage is loading</small></span></button>
   <section class="row carpick" style="justify-content:space-between"><button id="carPrev" aria-label="Previous car">◀</button><div style="text-align:center"><h3 id="carName"></h3><div id="carRate" style="margin:5px 0"></div><div class="muted" id="carBlurb" style="font-size:14px"></div></div><button id="carNext" aria-label="Next car">▶</button></section>
   <section id="carStats"></section>
   <section><div class="row" style="justify-content:space-between"><h3>Parts</h3><span id="gCr" class="pay"></span></div><div id="partsBody"></div></section>
@@ -277,7 +277,7 @@ section{margin-top:16px}
 </div></div>
 
 <div id="walk" class="screen"><div id="wpad"></div><div id="wstick"><i></i></div>
-  <div class="wtop"><button class="sm" id="wBack">Garage menu</button><span class="wset"><button class="sm" id="wLook">Colours</button><button class="sm" id="wView">First person</button><button class="sm" id="wWho">Person</button></span></div>
+  <div class="wtop"><button class="sm" id="wBack">Garage menu</button><span class="wset"><button class="sm" id="wLook">Colours</button><button class="sm" id="wView">First person</button><button class="sm" id="wWho">Person</button><button class="sm" id="wLift">Upstairs</button></span></div>
   <div id="wHint">Left thumb walks, push further to run. Right thumb looks around</div>
   <div id="wdo"><b id="wName"></b><span id="wInfo"></span><div id="wBtns"></div></div>
   <div id="wDecor" class="panel"><div class="row" style="justify-content:space-between"><h3>Garage colours</h3><button class="sm" id="wDecorX">Close</button></div><div id="wDecorB" class="decor"></div></div>

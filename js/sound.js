@@ -25,7 +25,7 @@ export class Sound {
     this.siG = gain(0, this.bus); this.si = C.createOscillator(); this.si.type = 'square'; const sf = C.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 1100; sf.Q.value = 0.8; this.si.connect(sf).connect(this.siG); this.si.start();
     this.kerbT = 0; this.crack = 0; this.th = 0; this.riv = []; this.music = new Music(C, this.mus);
   }
-  volumes(fx, mus) { const t = this.ctx.currentTime; this.fx.gain.setTargetAtTime(fx, t, 0.05); this.mus.gain.setTargetAtTime(mus * 0.55, t, 0.05); this.music.on = mus > 0.01; }
+  volumes(fx, mus) { const t = this.ctx.currentTime; this.fx.gain.setTargetAtTime(fx, t, 0.05); this.was = mus * 0.55; this.mus.gain.setTargetAtTime(this.was, t, 0.05); this.music.on = mus > 0.01; }
   async setCar(id) { if (this.want === id) return; this.want = id; const L = await engineLoops(this.ctx, id); if (this.want !== id) return; this.eng?.stop(); this.eng = new Engine(this.ctx, id, this.bus, L); }
   async setRivals(list) { // [{ id, car }]
     this.riv.forEach((r) => { r.e.stop(); r.p.disconnect(); }); this.riv = []; const key = (this.rk = {});
@@ -37,6 +37,13 @@ export class Sound {
   tone(fs, len = 0.12, vol = 0.12, gap = 0.08) { const C = this.ctx; fs.forEach((f, i) => { const t = C.currentTime + i * gap, o = C.createOscillator(), g = C.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0006, t + len); o.connect(g).connect(this.ui); o.start(t); o.stop(t + len + 0.02); }); }
   click(f = 1500) { this.burst(f, 0.03, 0.25, 'bandpass', 2, 0, 0, this.ui); }
   step(out) { const k = 0.8 + Math.random() * 0.4; this.burst((out ? 420 : 300) * k, 0.07, 0.2, 'lowpass', 0.8, 90, 0, this.ui); this.burst((out ? 1900 : 2600) * k, 0.022, out ? 0.05 : 0.075, 'bandpass', 1.4, 0, 0.012, this.ui); } // a footstep on stone
+  piano(n, len, vol, at = 0) { // one struck string: overtones that die away sooner the higher they are, and the soft knock of the hammer
+    const C = this.ctx, t = C.currentTime + at, f = 440 * 2 ** ((n - 69) / 12), g = C.createGain(), l = C.createBiquadFilter(), hold = Math.max(len, 0.5) + 0.5; l.type = 'lowpass'; l.frequency.setValueAtTime(Math.min(9000, f * 9), t); l.frequency.exponentialRampToValueAtTime(Math.max(300, f * 2.2), t + hold); g.gain.value = vol; if (!this.room) { const v = C.createConvolver(), q = (this.room = C.createGain()); v.buffer = this.hall ||= hall(C); q.gain.value = 0.32; q.connect(v).connect(this.ui); } l.connect(g); g.connect(this.ui); g.connect(this.room);
+    for (const [k, a, d] of [[1, 1, 1], [2.001, 0.42, 0.7], [3.004, 0.2, 0.5], [4.01, 0.1, 0.36], [5.02, 0.05, 0.28]]) { const o = C.createOscillator(), e = C.createGain(), T = (2.6 - Math.min(1.8, (n - 38) * 0.035)) * d + 0.4; o.frequency.value = f * k; e.gain.setValueAtTime(0.0001, t); e.gain.linearRampToValueAtTime(a * 0.5, t + 0.006); e.gain.setTargetAtTime(0, t + 0.01, T * 0.42); e.gain.setTargetAtTime(0, t + hold - 0.2, 0.09); o.connect(e).connect(l); o.start(t); o.stop(t + hold + 0.3); }
+    this.burst(f * 1.5, 0.03, vol * 0.12, 'bandpass', 1.5, 0, at, this.ui);
+  }
+  hush(on) { this.mus.gain.setTargetAtTime(on ? 0 : this.was ?? 0.3, this.ctx.currentTime, 0.4); } // the radio is quiet while somebody plays
+  glass(k) { if (k === 'clink') for (const [f, t] of [[5200, 0], [6900, 0.05], [4300, 0.11]]) this.burst(f, 0.05, 0.12, 'bandpass', 14, 0, t, this.ui); else { this.burst(620, 0.09, 0.07, 'bandpass', 3, 300, 0, this.ui); this.burst(6100, 0.04, 0.06, 'bandpass', 14, 0, 0.22, this.ui); } } // ice against the glass, and a sip
   door(k) { if (k === 'latch') { this.burst(1700, 0.03, 0.22, 'bandpass', 2.5, 0, 0, this.ui); this.burst(420, 0.07, 0.3, 'lowpass', 1, 120, 0.03, this.ui); } else { this.burst(130, 0.16, 0.9, 'lowpass', 1.2, 50, 0, this.ui); this.burst(900, 0.05, 0.3, 'bandpass', 1, 300, 0, this.ui); } } // a car door: the latch, and the deep thud when it falls shut
   whoosh(v = 0.5, up = false) { this.burst(up ? 300 : 1400, 0.45, v, 'bandpass', 0.9, up ? 2200 : 260, 0, this.ui); }
   thunder(far) { const v = Math.max(0.3, 1.25 - far / 3200); this.burst(900, 0.35, v * 0.35, 'lowpass', 0.6, 160); for (const [d, l, g] of [[0.05, 1.9, 1], [0.7, 2.2, 0.6], [1.5, 2.6, 0.4]]) this.burst(150, l, v * g, 'lowpass', 0.6, 38, d); }
@@ -71,3 +78,4 @@ export class Sound {
     }
   }
 }
+function hall(C) { const n = C.sampleRate * 1.8 | 0, b = C.createBuffer(2, n, C.sampleRate); for (let c = 0; c < 2; c++) { const q = b.getChannelData(c); let l = 0; for (let i = 0; i < n; i++) { l += ((Math.random() * 2 - 1) - l) * (0.5 - 0.4 * i / n); q[i] = l * Math.exp(-i / n * 6.2) * Math.min(1, i / 900) * 0.6; } } return b; } // the echo of a large stone room

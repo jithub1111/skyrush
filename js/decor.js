@@ -8,6 +8,7 @@ export function decor(el, look, set) {
   const sw = (k, list) => `<div class="row sws">${list.map((c) => `<button class="sw${L[k] === c ? ' sel' : ''}" style="background:${c}" data-k="${k}" data-v="${c}" aria-label="Colour ${c}"></button>`).join('')}<input type="color" data-c="${k}" value="${L[k]}" aria-label="Own colour"></div>`;
   el.innerHTML = `<h4>Style</h4><div class="chips">${Object.entries(STYLES).map(([id, s]) => `<button data-s="${id}" class="chip${same(s) ? ' sel' : ''}"><i style="background:linear-gradient(135deg,${s.led} 0 34%,${s.ceil} 34% 67%,${s.sofa} 67%)"></i>${s.name}</button>`).join('')}</div>
     <h4>Floor</h4>${chips('floor', FLOORS)}<div class="row">${col('floorC', 'Floor tint')}</div>
+    <h4>Floor upstairs</h4>${chips('floor2', FLOORS)}<div class="row">${col('floor2C', 'Floor tint')}</div>
     <h4>Walls behind the cars</h4>${chips('bays', WALLS)}<div class="row">${col('baysC', 'Wall tint')}</div>
     <h4>Stone walls and pillars</h4>${chips('stone', WALLS)}<div class="row">${col('stoneC', 'Stone tint')}</div>
     <h4>Wood slats</h4>${chips('wood', WOODS)}<div class="row">${col('woodC', 'Wood tint')}${col('ceil', 'Ceiling')}${col('metal', 'Metal')}</div>
