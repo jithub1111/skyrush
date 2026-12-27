@@ -23,7 +23,7 @@ export class World {
   raycast(A, dir, maxT, out) {
     let best = maxT, found = false;
     if (this.path && raycastTrack(this.path, A, dir, best, out)) { best = out.t; found = true; }
-    const hills = this.land && A.x > 1700;
+    const hills = this.land?.at(A.x, A.z);
     if (hills) {
       const y = this.land.height(A.x, A.z, _g), d = dir.dot(_g), t = (y - A.y) * _g.y / d;
       if (d < -0.25 && t > -0.6 && t < best) { best = t; out.t = t; out.n.copy(_g); out.s = null; found = true; }
@@ -39,7 +39,7 @@ export class World {
     return found;
   }
   contacts(P, cb, C) {
-    if (this.land && P.x > 1700) { const y = this.land.height(P.x, P.z, _g); if (P.y < y) cb(_g, (y - P.y) * _g.y, null); this.land.push(P, (x, y1, z) => _n.set(x, y1, z), cb); }
+    if (this.land?.at(P.x, P.z)) { const y = this.land.height(P.x, P.z, _g); if (P.y < y) cb(_g, (y - P.y) * _g.y, null); this.land.push(P, (x, y1, z) => _n.set(x, y1, z), cb); }
     else if (P.y < 0) cb(UPV, -P.y, null);
     for (const b of this.near(P)) {
       if (P.x < b.x0 || P.x > b.x1 || P.z < b.z0 || P.z > b.z1 || P.y > b.h) continue;

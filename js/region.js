@@ -1,0 +1,147 @@
+// One piece of land outside the old city: the ground, the streets of its district, the highway round it and the canyon roads. Only numbers here, no
+// pictures, so the physics, the map, the traffic and the drawing all read the same ground. Every region is written as if it lay west of the city:
+// x runs outwards from the edge of the city, z along it. land.js turns the regions to where they belong and joins them. Metres.
+// Streets are laid out on a square grid of 100 m ("i" along x, "j" along z) which is then bent, so none of them is quite straight.
+export const B = 100, X0 = 1700, CELL = 8, CHUNK = 320, NQ = CHUNK / CELL + 1, HALF = [0, 6, 8, 14, 10]; // HALF: half the width of a street of each kind
+export const S = Math.sin, C = Math.cos, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+export const h2 = (a, b, c) => { let n = Math.imul(a + 101, 374761393) ^ Math.imul(b + 211, 668265263) ^ Math.imul(c + 7, 1274126177); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+// ---------- noise ----------
+const TAB = new Float32Array(65536); for (let i = 0; i < 65536; i++) TAB[i] = h2(i & 255, i >> 8, 77);
+export function noise(x, z) { const X = Math.floor(x), Z = Math.floor(z); let a = x - X, b = z - Z; a = a * a * a * (a * (a * 6 - 15) + 10); b = b * b * b * (b * (b * 6 - 15) + 10); const x0 = X & 255, x1 = (X + 1) & 255, z0 = (Z & 255) << 8, z1 = ((Z + 1) & 255) << 8; return (TAB[z0 + x0] * (1 - a) + TAB[z0 + x1] * a) * (1 - b) + (TAB[z1 + x0] * (1 - a) + TAB[z1 + x1] * a) * b; }
+const ridge = (x, z) => 1 - Math.abs(2 * noise(x, z) - 1);
+const cr = (p, n) => { const o = []; for (let i = 0; i < p.length - 1; i++) { const a = p[i - 1] || p[i], b = p[i], c = p[i + 1], d = p[i + 2] || c; for (let k = 0; k < n; k++) { const t = k / n, f = (j) => 0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3); o.push([f(0), f(1)]); } } o.push(p.at(-1)); return o; };
+export const even = (p, step) => { const o = [p[0]]; let left = step; for (let i = 1; i < p.length; i++) { let [ax, az] = p[i - 1]; const [bx, bz] = p[i]; let l = Math.hypot(bx - ax, bz - az); while (l >= left) { const t = left / l; ax += (bx - ax) * t; az += (bz - az) * t; o.push([ax, az]); l -= left; left = step; } left -= l; } return o; };
+export const smooth = (a, w) => { const n = a.length, o = new Float64Array(n), s = new Float64Array(n + 1); for (let i = 0; i < n; i++) s[i + 1] = s[i] + a[i]; for (let i = 0; i < n; i++) { const r = Math.min(w, i, n - 1 - i); o[i] = (s[i + r + 1] - s[i - r]) / (2 * r + 1); } return o; };
+
+// cfg: id, REGION, RING (the highway: lines of the grid with round corners, r in blocks), DIST (the district), LAKE, LINKS, WEST, EAST, ENDS (lines with avenues
+// from the city, to the canyons, into the district and to the ends), CANYONS, bend: { toWorld, toGrid, glsl }, soft, mountains, zone, street, plots
+export function makeRegion(cfg) {
+const { REGION, RING, DIST, LINKS, WEST, EAST, ENDS, CANYONS } = cfg, LAKE = cfg.LAKE || { i: -999, j: -999, a: 1, b: 1, y: 0 }, { toWorld, toGrid } = cfg.bend;
+const inLake = (i, j, k = 1) => ((i - LAKE.i) / (LAKE.a * k)) ** 2 + ((j - LAKE.j) / (LAKE.b * k)) ** 2 < 1;
+const mainI = (i) => (i - DIST.i0) % 5 === 0, mainJ = (j) => ((j % 5) + 5) % 5 === 0;
+// ax 0: the street along z on line `line`, from junction k to k + 1; ax 1: along x. 0 none, 1 a side street, 2 an avenue, 3 the highway
+function street(ax, line, k) {
+  const R = RING, D = DIST;
+  const own = cfg.street?.(ax, line, k); if (own != null) return own;
+  if (ax === 0) {
+    if (line === 17) return k >= -15 && k < 15 ? 4 : 0; // where the old city ends
+    if ((line === R.i0 || line === R.i1) && k >= R.j0 + R.r && k < R.j1 - R.r) return 3;
+    if (ENDS.includes(line) && (k >= D.j1 && k < R.j1 || k < D.j0 && k >= R.j0)) return 2;
+    if (line < D.i0 || line > D.i1 || k < D.j0 || k >= D.j1 || inLake(line, k + 0.5, 1.08)) return 0;
+    return mainI(line) ? 2 : line === D.i0 || line === D.i1 || h2(line, k, 1) > 0.34 ? 1 : 0;
+  }
+  if ((line === R.j0 || line === R.j1) && k >= R.i0 + R.r && k < R.i1 - R.r) return 3;
+  if (k >= 16 && k < R.i0) return LINKS.includes(line) ? (k === 16 ? 4 : 2) : 0;
+  if (k >= R.i0 && k < D.i0) return EAST.includes(line) ? 2 : 0; if (k >= D.i1 && k < R.i1) return WEST.includes(line) ? 2 : 0;
+  if (k < D.i0 || k >= D.i1 || line < D.j0 || line > D.j1 || inLake(k + 0.5, line, 1.08)) return 0;
+  return mainJ(line) || WEST.includes(line) ? 2 : line === D.j0 || line === D.j1 || h2(k, line, 2) > 0.34 ? 1 : 0;
+}
+// signed distance to the middle of the highway, in metres on the grid (negative inside the ring)
+function ring(gx, gz) { const R = RING, cx = (R.i0 + R.i1) * B / 2, cz = (R.j0 + R.j1) * B / 2, hx = (R.i1 - R.i0) * B / 2, hz = (R.j1 - R.j0) * B / 2, r = R.r * B, dx = Math.abs(gx - cx) - hx + r, dz = Math.abs(gz - cz) - hz + r; return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0) - r; }
+// the nearest street to a point of the grid: { e: metres from its edge (negative: on it), kind, d: metres from its middle }
+function nearStreet(gx, gz) {
+  const i = Math.round(gx / B), j = Math.round(gz / B), kz = Math.floor(gz / B), kx = Math.floor(gx / B); let best = { e: 999, kind: 0, d: 999 }; const put = (d, kind) => { const e = d - HALF[kind]; if (kind && e < best.e) best = { e, kind, d }; };
+  const a = Math.abs(gx - i * B), b = Math.abs(gz - j * B), va = street(0, i, kz), hb = street(1, j, kx); if (va !== 3) put(a, va); if (hb !== 3) put(b, hb);
+  let k = 0; for (const s of [street(0, i, j), street(0, i, j - 1), street(1, j, i), street(1, j, i - 1)]) if (s !== 3) k = Math.max(k, s); if (k) put(Math.hypot(a, b), k); put(Math.abs(ring(gx, gz)), 3); return best;
+}
+const isMain = (ax, line, k) => street(ax, line, k) >= 2;
+
+// ---------- the ground before any canyon road is cut into it ----------
+const edgeAt = (x, z) => sm(REGION.x1, REGION.x1 - 560, x) * sm(REGION.z0, REGION.z0 + 420, z) * sm(REGION.z1, REGION.z1 - 420, z);
+const soft = (x, z) => edgeAt(x, z) * cfg.soft(x, z); // the gentle ground the district lies on, level again where the region ends
+function wild(x, z) { // the mountains
+  const [gx, gz] = toGrid(x, z), out = Math.max(0, ring(gx, gz) - 40), mask = cfg.mountains(x, z); let m = mask * sm(0, 260, out); if (m <= 0) return 0;
+  m *= edgeAt(x, z); if (m <= 0) return 0;
+  const wx = x + 120 * noise(z / 420, x / 420), wz = z + 120 * noise(x / 390 + 9, z / 390); let h = 0, a = 1, f = 1 / 1150, k = 1; for (let o = 0; o < 6; o++) { const r = ridge(wx * f + o * 17.3, wz * f + o * 5.1); h += a * r * k; k = clamp(r * 1.5, 0, 1); a *= 0.5; f *= 2.13; } return m * (10 + 330 * Math.pow(h / 1.6, 1.7)); }
+const natural = (x, z) => soft(x, z) + wild(x, z);
+
+const made = {};
+const canyonIds = CANYONS.map((c) => c.id);
+// the middle of the road, one point a metre: { x, z, y, h (heading), b (bank), k (curve), r (rail) }
+function canyon(id) {
+  if (made[id]) return made[id]; const c = CANYONS.find((q) => q.id === id), a = toWorld(c.from[0] * B, c.from[1] * B), e = toWorld(c.to[0] * B, c.to[1] * B);
+  const base = even(cr([a, [a[0] + 160, a[1]], ...c.via, [e[0] + 160, e[1]], e], 60), 4), n = base.length; let P = base.map(([x, z], i) => { const p = base[Math.max(0, i - 2)], q = base[Math.min(n - 1, i + 2)], h = Math.atan2(q[0] - p[0], q[1] - p[1]), t = i / (n - 1), w = sm(0.03, 0.13, t) * sm(0.97, 0.87, t) * c.amp * (S(t * c.n * 6.283 + c.s + 1.1 * S(t * 17 + c.s)) * (0.75 + 0.3 * S(t * 23 + c.s * 3)) + 0.22 * S(t * c.n * 2.6 * 6.283 + c.s * 2)); return [x + C(h) * w, z - S(h) * w]; });
+  for (let q = 0; q < 3; q++) { P = even(P, 2); const X = smooth(smooth(P.map((v) => v[0]), 11), 11), Z = smooth(smooth(P.map((v) => v[1]), 11), 11); P = P.map((_, i) => [X[i], Z[i]]); } P = even(P, 1); // no bend tighter than a car can take
+  const N = P.length, hd = P.map((_, i) => { const p = P[Math.max(0, i - 3)], q = P[Math.min(N - 1, i + 3)]; return Math.atan2(q[0] - p[0], q[1] - p[1]); }), kv = smooth(hd.map((_, i) => wrap(hd[Math.min(N - 1, i + 4)] - hd[Math.max(0, i - 4)]) / 8), 9);
+  // the climb: it follows the mountain, but never steeper than 9 in 100
+  let Y = P.map(([x, z], i) => { const t = i / N, u = Math.min(1, Math.min(i, N - i) / 420); return natural(x, z) * (1 - u) + u * (soft(x, z) + c.top * S(Math.PI * t) ** 1.2 * 0.62 + 0.42 * wild(x, z)); }); Y = smooth(smooth(Y, 130), 90); const G = 0.09; for (let i = 1; i < N; i++) Y[i] = Math.min(Y[i], Y[i - 1] + G); for (let i = N - 2; i >= 0; i--) Y[i] = Math.min(Y[i], Y[i + 1] + G); Y = smooth(Y, 45); { const y0 = natural(...P[0]) + 0.05 - Y[0], y1 = natural(...P[N - 1]) + 0.05 - Y[N - 1]; for (let i = 0; i < N; i++) Y[i] += y0 * sm(300, 0, i) + y1 * sm(300, 0, N - 1 - i); }
+  const L = P.map(([x, z], i) => ({ x, z, y: Y[i], h: hd[i], k: kv[i], b: clamp(kv[i] * 5, -0.12, 0.12) * Math.min(1, Math.min(i, N - 1 - i) / 60), r: Math.min(i, N - i) > 40 && (h2(Math.floor(i / 70), 5, 9) < 0.52 || Math.abs(kv[i]) > 0.026 && h2(Math.floor(i / 70), 6, 9) < 0.5) }));
+  { const V = smooth(smooth(L.map((p, i) => clamp(-p.k * 60, -1, 1) + 0.55 * S(i / 330 + c.s)), 40), 30); L.forEach((p, i) => (p.v = clamp(V[i] * 1.7, -1, 1) * Math.min(1, Math.min(i, N - i) / 500))); } // v: which side falls away, 1 left, -1 right
+  const cells = new Map(); L.forEach((p, i) => { if (i % 4) return; const k = Math.floor(p.x / 64) * 4096 + Math.floor(p.z / 64); let q = cells.get(k); if (!q) cells.set(k, (q = [])); q.push(i); });
+  return (made[id] = Object.assign(L, { id, name: c.name, from: c.from, to: c.to, cells, W: 12 }));
+}
+// the nearest point of a canyon road within `reach` metres: { L, i, d }
+function nearCanyon(x, z, reach = 60) { let best = null; if (x < RING.i1 * B - 200) return best; for (const id of canyonIds) { const L = canyon(id), r = Math.ceil(reach / 64), a = Math.floor(x / 64), b = Math.floor(z / 64); for (let p = a - r; p <= a + r; p++) for (let q = b - r; q <= b + r; q++) for (const i of L.cells.get(p * 4096 + q) || []) { const d = Math.hypot(L[i].x - x, L[i].z - z); if (d < reach && (!best || d < best.d)) best = { L, i, d }; } } return best; }
+
+// ---------- the ground as it is ----------
+function raw(x, z, out) { // out: takes { dirt } for the drawing
+  let y = natural(x, z); const [gx, gz] = toGrid(x, z); if (out) out.dirt = out.soft = 0;
+  { const i = gx / B, j = gz / B; if (Math.abs(i - LAKE.i) < 5 && Math.abs(j - LAKE.j) < 4) { const q = Math.sqrt(((i - LAKE.i) / LAKE.a) ** 2 + ((j - LAKE.j) / LAKE.b) ** 2); y += (LAKE.y - y) * sm(1.5, 1.0, q); } }
+  if (x < RING.i1 * B - 80) return y;
+  for (const id of canyonIds) { const L = canyon(id), a = Math.floor(x / 64), b = Math.floor(z / 64); let lo = -1e9, hi = 1e9, nd = 1e9, ny = 0, np = null;
+    for (let p = a - 3; p <= a + 3; p++) for (let q = b - 3; q <= b + 3; q++) for (const i of L.cells.get(p * 4096 + q) || []) { const c = L[i], d = Math.hypot(c.x - x, c.z - z); if (d > 190) continue; if (d < nd) { nd = d; np = c; ny = c.y - Math.abs(c.b) * Math.min(d, 9); } const e = c.y - 0.4 - Math.abs(c.b) * Math.min(d, 9); lo = Math.max(lo, e - Math.max(0, d - 13) * 1.7); hi = Math.min(hi, e + Math.max(0, d - 18) * 1.5); }
+    if (nd < 1e8) { { const w = ((x - np.x) * C(np.h) - (z - np.z) * S(np.h)) / nd * np.v, f = sm(12, 40, nd) * sm(190, 110, nd) * Math.min(1, Math.abs(w) * 1.6); y += (w > 0 ? Math.min(0, np.y - 62 - y) : Math.max(0, np.y + 34 - y)) * f; } // a drop on one side, a rock face on the other
+      const k = sm(30, 14, nd); y = lo > hi ? clamp(ny - 0.4, hi, lo) : clamp(y, lo, hi); y += (ny - 0.4 - y) * k; if (out) { out.dirt = Math.max(out.dirt, sm(26, 8, nd)); out.soft = sm(20, 36, nd) * sm(60, 120, x - RING.i1 * B); } } }
+  return y;
+}
+{ const [x, z] = toWorld(LAKE.i * B, LAKE.j * B); LAKE.y = soft(x, z) - 1.5; }
+const NP = NQ + 2, NR = NQ + 6, chunks = new Map(), tmp = {};
+const chunkKey = (a, b) => (a + 64) * 1024 + b + 64;
+// a square of ground: heights on a lattice of 8 m with one row more on every side for the slopes. In slices, so it can be made while driving
+function * makeChunk(a, b) {
+  const k = chunkKey(a, b); if (chunks.has(k)) return chunks.get(k); const P = new Float32Array(NP * NP), c = { a, b, h: new Float32Array(NQ * NQ), d: new Float32Array(NQ * NQ), n: new Float32Array(NQ * NQ * 3), near: false }; let done = 0;
+  let R = new Float32Array(NR * NR), any = false; const W = new Float32Array(NR * NR);
+  for (let i = 0; i < NR; i++) { for (let j = 0; j < NR; j++) { const x = REGION.x0 + a * CHUNK + (i - 3) * CELL, z = REGION.z0 + b * CHUNK + (j - 3) * CELL, q = i * NR + j; tmp.dirt = tmp.soft = 0; R[q] = x < REGION.x0 ? 0 : raw(x, z, tmp); if ((W[q] = tmp.soft) > 0) any = true; if (i > 2 && j > 2 && i < NQ + 3 && j < NQ + 3) { c.d[(i - 3) * NQ + j - 3] = tmp.dirt; if (tmp.dirt > 0) c.near = true; } } if (++done % 6 === 0) yield; if (chunks.has(k)) return chunks.get(k); }
+  if (any) for (let n = 1; n < 3; n++) { const T = R.slice(); for (let i = n; i < NR - n; i++) for (let j = n; j < NR - n; j++) { const o = i * NR + j; if (W[o] > 0) T[o] += ((R[o] * 4 + (R[o - 1] + R[o + 1] + R[o - NR] + R[o + NR]) * 2 + R[o - NR - 1] + R[o - NR + 1] + R[o + NR - 1] + R[o + NR + 1]) / 16 - R[o]) * W[o]; } R = T; } // thin ridges between two bends would show as teeth
+  for (let i = 0; i < NP; i++) for (let j = 0; j < NP; j++) { P[i * NP + j] = R[(i + 2) * NR + j + 2]; if (i && j && i <= NQ && j <= NQ) c.h[(i - 1) * NQ + j - 1] = P[i * NP + j]; }
+  for (let i = 0; i < NQ; i++) for (let j = 0; j < NQ; j++) { const o = (i + 1) * NP + j + 1, dx = (P[o - NP] - P[o + NP]) / (2 * CELL), dz = (P[o - 1] - P[o + 1]) / (2 * CELL), l = 1 / Math.hypot(dx, 1, dz), q = (i * NQ + j) * 3; c.n[q] = dx * l; c.n[q + 1] = l; c.n[q + 2] = dz * l; }
+  if (chunks.size > 260) { let n = 60; for (const q of chunks.keys()) { chunks.delete(q); if (--n < 0) break; } } chunks.set(k, c); return c;
+}
+const ready = (a, b) => chunks.get(chunkKey(a, b));
+function chunk(a, b) { const c = chunks.get(chunkKey(a, b)); if (c) return c; const g = makeChunk(a, b); let r; do r = g.next(); while (!r.done); return r.value; }
+const inside = (x, z) => x > REGION.x0 && x < REGION.x1 && z > REGION.z0 && z < REGION.z1;
+// the surface of a canyon road at a point beside its middle: { y, s: metres to the left of the middle, q: the point of the road }
+const ON = { y: 0, s: 0, q: null, L: null, i: 0 };
+function onCanyon(x, z, reach = 8.5) { const b = nearCanyon(x, z, reach + 3); if (!b) return null; const L = b.L, q = L[b.i], fx = S(q.h), fz = C(q.h), al = (x - q.x) * fx + (z - q.z) * fz, s = (x - q.x) * fz - (z - q.z) * fx; if (Math.abs(s) > reach || Math.abs(al) > 8) return null; const i = clamp(b.i + Math.round(al), 0, L.length - 1), p = L[i], w = Math.abs(s); if (i !== b.i) { const gx = S(p.h), gz = C(p.h); ON.s = (x - p.x) * gz - (z - p.z) * gx; } else ON.s = s;
+  ON.y = p.y - p.b * clamp(ON.s, -6, 6); if (w > 6) ON.y -= (ON.y - (p.y - 0.5 - Math.abs(p.b) * 8.5)) * (w - 6) / 2.5; ON.q = p; ON.L = L; ON.i = i; return ON; }
+// height of the ground, and its slope in `n` if given: exactly the triangles that are drawn
+function height(x, z, n) {
+  if (!inside(x, z)) { n?.set(0, 1, 0); return 0; } const u = (x - REGION.x0) / CHUNK, v = (z - REGION.z0) / CHUNK, a = Math.floor(u), b = Math.floor(v), c = chunk(a, b), p = (u - a) * (NQ - 1), q = (v - b) * (NQ - 1), i = Math.min(NQ - 2, p | 0), j = Math.min(NQ - 2, q | 0), s = p - i, t = q - j, o = i * NQ + j, h0 = c.h[o], h1 = c.h[o + NQ], h2 = c.h[o + 1], h3 = c.h[o + NQ + 1]; let dx, dz, y;
+  if (s + t < 1) { dx = h1 - h0; dz = h2 - h0; y = h0 + dx * s + dz * t; } else { dx = h3 - h2; dz = h3 - h1; y = h3 - dx * (1 - s) - dz * (1 - t); }
+  if (c.near && c.d[o] + c.d[o + 1] + c.d[o + NQ] + c.d[o + NQ + 1] > 0) { const r = onCanyon(x, z); if (r && r.y > y) { if (n) { const p = r.q, g = (r.L[Math.min(r.L.length - 1, r.i + 2)].y - r.L[Math.max(0, r.i - 2)].y) / 4, fx = S(p.h), fz = C(p.h), k = Math.abs(r.s) > 6 ? 0 : p.b; n.set(k * fz - g * fx, 1, -k * fx - g * fz).normalize(); } return r.y; } }
+  if (n) { n.set(-dx / CELL, 1, -dz / CELL).normalize(); } return y;
+}
+const water = (x, z) => { if (Math.abs(x - LAKE.i * B) > 600) return false; const [gx, gz] = toGrid(x, z); return inLake(gx / B, gz / B, 0.97); };
+
+const corners = () => { const R = RING, r = R.r; return [[[R.i0, R.j1 - r], 0, [R.i0 + r, R.j1], 1], [[R.i1 - r, R.j1], 1, [R.i1, R.j1 - r], 2], [[R.i1, R.j0 + r], 2, [R.i1 - r, R.j0], 3], [[R.i0 + r, R.j0], 3, [R.i0, R.j0 + r], 0]].flatMap(([a, da, b, db]) => [{ a, da, b, db, len: 471 }, { a: b, da: (db + 2) % 4, b: a, db: (da + 2) % 4, len: 471 }]); };
+const LEAPS = [...corners(), ...canyonIds.flatMap((id) => { const c = CANYONS.find((q) => q.id === id); return [{ a: c.from, da: 1, b: c.to, db: 3, len: 9000, id, sg: 1 }, { a: c.to, da: 1, b: c.from, db: 3, len: 9000, id, sg: -1 }]; })];
+const lotsOf = new Map();
+// the buildings and trees of a block: b: { x, z, a (heading of its front), w, l, h, y, k (kind), c (a number for its looks) }, t: { x, z, y, s, v }
+function lots(i, j) {
+  const k = (i + 50) * 1000 + j + 100; let L = lotsOf.get(k); if (L) return L; L = { b: [], t: [], i, j }; if (lotsOf.size > 900) lotsOf.clear(); lotsOf.set(k, L); if (i < 17 || i > RING.i1 + 1 || j < RING.j0 - 2 || j > RING.j1 + 2) return L; const D = DIST, inD = i >= D.i0 && i < D.i1 && j >= D.j0 && j < D.j1, z = inD ? cfg.zone(i, j) : '';
+  const tree = (gx, gz, s, v = 0) => { const e = nearStreet(gx, gz).e; if (e < 2.2 || inLake(gx / B, gz / B, 1.04)) return; const [x, zz] = toWorld(gx, gz); if (x > REGION.x0 + 4) L.t.push({ x, z: zz, y: height(x, zz) - 0.1, s, v }); };
+  if (inD && cfg.plots?.(L, i, j, z, { street, toWorld, height, nearStreet, tree, REGION })) return L;
+  if (inD) {
+    const V = [street(0, i, j), street(0, i + 1, j)], H = [street(1, j, i), street(1, j + 1, i)], flats = z === 'hill' ? 0.55 : z === 'orchard' ? 0.2 : 0.06, whole = h2(i, j, 11) < flats, park = h2(i, j, 12) < 0.05;
+    if (!park && !inLake(i + 0.5, j + 0.5, 1.3)) for (const u of [0, 1]) for (const v of [0, 1]) { // four lots, each looking at the street it lies on
+      const r = h2(i * 2 + u, j * 2 + v, 13), fx = V[u], fz = H[v], ax = fx && (!fz || h2(i * 2 + u, j * 2 + v, 14) < 0.5) ? 1 : fz ? 0 : -1; if (ax < 0 || r > 0.94) continue; const a = ax ? (u ? 1 : -1) * Math.PI / 2 : v ? 0 : Math.PI, big = whole ? 1 : 0; // a: the way the front looks
+      const half = HALF[ax ? fx : fz], w = big ? 24 + 6 * h2(i * 2 + u, j, 15) : 15 + 5 * h2(i * 2 + u, j * 2 + v, 15), l = big ? 15 : 10.5 + 3 * h2(i, j * 2 + v, 16), out = 50 - half - (big ? 7 : 9.5) - l / 2, gx = i * B + 50 + (ax ? (u ? 1 : -1) * out : (u ? 1 : -1) * 24), gz = j * B + 50 + (ax ? (v ? 1 : -1) * 24 : (v ? 1 : -1) * out), [x, zz] = toWorld(gx, gz); const [x1, z1] = toWorld(gx + S(a) * 5, gz + C(a) * 5), aw = Math.atan2(x1 - x, z1 - zz); let y = 1e9; for (const p of [-1, 1]) for (const q of [-1, 1]) y = Math.min(y, height(x + p * 8, zz + q * 8)); const top = height(x, zz);
+      L.b.push({ x, z: zz, a: aw, w, l, y, up: Math.max(0.2, top - y + 0.25), h: big ? 11 + Math.floor(3 * h2(i, j, 17)) * 3.3 : 6.4, k: big ? 9 : Math.floor(4 * h2(i * 2 + u, j * 2 + v, 18)), c: h2(i * 2 + u, j * 2 + v, 19) }); }
+    const free = (x, zz) => L.b.every((q) => Math.hypot(q.x - x, q.z - zz) > Math.hypot(q.w, q.l) / 2 + 1.5), n = park ? 22 : 9; for (let q = 0; q < n; q++) { const gx = (i + h2(i, j, 30 + q)) * B, gz = (j + h2(i, j, 60 + q)) * B, [x, zz] = toWorld(gx, gz); if (free(x, zz)) tree(gx, gz, 0.75 + 0.6 * h2(i, j, 90 + q), Math.floor(3 * h2(i, j, 120 + q))); }
+    V.forEach((s, u) => { if (s && s < 3) for (let q = 0; q < 5; q++) tree((i + u) * B + (u ? -1 : 1) * (HALF[s] + 3.6), (j + 0.18 + q * 0.16) * B, 0.7 + 0.2 * h2(i, j, 150 + q + u * 9), Math.floor(3 * h2(i + u, j, 160))); }); H.forEach((s, v) => { if (s && s < 3) for (let q = 0; q < 5; q++) tree((i + 0.18 + q * 0.16) * B, (j + v) * B + (v ? -1 : 1) * (HALF[s] + 3.6), 0.7 + 0.2 * h2(i, j, 180 + q + v * 9), Math.floor(3 * h2(i, j + v, 190))); });
+  } else for (let q = 0; q < 12; q++) { const gx = (i + h2(i, j, 30 + q)) * B, gz = (j + h2(i, j, 60 + q)) * B; if (nearStreet(gx, gz).e > 9) tree(gx, gz, 0.9 + 0.7 * h2(i, j, 90 + q), Math.floor(3 * h2(i, j, 120 + q))); }
+  return L;
+}
+const lotsAt = (x, z) => { const [gx, gz] = toGrid(x, z); return lots(Math.floor(gx / B), Math.floor(gz / B)); };
+// pines on the mountains, by squares of 64 m: [x, y, z, size] in a row
+const woods = new Map();
+function wood(a, b) { const k = a * 4096 + b; let L = woods.get(k); if (L) return L; L = []; if (woods.size > 1200) woods.clear(); woods.set(k, L); for (let q = 0; q < 9; q++) { const x = (a + h2(a, b, 200 + q)) * 64, z = (b + h2(a, b, 220 + q)) * 64; if (!inside(x, z) || x < 1760) continue; const [gx, gz] = toGrid(x, z), e = ring(gx, gz); if (e < 26 || noise(x / 260, z / 260) + 0.25 * h2(a, b, 260 + q) < 0.46 || nearStreet(gx, gz).e < 12 || nearCanyon(x, z, 17)) continue; const y = height(x, z), sl = Math.hypot(height(x + 5, z) - y, height(x, z + 5) - y) / 5; if (sl > 0.95) continue; L.push(x, y - 0.4, z, 0.75 + 0.75 * h2(a, b, 240 + q)); } return L; }
+const lampsOf = (ax, line, k) => { const s = street(ax, line, k), o = []; if (!s || s === 4) return o; for (const u of s === 1 ? [30, 80] : [15, 40, 65, 90]) { const sd = (Math.round(u / 25) + k) % 2 ? 1 : -1, w = sd * (HALF[s] + 0.9), g = ax ? [k * B + u, line * B + w] : [line * B + w, k * B + u]; if (nearStreet(...g).e < 0.5) continue; const [x, z] = toWorld(...g), [x1, z1] = toWorld(ax ? g[0] : g[0] - sd * 3, ax ? g[1] - sd * 3 : g[1]); o.push({ x, z, y: height(x, z), a: Math.atan2(x1 - x, z1 - z) }); } return o; };
+// for the physics: rails of the canyon roads and walls of the buildings
+const _n = { x: 0, y: 0, z: 0 };
+function push(P, set, cb) {
+  if (P.x > RING.i1 * B - 200) { const r = onCanyon(P.x, P.z, 7.4); if (r && r.q.r && Math.abs(r.s) > 6.2) { const e = P.y - r.y; if (e > -0.6 && e < 1.2) { const s = Math.sign(r.s); cb(set(-s * C(r.q.h), 0, s * S(r.q.h)), Math.abs(r.s) - 6.2, null); } } if (P.x > RING.i1 * B + 150) return; }
+  void _n; for (const b of lotsAt(P.x, P.z).b) { const dx = P.x - b.x, dz = P.z - b.z; if (Math.abs(dx) + Math.abs(dz) > (b.w + b.l) * 0.75 || P.y > b.y + b.up + b.h) continue; const c = C(b.a), s = S(b.a), u = dx * c - dz * s, v = dx * s + dz * c, eu = b.w / 2 - Math.abs(u), ev = b.l / 2 - Math.abs(v); if (eu < 0 || ev < 0) continue; if (eu < ev) { const g = Math.sign(u); cb(set(c * g, 0, -s * g), eu, null); } else { const g = Math.sign(v); cb(set(s * g, 0, c * g), ev, null); } }
+}
+return { id: cfg.id, cfg, B, CELL, CHUNK, NQ, HALF, REGION, RING, DIST, LAKE, toWorld, toGrid, inLake, street, ring, nearStreet, isMain, canyonIds, canyon, nearCanyon, raw, chunkKey, makeChunk, ready, chunk, inside, onCanyon, height, water, LEAPS, lots, lotsAt, wood, lampsOf, push };
+}

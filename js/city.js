@@ -7,7 +7,7 @@ import { treeGeometry, leafMaterial, lampGeometry, signalGeometry, propMaterial,
 import { KINDS, kindOf, standIn, dress } from './fleet.js';
 import { SHAPES, capGeometries, glowMaterial, beaconMaterial, Landmarks } from './skyline.js';
 import { asphaltTex } from './track.js';
-import { REGION } from './land.js';
+import { at, regions } from './land.js';
 import { setOcclusion, OCC_SIZE, U } from './env.js';
 import { Sight, shadowFirst, own, release } from './cull.js';
 
@@ -51,7 +51,7 @@ export class City {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); this.ground.geometry = g;
   }
   // free roam and the gangs' races have real hills in the west (land.js): the painted ones there make way
-  west(on) { if (this.westOn === on) return; this.westOn = on; if (on) this.hillB ||= this.hills((x, z) => { const d = Math.max(REGION.x0 - x, x - REGION.x1, REGION.z0 - z, z - REGION.z1); return x > 1000 ? THREE.MathUtils.smoothstep(d, 150, 1500) : 1; }); this.hillA.visible = !on; if (this.hillB) this.hillB.visible = on; }
+  west(on) { if (this.westOn === on) return; this.westOn = on; if (on) this.hillB ||= this.hills((x, z) => { let d = 1e9; for (const r of regions) { const [a, b] = r.turn.out(x, z), R = r.REGION; if (a > 1000) d = Math.min(d, Math.max(R.x0 - a, a - R.x1, R.z0 - b, b - R.z1)); } return THREE.MathUtils.smoothstep(d, 150, 1500); }); this.hillA.visible = !on; if (this.hillB) this.hillB.visible = on; }
   hills(mask = null) {
     const A = 220, R = 26, pos = [], col = [], idx = [], c = new THREE.Color(), r = rng(9); const ph = Array.from({ length: 12 }, () => r() * 6.28);
     const nz = (a, d) => { let h = 0, s = 0; for (let k = 0; k < 6; k++) { const f = [3, 7, 13, 29, 61, 113][k], w = [1, 0.6, 0.5, 0.3, 0.16, 0.09][k]; h += w * (1 - Math.abs(Math.sin(a * f * 0.5 + ph[k] + d * (0.4 + k * 0.23)) * Math.cos(d * (0.3 + k * 0.21) + ph[k + 6] + a * k))); s += w; } return h / s; };
@@ -143,7 +143,7 @@ export class City {
     b.tip = top;
   }
   makeSprawl(hit, solid, west) { // low districts beyond the grid, so the city fades out instead of stopping
-    const r = rng(777), L = []; for (let i = -30; i < 30; i++) for (let j = -30; j < 30; j++) { if (i >= -N && i < N && j >= -N && j < N) continue; const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz); if (d > 3000 || cx < -1650 || west && cx > REGION.x0 && cz > REGION.z0 && cz < REGION.z1 || r() < 0.12 + d / 9000) continue; for (const s of r() < 0.5 ? [[0, 62]] : [[-19, 33], [19, 33]]) { const w = s[1] * (0.7 + r() * 0.3), l = 40 + r() * 28, h = 8 + r() * 16 + (r() < 0.07 ? 30 + r() * 40 : 0), x = cx + s[0], z = cz, st = [2, 3, 1, 6, 4][Math.floor(r() * 5)], b = { x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, y0: 0, h, st, sd: r(), c: pick2(r, PAL[st]) }; if (!hit(b.x0, b.x1, b.z0, b.z1, h, 1)) { L.push(b); solid.push(b); } } } return L;
+    const r = rng(777), L = []; for (let i = -30; i < 30; i++) for (let j = -30; j < 30; j++) { if (i >= -N && i < N && j >= -N && j < N) continue; const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz); if (d > 3000 || cx < -1650 || west && at(cx, cz) || r() < 0.12 + d / 9000) continue; for (const s of r() < 0.5 ? [[0, 62]] : [[-19, 33], [19, 33]]) { const w = s[1] * (0.7 + r() * 0.3), l = 40 + r() * 28, h = 8 + r() * 16 + (r() < 0.07 ? 30 + r() * 40 : 0), x = cx + s[0], z = cz, st = [2, 3, 1, 6, 4][Math.floor(r() * 5)], b = { x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, y0: 0, h, st, sd: r(), c: pick2(r, PAL[st]) }; if (!hit(b.x0, b.x1, b.z0, b.z1, h, 1)) { L.push(b); solid.push(b); } } } return L;
   }
   makeTraffic() { // cars that keep moving along the streets
     const r = rng(4242), list = [], per = KINDS.map(() => []);

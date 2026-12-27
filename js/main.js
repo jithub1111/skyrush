@@ -11,7 +11,7 @@ import { City } from './city.js';
 import * as Land from './land.js';
 import { Turf, GANGS, allRaces as turfRaces, trackOf, turfSpot } from './turf.js';
 import { renderTurf } from './turfmap.js';
-import { Outland } from './outland.js';
+import { Outlands } from './outland.js';
 import { PRESETS } from './tracks.js';
 import { Editor } from './editor.js';
 import { Bot } from './bots.js';
@@ -175,7 +175,7 @@ const probes = {
 };
 
 // ---------- track handling ----------
-const outland = new Outland(scene, city, PHONE), west = (on) => { outland.show(on); world.land = on ? Land : null; }; // the hills beyond the old city: free roam and the gangs' races
+const outland = new Outlands(scene, city, PHONE), west = (on) => { outland.show(on); world.land = on ? Land : null; }; // the hills beyond the old city: free roam and the gangs' races
 const app = { outland, west, scene, camera, renderer, world, city, store, $, esc, fmt, profile };
 let path = null, trackGroup = null, curTrack = null, curMats = null;
 function disposeGroup(g) { if (!g) return; scene.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
@@ -631,7 +631,7 @@ function turfCard(e) { // the gang waits at the start
   $('ofNo').onclick = () => { mode = 'race'; show('hud'); acc = 0; }; $('ofYes').onclick = () => turfRace(e); }
 function rent() { if (!owned('glasswater')) return; const d = Math.floor(Date.now() / 864e5); if (profile.rent === d) return; profile.rent = d; saveProfile(); career.spend(-1000); flash('+1,000 credits', 2, 'Glasswater, today'); }
 const rewindsFull = () => (owned('palmera') ? 4 : 3);
-const roam = (app.roam = new Roam({ car, city, west, landAt: (x, z) => { if (x > 1400) outland.ready(x, z); }, scene, store, mount, flash: (...a) => flash(...a), get path() { return path; }, get race() { return race; }, goal: () => (crew.on && !crew.alone && crew.at ? crew.goal : null), skills, goHome, duel: { turf, open: (e) => turf.open(e) && !race?.crew, ask: turfCard }, offer: saleCard, owned, homeId, estates, onRun, snap() { snapCam = true; acc = 0; wheel.set(0); }, place(i, v, back = 0) { placeAt(i, v); if (back) car.pos.addScaledVector(path.samples[i].T, -back); race.idx = i; car.lastSample = path.samples[i]; acc = 0; }, shadows() { env.far.shadow.needsUpdate = true; probes.reset(); },
+const roam = (app.roam = new Roam({ car, city, west, landAt: (x, z) => outland.ready(x, z), scene, store, mount, flash: (...a) => flash(...a), get path() { return path; }, get race() { return race; }, goal: () => (crew.on && !crew.alone && crew.at ? crew.goal : null), skills, goHome, duel: { turf, open: (e) => turf.open(e) && !race?.crew, ask: turfCard }, offer: saleCard, owned, homeId, estates, onRun, snap() { snapCam = true; acc = 0; wheel.set(0); }, place(i, v, back = 0) { placeAt(i, v); if (back) car.pos.addScaledVector(path.samples[i].T, -back); race.idx = i; car.lastSample = path.samples[i]; acc = 0; }, shadows() { env.far.shadow.needsUpdate = true; probes.reset(); },
   onFinish({ id, t, m, isBest, old, next }) {
     skills.bank(); const pay = career.award({ ev: null, medal: m, skill: skills.s.total, clean: race.hits === 0, downs: 0, beaten: 0, roam: true }), F = $('fin'); skills.reset(); profile.roamed = roam.dest === next.id ? TOUR[(TOUR.indexOf(next.id) + TOUR.length - 1) % TOUR.length] : profile.roamed; saveProfile(); if (env.p.night > 0.2 && m) show3d.celebrate(car.pos, car.fw(_v), 8); if (audio && profile.sound) audio.music.sting(m > 0); buzz(120);
     const vs = crew.on ? crew.done(id, t) : ''; F.style.setProperty('--m', ['#dfe6f5', '#d08a55', '#cfd6e2', '#ffc53d'][m]); F.innerHTML = `<b>${['Finished', 'Bronze', 'Silver', 'Gold'][m]} <i>${fmt(t)}</i></b><span>${isBest && old ? 'New best time. ' : ''}+${pay.total.toLocaleString('en')} credits</span>${vs ? `<span>${esc(vs)}</span>` : ''}<span>Next: ${esc(next.name)}</span>`; F.classList.add('on'); clearTimeout(F._t); F._t = setTimeout(() => F.classList.remove('on'), 5200);
@@ -843,7 +843,7 @@ function raceStep(dt, inp) {
     if (b.live) { if (b.done && !b.told) { b.told = true; if (!race.done && !b.gone && !b.cop) flash(!race.chase ? `${b.name} finished` : b.busted ? `${b.name} was caught` : `${b.name} got away`, 1.2); } continue; }
     if (!b.done && !b.gone && (path.closed ? b.lap > race.laps : b.idx >= path.finish - 2)) { b.done = true; b.finishT = race.t; if (!race.done) flash(race.chase ? `${b.name} got away` : `${b.name} finished`, 1); }
   }
-  if (race.count <= 0 && !race.mp && !race.roam) replay.record(steps * DT, cast(), traffic); if (all.length > 1) collideCars(race.crew ? all.filter((c) => !c.ghost) : all, bump); if (race.roam) { if (race.crew) roam.streets.clock = net.time() / 1000 % 22; if (car.pos.y < 30 || car.pos.x > Land.X0 || !race.live) roam.streets.update(dt, 0, all, car, hitTraffic); } else traffic.update(race.count > 0 ? 0 : dt, race.idx, all, car, hitTraffic);
+  if (race.count <= 0 && !race.mp && !race.roam) replay.record(steps * DT, cast(), traffic); if (all.length > 1) collideCars(race.crew ? all.filter((c) => !c.ghost) : all, bump); if (race.roam) { if (race.crew) roam.streets.clock = net.time() / 1000 % 22; if (car.pos.y < 30 || Land.at(car.pos.x, car.pos.z) || !race.live) roam.streets.update(dt, 0, all, car, hitTraffic); } else traffic.update(race.count > 0 ? 0 : dt, race.idx, all, car, hitTraffic);
   if (!race.mp) takedowns.step(dt, path.samples); for (const b of [...bots, ...units]) b.car.wrecked = b.out > 0;
   if (race.done || race.count > 0) return;
   if (car.hit && car.hit.v > 5 && !(race.hitT > race.t)) { race.hits++; race.hitT = race.t + 0.5; }
