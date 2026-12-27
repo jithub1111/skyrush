@@ -8,7 +8,9 @@ import { noiseTex } from './citymats.js';
 import { CARS, buildCarMesh, loadLite, loadCarModel, modelReady, carLevel } from './cars.js';
 
 const V3 = THREE.Vector3, DIR = './models/house/', EYE = [0, 0.95, 0.4];
-export const UP = 5.35; // the floor of the rooms upstairs
+export const UP = 5.35, TOP = 9.1; // the floor of the rooms upstairs, and the roof
+// the lift on every floor: the middle of its doorway and the way it looks
+const STOPS = [{ x: 13, z: -10.5, yaw: 0 }, { x: 16.98, z: -8.05, yaw: -Math.PI / 2 }, { x: 13.0, z: 7.6, yaw: -Math.PI / 2 }];
 const ROOM = { hall: [17, 5, 10.5, -17, 0, -10.5, EYE], suiteR: [17, UP + 3.35, 10.5, -6.8, UP, -10.5, [2.4, UP + 1.5, 1.2]], suiteL: [-7.2, UP + 3.35, 10.5, -17, UP, -10.5, [-10.4, UP + 1.5, -1.2]] }; // walls and the place the reflections are taken from
 const PHONE = matchMedia('(pointer:coarse)').matches;
 // surfaces to choose from. pic: picture, k: metres it spans, r: roughness, pat: how a floor is laid (0 slabs, 1 herringbone, 2 chequered, 3 seamless), s: slab size
@@ -42,28 +44,43 @@ uniform sampler2D uD; uniform float uLr, uDr, uT; uniform vec3 uLed, uTone, uG; 
 ${BEAM}
 `, v3 = (a) => `vec3(${a.map((v) => v.toFixed(2)).join(', ')})`, boxed = (r) => `vec3 boxed(vec3 p, vec3 d) { vec3 a = (${v3(r.slice(0, 3))} - p) / d, b = (${v3(r.slice(3, 6))} - p) / d, m = max(a, b); return p + d * max(min(min(m.x, m.y), m.z), 0.0) - ${v3(r[6])}; }\n`;
 
+// a shape without what lies inside the boxes [low corner, high corner]: triangles that cross a side are split there
+function without(g, boxes) {
+  const A = Object.entries(g.attributes), I = g.index, idx = [], add = A.map(() => []), n0 = g.attributes.position.count; let n = n0; const read = (v) => A.map(([, a]) => Array.from({ length: a.itemSize }, (_, k) => a.getComponent(v, k))), pi = A.findIndex(([k]) => k === 'position');
+  const mix = (p, q, t) => p.map((a, i) => a.map((x, k) => x + (q[i][k] - x) * t)), clip = (P, ax, at, sg) => { const out = [], inn = []; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], a = (p[pi][ax] - at) * sg, b = (q[pi][ax] - at) * sg; (a >= 0 ? out : inn).push(p); if (a >= 0 !== b >= 0) { const m = mix(p, q, a / (a - b)); out.push(m); inn.push(m); } } return [out, inn]; };
+  for (let i = 0; i < I.count; i += 3) {
+    const v = [I.getX(i), I.getX(i + 1), I.getX(i + 2)], p = v.map((k) => [0, 1, 2].map((c) => g.attributes.position.getComponent(k, c))), B = boxes.find(([a, b]) => [0, 1, 2].every((c) => Math.min(p[0][c], p[1][c], p[2][c]) < b[c] && Math.max(p[0][c], p[1][c], p[2][c]) > a[c])); if (!B) { idx.push(...v); continue; }
+    let P = v.map(read); for (let c = 0; c < 3 && P.length > 2; c++) for (const [at, sg] of [[B[0][c], -1], [B[1][c], 1]]) { const [out, inn] = clip(P, c, at, sg); if (out.length > 2) { const f = n; for (const q of out) { q.forEach((a, k) => add[k].push(...a)); n++; } for (let k = 1; k < out.length - 1; k++) idx.push(f, f + k, f + k + 1); } P = inn; if (P.length < 3) break; }
+  }
+  const h = new THREE.BufferGeometry(); A.forEach(([name, a], k) => { const s = a.itemSize, t = new Float32Array(n * s); for (let v = 0; v < n0; v++) for (let c = 0; c < s; c++) t[v * s + c] = a.getComponent(v, c); t.set(add[k], n0 * s); h.setAttribute(name, new THREE.BufferAttribute(t, s)); }); h.setIndex(idx); h.boundingSphere = g.boundingSphere; return h;
+}
+
 export class House {
   constructor(scene, env, pos) {
     this.scene = scene; this.pmrem = env.pmrem; this.pos = pos; this.group = new THREE.Group(); this.group.position.copy(pos); this.group.visible = false; scene.add(this.group);
     this.uG = { value: pos.clone() }; this.uCars = { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }; this.uCars.value[0].set(0, 0, 1, 2.3); this.uT = { value: 0 }; this.uB = { uBp: { value: new THREE.Vector4() }, uBd: { value: new THREE.Vector4(0, 0, 1, 0) }, uCb: { value: new THREE.Vector4(0, 0, 1, 0) }, uFt: { value: [new V3(), new V3(), new V3()] }, uFy: { value: 0 } }; this.uLed = { value: lin(LOOK.led) }; this.uTone = { value: lin(LOOK.light) }; this.uTone2 = { value: lin(LOOK.light) };
     this.mats = {}; this.lit = []; this.nodes = {}; this.side = []; this.look = { ...LOOK }; this.t = 0; this.door = 0; this.gate = 0; this.env = null; this.ready = false; this.floorU = null; this.level = 0; this.suite = false; this.fires = []; this.floors = [];
+    this.cab = new THREE.Group(); this.group.add(this.cab); this.lift = this.liftK = 0; this.riding = false; this.cabYaw = 0;
   }
   // ---------- fetching ----------
   prepare() {
     if (this.job) return this.job;
     const get = (n) => fetch(DIR + n).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); }), part = (n) => get(n + '.json').then(unpack).then((g) => new GLTFLoader().parseAsync(g, DIR));
-    return (this.job = Promise.all([get('plan.json'), part('hall'), part('out'), this.pic('hall_main', 0, 1), this.pic('hall_led', 0, 1), this.pic('out_main', 0, 1), ...['nero', 'calacatta', 'travertine', 'walnut'].map((n) => this.pic('tex/' + n))]).then(([plan, hall, out]) => { this.plan = plan; this.build(hall.scene, out.scene); this.ready = true; this.setLook(this.look); this.capture(); if (this.car) this.dressCar(this.car); for (const s of this.side) if (s.mesh) this.dressCar(s.mesh); if (this.want) this.show(this.car, true); this.onready?.(); }).catch((e) => { this.job = null; console.warn('the house could not load', e); throw e; }));
+    return (this.job = Promise.all([get('plan.json'), part('hall'), part('out'), part('lift'), this.pic('lift_main', 0, 1), this.pic('hall_main', 0, 1), this.pic('hall_led', 0, 1), this.pic('out_main', 0, 1), ...['nero', 'calacatta', 'travertine', 'walnut'].map((n) => this.pic('tex/' + n))]).then(([plan, hall, out, lift]) => { this.plan = plan; this.build(hall.scene, out.scene, lift.scene); this.ready = true; this.setLook(this.look); this.capture(); if (this.car) this.dressCar(this.car); for (const s of this.side) if (s.mesh) this.dressCar(s.mesh); if (this.want) this.show(this.car, true); this.onready?.(); }).catch((e) => { this.job = null; console.warn('the house could not load', e); throw e; }));
   }
   prepareUp() { // the rooms upstairs come after the garage, or when the lift is called
     if (this.jobUp) return this.jobUp;
-    return (this.jobUp = this.prepare().then(() => Promise.all([fetch(DIR + 'suite.json').then((r) => { if (!r.ok) throw new Error('suite ' + r.status); return r.json(); }).then(unpack).then((g) => new GLTFLoader().parseAsync(g, DIR)), this.pic('suite_main', 0, 1), this.pic('suite_led', 0, 1), this.pic('tex/art'), this.pic('tex/calacatta')])).then(([g]) => { this.raise('suite', g.scene); this.suite = true; this.flames(this.plan.suite.marks.fire2, 'suiteR'); this.setLevel(this.level); this.setLook(this.look); this.capture(); }).catch((e) => { this.jobUp = null; console.warn('upstairs could not load', e); throw e; }));
+    return (this.jobUp = this.prepare().then(() => Promise.all([fetch(DIR + 'suite.json').then((r) => { if (!r.ok) throw new Error('suite ' + r.status); return r.json(); }).then(unpack).then((g) => new GLTFLoader().parseAsync(g, DIR)), this.pic('suite_main', 0, 1), this.pic('suite_led', 0, 1), this.pic('tex/art'), this.pic('tex/calacatta')])).then(([g]) => { this.raise('suite', g.scene); this.hole('suiteR|brass', 16.94, 16.99, UP - 0.1, UP + 2.52, -8.88, -7.22); this.openings(['suiteR|wallA']); this.suite = true; this.flames(this.plan.suite.marks.fire2, 'suiteR'); this.setLevel(this.level); this.setLook(this.look); this.capture(); }).catch((e) => { this.jobUp = null; console.warn('upstairs could not load', e); throw e; }));
   }
   setLevel(n) { // which floor you are on: only that one is drawn
-    this.level = n; const N = this.nodes, on = (k, v) => N[k] && (N[k].visible = v); for (const k of ['room', 'door', 'up']) on(k, !n); for (const k of ['suiteL', 'suiteR']) on(k, !!n); for (const f of this.floors) f.visible = f.userData.level === n; for (const s of this.side) if (s.mesh) s.mesh.visible = !n; 
+    this.level = n; const N = this.nodes, on = (k, v) => N[k] && (N[k].visible = v); for (const k of ['room', 'door', 'up']) on(k, !n); for (const k of ['suiteL', 'suiteR']) on(k, !!n); for (const f of this.floors) f.visible = f.userData.level === n; for (const s of this.side) if (s.mesh) s.mesh.visible = n === (s.top ? 2 : 0); const S = this.stop; this.cab.position.set(S.x, this.y0, S.z); this.cab.rotation.y = S.yaw; for (const m of this.lit) if (m.userData.zone === 'doors') m.envMap = this.envOf('doors'); else if (m.userData.zone === 'lift') m.envMapRotation.y = S.yaw;
   }
-  get here() { return this.level ? this.plan.suite : this.plan; } // walls, seats and places of this floor
-  get y0() { return this.level ? UP : 0; }
-  envAt(x, z) { return Math.abs(z) > 10.6 ? this.outEnv : !this.level ? this.env : x < -7 ? this.envL : this.envR; }
+  get stop() { return STOPS[this.level]; }
+  byLift(x, z) { const S = this.stop, c = Math.cos(S.yaw), s = Math.sin(S.yaw); return { x: S.x + x * c + z * s, z: S.z - x * s + z * c }; }
+  envOf(zone) { return { hall: this.env, suiteL: this.envL, suiteR: this.envR, lift: this.cabEnv, doors: [this.env, this.envR, this.topEnv][this.level] }[zone] || this.outEnv; }
+  get here() { return [this.plan, this.plan.suite, this.plan.roof][this.level]; } // walls, seats and places of this floor
+  get y0() { return [0, UP, TOP][this.level]; }
+  envAt(x, z) { const L = this.byLift(0, -0.9); return this.riding && Math.hypot(x - L.x, z - L.z) < 1.05 ? this.cabEnv : this.level > 1 ? this.topEnv || this.outEnv : Math.abs(z) > 10.6 ? this.outEnv : !this.level ? this.env : x < -7 ? this.envL : this.envR; }
   pic(n, linear = 0, once = 0) { // a picture, fetched once; resolves when it is there
     const P = (this.pics ||= {}); if (P[n]) return P[n].job; const p = (P[n] = {}); return (p.job = new THREE.TextureLoader().loadAsync(`${DIR}${n}.webp`).then((t) => { t.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = once ? 1 : PHONE ? 4 : 8; if (once) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; } else t.wrapS = t.wrapT = THREE.RepeatWrapping; return (p.t = t); }));
   }
@@ -111,10 +128,17 @@ export class House {
   // ---------- putting it up ----------
   raise(part, scene) { // one part of the house: its meshes into their groups, each with its surface
       const list = []; scene.traverse((o) => { if (o.isMesh) list.push(o); });
-      for (const o of list) { const [node, mat] = (o.userData.name || o.name).split('|'), g = (this.nodes[node] ||= new THREE.Group()); g.name = node; if (!g.parent) this.group.add(g); o.position.set(0, 0, 0); o.matrixAutoUpdate = false; o.updateMatrix(); if (mat === 'floor' || mat === 'floorup') { this.floor(o, part); continue; } o.material = this.surface(mat, part, ROOM[node] ? node : part); o.castShadow = o.receiveShadow = false; if (o.material.transparent) o.renderOrder = mat === 'water' ? 3 : 4; g.add(o); }
+      for (const o of list) { const [node, mat] = (o.userData.name || o.name).split('|'), g = (this.nodes[node] ||= new THREE.Group()); g.name = node; if (!g.parent) (node.startsWith('cab') ? this.cab : this.group).add(g); o.position.set(0, 0, 0); o.matrixAutoUpdate = false; o.updateMatrix(); if (mat === 'floor' || mat === 'floorup') { this.floor(o, part); continue; } o.material = this.surface(mat, part, ROOM[node] ? node : /^cab[LR]/.test(node) ? 'doors' : part); o.castShadow = o.receiveShadow = false; if (o.material.transparent) o.renderOrder = mat === 'water' ? 3 : 4; g.add(o); }
   }
-  build(hall, out) {
-    this.raise('hall', hall); this.raise('out', out);
+  hole(name, x0, x1, y0, y1, z0, z1) { // takes the painted doors of the lift away, the real ones come from the cabin
+    this.group.traverse((o) => { if (!o.isMesh || (o.userData.name || o.name) !== name) return; const g = o.geometry, P = g.attributes.position, I = g.index, l = []; for (let i = 0; i < I.count; i += 3) { let n = 0; for (let k = 0; k < 3; k++) { const v = I.getX(i + k), x = P.getX(v), y = P.getY(v), z = P.getZ(v); if (x > x0 && x < x1 && y > y0 && y < y1 && z > z0 && z < z1) n++; } if (n < 3) l.push(I.getX(i), I.getX(i + 1), I.getX(i + 2)); } g.setIndex(l); });
+  }
+  openings(names) { // the walls the cabin passes through, once whole and once with an opening; the opening is only there during a ride
+    const boxes = STOPS.slice(0, 2).map((S, i) => { const y = i ? UP : 0, a = i ? [S.x - 0.1, y - 0.1, S.z - 0.84] : [S.x - 0.84, y - 0.1, S.z - 1.8], b = i ? [S.x + 1.8, y + 2.5, S.z + 0.84] : [S.x + 0.84, y + 2.5, S.z + 0.1]; return [a, b]; });
+    this.group.traverse((o) => { if (!o.isMesh || !names.includes(o.userData.name || o.name)) return; const cut = without(o.geometry, boxes); (this.cuts ||= []).push([o, o.geometry, cut]); });
+  }
+  build(hall, out, lift) {
+    this.raise('hall', hall); this.raise('out', out); this.raise('lift', lift); this.hole('room|brass', 12.15, 13.85, -0.1, 2.58, -10.6, -10.5); this.openings(['outB|wallA', 'outB|stucco', 'outB|paver', 'outF|stucco']);
     const c = new THREE.TextureLoader().load('./textures/garage/city.jpg', () => this.ready && this.capture()); c.colorSpace = THREE.SRGBColorSpace; c.wrapS = THREE.MirroredRepeatWrapping; c.anisotropy = 4;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { t: { value: c } }, vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * p; }',
       fragmentShader: `uniform sampler2D t; varying vec3 w; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); } void main(){ vec3 d = normalize(w); float yaw = atan(d.x, -d.z), el = atan(d.y, length(d.xz)); vec2 u = vec2(0.5 + yaw / 3.6652, 0.5 + el / 0.9076); float a = abs(u.x - 0.5) * 2.0; float vy = clamp(u.y, 0.004, 0.996); vec3 c = mix(textureLod(t, vec2(u.x, vy), 0.0).rgb, textureLod(t, vec2(u.x - sign(yaw) * 1.7143, vy), 0.0).rgb, 0.5 * smoothstep(2.1, 3.14159, abs(yaw))); c *= 1.0 + 1.6 * smoothstep(0.35, 0.9, max(c.r, max(c.g, c.b)));
@@ -157,37 +181,39 @@ export class House {
   setLook(l) {
     this.look = { ...LOOK, ...l }; const L = this.look; if (!this.ready) return;
     [[this.floorU, L.floor, L.floorC], [this.floorU2, L.floor2, L.floor2C]].forEach(([U, id, tint]) => { if (!U) return; const F = FLOORS[id] || FLOORS.nero; U.want = F.pic; this.pic('tex/' + F.pic).then((t) => { if (U.want !== F.pic) return; U.uP.value = t; U.uK.value.set(F.k, F.s, F.f, F.pat); U.uTint.value.set(tint); this.stale = 1; }).catch(() => {}); });
-    for (const zone of this.suite ? ['hall', 'suiteL', 'suiteR'] : ['hall']) {
-      const part = zone.slice(0, 5) === 'suite' ? 'suite' : zone, wall = (id, w, c) => { const W = WALLS[w] || WALLS.travertine, m = this.surface(id, part, zone); this.span(m, 'map', w, W.k); this.span(m, 'normalMap', W.n ? w + '_n' : null, W.k, 1); m.roughness = W.r; m.color.set(c); }; wall('wallA', L.stone, L.stoneC); wall('wallB', L.bays, L.baysC);
+    for (const zone of this.suite ? ['hall', 'lift', 'doors', 'suiteL', 'suiteR'] : ['hall', 'lift', 'doors']) {
+      const part = zone.slice(0, 5) === 'suite' ? 'suite' : zone === 'doors' ? 'lift' : zone, wall = (id, w, c) => { const W = WALLS[w] || WALLS.travertine, m = this.surface(id, part, zone); this.span(m, 'map', w, W.k); this.span(m, 'normalMap', W.n ? w + '_n' : null, W.k, 1); m.roughness = W.r; m.color.set(c); }; wall('wallA', L.stone, L.stoneC); wall('wallB', L.bays, L.baysC);
       const wd = this.surface('wood', part, zone); this.span(wd, 'map', L.wood === 'plain' ? 'concrete' : L.wood, 2); wd.color.set(L.woodC); if (L.wood === 'plain') wd.color.multiplyScalar(1.4); const S = (n, c) => this.mats[zone + '|' + n]?.color.set(c); S('ceil', L.ceil); if (part === 'suite') this.mats[zone + '|ceil']?.color.lerp(_k.set('#9a968f'), 0.4); /* the light in the coves needs something to fall on */ S('brass', L.metal); S('sofa', L.sofa); S('cord', L.sofa); this.mats[zone + '|cord']?.color.multiplyScalar(0.72); S('rug', L.rug); S('pillow', L.pillow); S('mid_century_lounge_chair', L.chairs); S('sofa_02', L.leather); this.mats[zone + '|lamp']?.color.set(L.light).multiply(_k.set('#fff0dd')).multiplyScalar(6);
     }
     this.uMetal.value.set(L.metal); const led = this.uLed.value.set(L.led), top = Math.max(led.r, led.g, led.b, 0.01); led.multiplyScalar(0.9 / top); this.ledM?.color.copy(led).multiplyScalar(3.6); this.uTone.value.set(L.light); this.uTone2.value.set(L.light).multiply(_k.setRGB(0.90, 1.0, 1.17)).lerp(_k.copy(led).multiplyScalar(1.5), L.mood || 0); /* many small warm lamps upstairs would otherwise add up to orange */ _k.set(L.ceil); this.uTone2.value.multiplyScalar(Math.min(3, Math.max(1, (0.5 / Math.max(0.03, _k.g)) ** 0.42))); /* dark rooms get more light */ this.stale = 1;
   }
   // ---------- the other cars ----------
-  park(ids, custom) { // ids: up to five cars for the bays; each comes as its light copy first, then in full
-    const B = this.bays; for (let i = 0; i < 5; i++) {
-      const s = (this.side[i] ||= { mesh: null, id: null, key: '' }), c = CARS.find((q) => q.id === ids[i]), key = c ? c.id + JSON.stringify(custom(c)) : ''; if (s.key === key) continue; s.key = key; s.id = c?.id || null; this.drop(s); this.uCars.value[i + 1].set(0, 0, 0, 0); if (!c) continue;
-      const put = (full) => { if (s.key !== key) return; const m = buildCarMesh(c, custom(c)), [x, z, yaw] = B[i]; this.drop(s); m.position.set(x, -c.look.g, z); m.rotation.y = yaw; m.userData.full = full; s.mesh = m; m.visible = !this.level; this.group.add(m); if (this.carEnv) this.dressCar(m); this.uCars.value[i + 1].set(x, z, c.look.l / 2, c.look.w / 2); };
+  park(ids, custom) { // ids: five cars for the garage and three for the roof; each comes as its light copy first, then in full. The roof is filled when you are up there
+    const B = [...this.bays, ...(this.plan?.roof?.marks.cars || [])]; for (let i = 0; i < 8; i++) {
+      if (i > 4 && (!B[i] || this.level < 2)) continue; const top = i > 4;
+      const s = (this.side[i] ||= { mesh: null, id: null, key: '' }), c = CARS.find((q) => q.id === ids[i]), key = c ? c.id + JSON.stringify(custom(c)) : ''; if (s.key === key) continue; s.key = key; s.id = c?.id || null; s.top = top; this.drop(s); if (!top) this.uCars.value[i + 1].set(0, 0, 0, 0); if (!c) continue;
+      const put = (full) => { if (s.key !== key) return; const m = buildCarMesh(c, custom(c)), [x, z, yaw] = B[i]; this.drop(s); m.position.set(x, (top ? TOP : 0) - c.look.g, z); m.rotation.y = yaw; m.userData.full = full; s.mesh = m; m.visible = this.level === (top ? 2 : 0); this.group.add(m); if (this.carEnv) this.dressCar(m, top ? this.topCarEnv : this.carEnv); s.box = { x, z, yaw, l: c.look.l / 2, w: c.look.w / 2 }; if (top) this.shade(i - 5, s.box); else this.uCars.value[i + 1].set(x, z, c.look.l / 2, c.look.w / 2); };
       loadLite(c).then(() => put(modelReady(c))).catch(() => {});
     }
     this.fetchFull();
   }
   drop(s) { if (!s.mesh) return; this.group.remove(s.mesh); if (!s.mesh.userData.shared) s.mesh.traverse((o) => o.geometry?.dispose()); s.mesh = null; }
   fetchFull() { // the detailed cars, one after the other while the garage is open
-    if (this.busy || navigator.connection?.saveData) return; const s = this.side.find((q) => q.mesh && !q.mesh.userData.full && !q.bad); if (!s || !this.group.visible) return; const c = CARS.find((q) => q.id === s.id), key = s.key; this.busy = 1;
+    if (this.busy || navigator.connection?.saveData) return; const s = this.side.find((q) => q?.mesh && q.mesh.visible && !q.mesh.userData.full && !q.bad); if (!s || !this.group.visible) return; const c = CARS.find((q) => q.id === s.id), key = s.key; this.busy = 1;
     loadCarModel(c).then(() => { if (s.key === key) { s.key = ''; this.repark?.(); } }).catch(() => (s.bad = 1)).then(() => { this.busy = 0; setTimeout(() => this.fetchFull(), 250); });
   }
   get bays() { return this.plan ? this.plan.marks.bays : [[-12.2, -6.6, 1.5708], [-12.2, 0, 1.5708], [-12.2, 6.6, 1.5708], [12.2, 0, -1.5708], [12.2, 6.6, -1.5708]]; }
   // ---------- pictures of the room for the reflections ----------
   capture() {
-    const s = new THREE.Scene(), g = this.group, vis = g.visible, lv = this.level, old = [this.env, this.carEnv, this.outEnv, this.envL, this.envR], shoot = (at, r = 0.1) => { g.position.set(-at[0], -at[1], -at[2]); this.uG.value.copy(g.position); g.updateMatrixWorld(true); return this.pmrem.fromScene(s, 0, r, 1200).texture; }; s.fog = this.scene.fog; g.removeFromParent(); s.add(g); g.visible = true; this.uOn.value = 0; this.setLevel(0); const cars = this.side.map((q) => q.mesh).filter(Boolean); cars.forEach((m) => (m.visible = false)); this.dome.position.set(0, 0, 0);
+    const s = new THREE.Scene(), g = this.group, vis = g.visible, lv = this.level, old = [this.env, this.carEnv, this.outEnv, this.envL, this.envR, this.cabEnv], shoot = (at, r = 0.1) => { g.position.set(-at[0], -at[1], -at[2]); this.uG.value.copy(g.position); g.updateMatrixWorld(true); return this.pmrem.fromScene(s, 0, r, 1200).texture; }; s.fog = this.scene.fog; g.removeFromParent(); s.add(g); g.visible = true; this.uOn.value = 0; this.setLevel(0); const cars = this.side.map((q) => q.mesh).filter(Boolean); cars.forEach((m) => (m.visible = false)); this.dome.position.set(0, 0, 0);
     this.env = shoot(EYE);
     const boxes = new THREE.Group(), sb = (w, h, x, y, z, c, i) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.glow(c, i)); o.position.set(x, y, z); o.lookAt(0, 0, 0); boxes.add(o); }; // light boxes only the cars see, like in a photo studio
     for (const k of [-1, 1]) { sb(9, 1.4, k * 8, 2.4, 0.5, k < 0 ? '#e6eaff' : '#fff0e0', 2.0); sb(1.0, 3.2, k * 5, 1.9, 9.0, '#fff4e8', 2.6); sb(1.0, 3.2, k * 5, 1.9, -9.0, '#ffe6cc', 2.0); } s.add(boxes); this.carEnv = shoot(EYE); boxes.removeFromParent(); boxes.children.forEach((o) => { o.geometry.dispose(); o.material.dispose(); });
     this.outEnv = shoot([2, 1.6, -14.5]);
+    { const N = Object.entries(this.nodes).filter(([k, o]) => !k.startsWith('cab') && k !== 'room' && o.visible); N.forEach(([, o]) => (o.visible = false)); this.nodes.cab.visible = true; this.cabEnv = shoot([13, 1.35, -11.35], 0.02); N.forEach(([, o]) => (o.visible = true)); }
     if (this.suite) { this.setLevel(1); this.envR = shoot(ROOM.suiteR[6], 0.05); this.envL = shoot(ROOM.suiteL[6], 0.05); }
     this.uOn.value = 1; g.removeFromParent(); this.scene.add(g); g.position.copy(this.pos); this.uG.value.copy(this.pos); g.visible = vis; this.setLevel(lv); g.updateMatrixWorld(true); this.stale = 0;
-    for (const m of this.lit) { const e = { hall: this.env, suiteL: this.envL, suiteR: this.envR }[m.userData.zone] || this.outEnv; if (!m.envMap) m.needsUpdate = true; m.envMap = e; } for (const o of old) o?.dispose?.(); if (this.car) this.dressCar(this.car); for (const q of this.side) if (q.mesh) this.dressCar(q.mesh);
+    for (const m of this.lit) { const e = this.envOf(m.userData.zone); if (!m.envMap) m.needsUpdate = true; m.envMap = e; } for (const o of old) o?.dispose?.(); if (this.car) this.dressCar(this.car); for (const q of this.side) if (q.mesh) this.dressCar(q.mesh);
   }
   dressCar(car, env = this.level && car && car.parent !== this.group ? this.outEnv : this.carEnv) { this.car = car && car.parent !== this.group ? car : this.car; if (!env) return; car?.traverse((o) => { if (o.isMesh) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) { m.envMap = env; if (!m.defines.LOCAL_PROBE) { m.defines.LOCAL_PROBE = 1; m.needsUpdate = true; } } }); }
   beam(k, x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 1, yaw = 0) { // headlamps of the car that drives out: at x, y, z towards dx, dy, dz
@@ -199,7 +225,8 @@ export class House {
     if (!this.ready || !this.group.visible) return; this.t += dt; this.uT.value = this.t % 600; if (this.stale && (this.wait = (this.wait || 0) + dt) > 0.35) { this.wait = 0; this.capture(); }
     this.dome.position.copy(cam.position).sub(this.pos); const inside = cam.position.z - this.pos.z < 10.6 && cam.position.z - this.pos.z > -10.5; if (this.tv && this.level) this.tv.offset.x = Math.floor(this.t / 7) % 3 / 3;
     if (!this.level) for (const s of this.side) if (s.mesh) { s.mesh.getWorldPosition(_t); carLevel(s.mesh, _t.distanceTo(cam.position) * (this.low ? 2.4 : PHONE ? 1.7 : 1.1)); }
-    const D = this.nodes.door, G = this.nodes.gate; D.position.y += ((this.door ? 3.15 : 0) - D.position.y) * Math.min(1, dt * 1.6); G.position.x += ((this.gate ? 7.7 : 0) - G.position.x) * Math.min(1, dt * 1.3); this.inside = inside;
+    const D = this.nodes.door, G = this.nodes.gate; { const n = this.nodes; this.liftK += Math.max(-dt / 1.15, Math.min(dt / 1.15, this.lift - this.liftK)); const k = this.liftK, e = k * k * (3 - 2 * k) * 0.79; n.cabL.position.x = -e; n.cabR.position.x = e; const on = this.riding || k > 0.001; if (on !== this.cutOn) { this.cutOn = on; n.cab.visible = on; for (const [o, whole, cut] of this.cuts) o.geometry = on ? cut : whole; } }
+    D.position.y += ((this.door ? 3.15 : 0) - D.position.y) * Math.min(1, dt * 1.6); G.position.x += ((this.gate ? 7.7 : 0) - G.position.x) * Math.min(1, dt * 1.3); this.inside = inside;
   }
   reflect(renderer, cam) { // the mirror picture for the floor, seen from under it
     if (!this.ready || !this.group.visible || !this.inside) return; const v = this.eye, y = this.pos.y + this.y0, sz = renderer.getDrawingBufferSize(_s), k = this.low ? 0.3 : Math.min(0.6, 900 / Math.max(sz.x, sz.y)), w = Math.max(64, Math.round(sz.x * k)), h = Math.max(64, Math.round(sz.y * k)); if (this.rt.width !== w || this.rt.height !== h) this.rt.setSize(w, h);

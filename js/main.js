@@ -45,6 +45,8 @@ import { decor } from './decor.js';
 import { PEOPLE, loadPerson } from './person.js';
 import { Depart } from './depart.js';
 import { Enter } from './enter.js';
+import { Ride } from './lift.js';
+import { bays } from './bays.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -377,38 +379,49 @@ $('mCopy').onclick = async () => { try { await navigator.clipboard.writeText($('
 const garagePos = new THREE.Vector3(2600, 0.5, 2600);
 const showroom = new House(scene, env, garagePos);
 showroom.onready = () => { $('gWalk').classList.remove('wait'); if (mode === 'garage') renderGarage(); }; $('gWalk').classList.add('wait');
-const parked = () => { const l = (profile.bays || []).filter((id) => id !== carSpec.id && CARS.some((c) => c.id === id)); for (const id of ['toro', 'vortex', 'monarch', 'fiamma', 'hammer', 'comet', 'summit']) if (l.length < 5 && id !== carSpec.id && !l.includes(id)) l.push(id); return l.slice(0, 5); };
+// the cars on display: five places in the garage and three on the roof. '' stays empty; a place that was never chosen gets one of the first cars that is not shown yet
+const PLACES = ['Left, at the back', 'Left, middle', 'Left, at the front', 'Right, middle', 'Right, at the front', 'Rooftop, left', 'Rooftop, middle', 'Rooftop, right'];
+function parked() {
+  const was = profile.bays || [], used = new Set([carSpec.id]), l = PLACES.map((_, i) => { const id = was[i]; if (id === '') return ''; if (!id || used.has(id) || !CARS.some((c) => c.id === id)) return null; used.add(id); return id; });
+  const more = ['toro', 'vortex', 'monarch', 'fiamma', 'hammer', 'brio', 'comet', 'regent', ...CARS.map((c) => c.id)].filter((id) => !used.has(id)); return l.map((id) => (id === null ? more.find((q) => !used.has(q) && used.add(q)) || '' : id));
+}
 showroom.repark = () => showroom.park(parked(), custom);
+function setPlace(i, id) { const l = parked(), j = id ? l.indexOf(id) : -1; if (j >= 0 && j !== i) l[j] = l[i]; l[i] = id; profile.bays = l; saveProfile(); showroom.repark(); cue([420, 640], 0.12, 0.1, 0.07); walk.near = '-'; return placesNow(); }
+const placesNow = () => parked().map((id, i) => ({ name: PLACES[i], id })).slice(0, showroom.plan?.roof ? 8 : 5);
+function showCars(go, box = 'wCarsB') { bays($(box), { places: placesNow(), cars: CARS, mine: carSpec.id, esc, set: setPlace, go }); if (box === 'wCarsB') { $('wDecor').classList.remove('on'); $('wFloors').classList.remove('on'); $('wCars').classList.add('on'); $('wCars').scrollTop = 0; } }
 // ---------- on foot in the house ----------
 const carLine = (c) => { const r = rating(fitted(c, career.ups(c.id))); return `Class ${r.c} ${r.n}`; };
 const walk = new Walk({ camera, house: showroom, el: $('walk'), step: (out) => audio && profile.sound && audio.step(out), spots: () => {
-  if (showroom.level) { const M = showroom.here.marks, D = walk.drink, G = D?.held, [lx, lz] = M.lift2, l = [{ x: lx, z: lz, r: 2.2, key: 'down', name: 'Lift', acts: [['Down to the garage', () => lift(0)]] }]; if (walk.man) for (const p of M.bar) l.push({ x: p[0] + 0.3, z: p[1], r: 1.5, key: 'bar' + p[1] + !!G + (G && D.full < 0.75), name: 'Bar', info: G ? '' : 'Whisky on ice', acts: G ? [...(D.full < 0.75 ? [['Fill the glass', () => { D.level(1); audio && profile.sound && audio.glass('clink'); walk.near = '-'; }]] : [['Take a sip', () => D.drink()]]), ['Put the glass down', () => { walk.act = new Pour(D, p, 1); }]] : [['Pour a drink', () => { walk.act = new Pour(D, p); }]] }); return l; }
-  const [ux, uz] = showroom.plan.marks.lift, B = showroom.bays, l = [{ x: ux, z: uz, r: 2.4, key: 'up' + lift.busy, name: 'Lift', info: lift.busy ? 'The lift is on its way' : 'Bar, kitchen, lounge, bedroom, balconies', acts: lift.busy ? [] : [['Go upstairs', () => lift(1)]] }, { x: 0, z: 0, r: 4.6, key: 'me' + carSpec.id, name: carSpec.name, info: carLine(carSpec), acts: [['Get in and drive', getIn], ['Paint and tuning', () => go('garage')]] }];
-  showroom.side.forEach((s, i) => { const c = CARS.find((q) => q.id === s.id); if (c) l.push({ x: B[i][0], z: B[i][1], r: 4.4, key: i + c.id, name: c.name, info: carLine(c), acts: [['Take this car', () => swapCar(i)], ['Show another car', () => nextShown(i)]] }); }); return l;
+  const up = showroom.level, L = showroom.byLift(0, 1.0), ride = { x: L.x, z: L.z, r: 2.4, key: 'lift' + up, name: 'Lift', info: ['Bar, kitchen, lounge and bedroom upstairs' + (showroom.plan.roof ? ', and the rooftop above' : ''), '', ''][up], acts: rides() };
+  if (up === 1) { const M = showroom.here.marks, D = walk.drink, G = D?.held, l = [ride]; if (walk.man) for (const p of M.bar) l.push({ x: p[0] + 0.3, z: p[1], r: 1.5, key: 'bar' + p[1] + !!G + (G && D.full < 0.75), name: 'Bar', info: G ? '' : 'Whisky on ice', acts: G ? [...(D.full < 0.75 ? [['Fill the glass', () => { D.level(1); audio && profile.sound && audio.glass('clink'); walk.near = '-'; }]] : [['Take a sip', () => D.drink()]]), ['Put the glass down', () => { walk.act = new Pour(D, p, 1); }]] : [['Pour a drink', () => { walk.act = new Pour(D, p); }]] }); return l; }
+  const B = showroom.bays, l = [ride, { x: 0, z: 0, r: 4.6, key: 'me' + carSpec.id, name: carSpec.name, info: carLine(carSpec), acts: [['Get in and drive', getIn], ['Paint and tuning', () => go('garage')]] }];
+  showroom.side.forEach((s, i) => { const c = CARS.find((q) => q.id === s.id); if (c) l.push({ x: B[i][0], z: B[i][1], r: 4.4, key: i + c.id, name: c.name, info: carLine(c), acts: [['Take this car', () => swapCar(i)], ['Choose which car stands here', () => showCars(i)]] }); else l.push({ x: B[i][0], z: B[i][1], r: 4.4, key: 'empty' + i, name: 'Empty place', acts: [['Choose a car for it', () => showCars(i)]] }); }); return l;
 } });
 walk.piano = new Piano(walk, () => (profile.sound ? audio : null));
 walk.drink = new Drink(walk, (k) => audio && profile.sound && audio.glass(k));
-async function lift(up) { // between the garage and the rooms upstairs
-  if (lift.busy || !walk.on || walk.act?.frame) return; lift.busy = 1; $('wLift').textContent = 'One moment'; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  try { if (up) await showroom.prepareUp(); if (!walk.on) return; cue([660, 990], 0.35, 0.12, 0.16); $('fade').classList.add('on'); await wait(380); if (!walk.on) return; floor(up); const [x, z] = up ? showroom.here.marks.lift2 : showroom.plan.marks.lift; up ? walk.move(x - 2.5, z, -Math.PI / 2) : walk.move(x, z + 0.5, 0); await wait(160); }
-  catch { walk.hint.textContent = 'The rooms upstairs could not load. Check the connection and try again'; walk.hint.classList.remove('off'); walk.gone = 2; } finally { $('fade').classList.remove('on'); lift.busy = 0; walk.near = '-'; $('wLift').textContent = showroom.level ? 'Garage' : 'Upstairs'; }
+const FLOOR_NAMES = ['Garage', 'Living rooms', 'Rooftop'], floors = () => (showroom.plan?.roof ? [0, 1, 2] : [0, 1]);
+const rides = (r) => floors().filter((n) => n !== showroom.level).map((n) => [n === 1 ? 'To the living rooms' : n ? 'To the rooftop' : 'Down to the garage', () => lift(n)]);
+function lift(n) { // the ride from floor to floor, see lift.js
+  if (lift.busy || !walk.on || walk.act?.frame || n === showroom.level) return; lift.busy = 1; $('wFloors').classList.remove('on'); $('wDecor').classList.remove('on'); $('wCars').classList.remove('on'); walk.piano?.stop(); const fade = (on) => $('fade').classList.toggle('on', on), go = () => {
+    walk.act = new Ride(walk, { ready: n ? showroom.prepareUp() : Promise.resolve(), swap: () => floor(n), fade, sound: (k) => audio && profile.sound && audio.lift(k), missed() { walk.hint.textContent = 'That floor could not load. Check the connection and try again'; walk.hint.classList.remove('off'); walk.gone = 2; } }); const end = walk.act.finish; walk.act.finish = function () { end.call(this); lift.busy = 0; };
+  }, p = showroom.byLift(0.5, 1.7), d = Math.hypot(p.x - walk.x, p.z - walk.z); if (d < 2.6 && !walk.seat) return go(); fade(true); setTimeout(() => { if (!walk.on) { lift.busy = 0; fade(false); return; } walk.move(p.x, p.z, showroom.stop.yaw + Math.PI); go(); setTimeout(() => fade(false), 120); }, 340);
 }
-function floor(up) { // while you are upstairs your car waits on the driveway, to be seen from the front balcony
-  showroom.setLevel(up ? 1 : 0); staticPose(); syncCarMesh(carMesh, car); $('wLift').textContent = up ? 'Garage' : 'Upstairs'; if (!up) { showroom.dressCar(carMesh); return; }
+function floor(n) { // while you are upstairs your car waits on the driveway, to be seen from the front balcony
+  showroom.setLevel(n); staticPose(); syncCarMesh(carMesh, car); if (!n) { showroom.dressCar(carMesh); return; }
   carMesh.position.z += 19; showroom.dressCar(carMesh, showroom.outEnv); showroom.beam(5, 0, 0.62, 19 + carSpec.look.l / 2, 0, -0.09, 1, 0);
 }
 function getIn() { // on foot: round to the door and in; then the car drives out, and the event is chosen
   const then = () => go('tracks'); $('gNext').style.display = 'none'; const E = walk.man && carMesh.userData.shared ? new Enter(walk, carMesh, carSpec, () => leaveHome(() => { E.leave(); then(); }), (k) => { if (audio && profile.sound) audio.door(k); }) : null; if (E?.ok) { walk.act = E; walk.seat = null; } else leaveHome(then);
 }
 function swapCar(i) { const ids = parked(), id = ids[i], c = CARS.find((q) => q.id === id); if (!c) return; ids[i] = carSpec.id; profile.bays = ids; carSpec = c; profile.car = c.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(c); audio?.setCar(c.id); cue([420, 640], 0.12, 0.1, 0.07); }
-function nextShown(i) { const ids = parked(); let k = CARS.findIndex((c) => c.id === ids[i]); do k = (k + 1) % CARS.length; while (ids.includes(CARS[k].id) || CARS[k].id === carSpec.id); ids[i] = CARS[k].id; profile.bays = ids; saveProfile(); showroom.repark(); }
-function goWalk() { if (!showroom.ready) return; mode = 'garage'; floor(0); show('walk'); setTimeout(() => walk.on && showroom.prepareUp().catch(() => {}), 1500); $('wDecor').classList.remove('on'); walk.start(3.4, 6.4, Math.PI + 0.5); bring(profile.who); }
+function goWalk() { if (!showroom.ready) return; mode = 'garage'; lift.busy = 0; showroom.riding = false; showroom.lift = 0; $('wFloors').classList.remove('on'); floor(0); show('walk'); $('wCars').classList.remove('on'); setTimeout(() => walk.on && showroom.prepareUp().catch(() => {}), 1500); $('wDecor').classList.remove('on'); walk.start(3.4, 6.4, Math.PI + 0.5); bring(profile.who); }
 async function bring(id) { const w = PEOPLE.find((p) => p.id === id) || PEOPLE[0]; if (walk.man?.who.id === w.id) return; const n = (bring.n = (bring.n || 0) + 1); try { const m = await loadPerson(w.id); if (n !== bring.n) return m.dispose(); walk.put(m); } catch (e) { console.warn('person', e.message); } } // without the person it stays in first person
 walk.onview = (third) => { profile.eyes = !third; saveProfile(); $('wView').textContent = third ? 'First person' : 'Third person'; }; walk.view(!profile.eyes); $('wView').onclick = () => walk.view();
 $('wWho').onclick = () => { const i = PEOPLE.findIndex((p) => p.id === (walk.man?.who.id || profile.who)), n = PEOPLE[(i + 1) % PEOPLE.length]; profile.who = n.id; saveProfile(); $('wWho').textContent = 'Person: ' + n.name; bring(n.id); };
-$('gWalk').onclick = goWalk; $('wLift').onclick = () => lift(showroom.level ? 0 : 1); $('wBack').onclick = () => { walk.drink.gone(); floor(0); show('garage'); renderGarage(); };
+$('gWalk').onclick = goWalk; $('wLift').onclick = () => { const F = $('wFloors'); F.innerHTML = floors().map((n) => `<button data-n="${n}"${n === showroom.level ? ' disabled' : ''}>${FLOOR_NAMES[n]}</button>`).join(''); F.querySelectorAll('button').forEach((b) => (b.onclick = () => lift(+b.dataset.n))); F.classList.toggle('on'); }; $('wBack').onclick = () => { walk.drink.gone(); floor(0); show('garage'); renderGarage(); };
 const setLook = (l) => { profile.look = l; saveProfile(); showroom.setLook(l); }; if (profile.look) showroom.look = { ...showroom.look, ...profile.look };
-$('wLook').onclick = () => { const e = $('wDecor'), on = e.classList.toggle('on'); if (on) decor($('wDecorB'), profile.look, setLook); }; $('wDecorX').onclick = () => $('wDecor').classList.remove('on');
+$('wLook').onclick = () => { const e = $('wDecor'), on = e.classList.toggle('on'); $('wCars').classList.remove('on'); if (on) decor($('wDecorB'), profile.look, setLook); }; $('wShow').onclick = () => ($('wCars').classList.contains('on') ? $('wCars').classList.remove('on') : showCars()); $('wCarsX').onclick = () => $('wCars').classList.remove('on'); $('gBays').ontoggle = () => { if ($('gBays').open) showCars(0, 'gBaysB'); };
+$('wDecorX').onclick = () => $('wDecor').classList.remove('on');
 $('gDecor').ontoggle = () => { if ($('gDecor').open) decor($('gDecorB'), profile.look, setLook); };
 const leave = new Depart({ camera, house: showroom, fade: (k) => $('fade').classList.toggle('on', !!k) });
 function leaveHome(then) { // the car drives out of the house before the race; a tap skips it
@@ -766,7 +779,7 @@ function raceStep(dt, inp) {
     if (race.order[race.next] !== path.finish) { race.lastCp = race.order[race.next]; race.next++; cue([660, 990]); split(fmt(race.t) + sub); highlightGate(); }
     else { race.lapTimes.push(race.t - race.lapStart); if (race.lap < race.laps) { race.lap++; race.next = 0; race.lastCp = path.finish + 2; flash(race.lap === race.laps ? 'Final lap' : `Lap ${race.lap}`, 1.3, fmt(race.t - race.lapStart)); cue([660, 880, 1100], 0.2, 0.16); race.lapStart = race.t; highlightGate(); } else finish(); }
   }
-  if (race.done) return;
+  if (race.done) return; if (race.roam) { roam.missed(); if (!race.live) return; }
   // off-track / stuck detection
   const ls = S[race.lastCp], here = S[race.idx];
   const offTrack = car.contacts > 0 && car.pos.y < 3 && ls.p.y > 12 && !(car.lastSample && car.lastSample.p.y < 3);

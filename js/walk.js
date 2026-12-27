@@ -27,7 +27,7 @@ export class Walk {
   turn(dx, dy) { this.lookY -= dx; this.lookP = clamp(this.lookP - dy, -1.1, 0.95); }
   view(third = !this.third) { this.third = third; this.onview?.(third); }
   start(x, z, yaw) { Object.assign(this, { on: true, x, z, y: this.house.y0, vx: 0, vz: 0, seat: null, act: null, eye: EYE, keys: {}, near: '-', pitch: -0.1, lookP: -0.1, yaw, lookY: yaw, face: yaw, dist: 2.6 }); this.hint.classList.remove('off'); this.gone = 0; this.camera.near = 0.08; this.show(); }
-  stop() { if (!this.on) return; this.on = false; this.piano?.stop(); this.act = null; this.house.door = 0; this.camera.near = 0.3; this.camera.updateProjectionMatrix(); this.show(); }
+  stop() { if (!this.on) return; this.on = false; this.piano?.stop(); this.act = null; this.house.door = 0; this.house.riding = false; this.house.lift = 0; this.camera.near = 0.3; this.camera.updateProjectionMatrix(); this.show(); }
   move(x, z, yaw) { this.piano?.stop(); Object.assign(this, { x, z, y: this.house.y0, vx: 0, vz: 0, seat: null, act: null, near: '-', yaw, lookY: yaw, face: yaw, pitch: -0.1, lookP: -0.1 }); if (this.man) { this.man.ik = {}; this.man.lean = 0; this.man.play('idle', 0); } } // to another floor
   put(man) { this.drink?.gone(); if (this.man && this.man !== man) { this.man.dispose(); } this.man = man; if (man) { this.house.group.add(man.root); man.root.position.set(this.x, this.y, this.z); this.show(); } }
   show() { if (this.man) this.man.root.visible = this.on; const F = this.house.uB.uFt.value; if (!this.on) for (const f of F) f.z = 0; }
@@ -64,10 +64,10 @@ export class Walk {
     this.x = clamp(this.x, -18.6, 18.6); this.z = clamp(this.z, -25.6, 26.8);
   }
   solids() { return this.house.here.solids; }
-  cars() { return this.house.level ? [] : this.house.uCars.value.filter((c) => c.z > 0.1); }
+  cars() { return this.house.level === 1 ? [] : this.house.level ? this.house.roofCars : this.house.uCars.value.filter((c) => c.z > 0.1); }
   clear(p, d, max) { // how far back from p the camera can go along d before something is in the way
     let far = max; const hit = (a, b, c, e, h) => { let t0 = 0, t1 = far; for (const [o, v, lo, hi] of [[p.x, d.x, a, b], [p.y, d.y, -1, h], [p.z, d.z, c, e]]) { if (Math.abs(v) < 1e-6) { if (o < lo || o > hi) return; continue; } let u = (lo - o) / v, w = (hi - o) / v; if (u > w) [u, w] = [w, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, w); if (t0 > t1) return; } if (t0 > 0) far = Math.min(far, t0); };
-    const m = 0.16, y = this.y; for (const [a, b, c, e, h] of this.solids()) hit(a - m, b + m, c - m, e + m, y + (h < 1 ? h + 0.45 : h > 1 && h < 2 ? h + 0.1 : 9)); for (const c of this.cars()) hit(c.x - c.z - m, c.x + c.z + m, c.y - c.w - m, c.y + c.w + m, y + 1.25); if (d.y < 0) far = Math.min(far, (p.y - y - 0.18) / -d.y); else if (d.y > 0.01 && this.house.level) far = Math.min(far, (3.2 - (p.y - y)) / d.y); return far;
+    const m = 0.16, y = this.y; for (const [a, b, c, e, h] of this.solids()) hit(a - m, b + m, c - m, e + m, y + (h < 1 ? h + 0.45 : h > 1 && h < 2 ? h + 0.1 : 9)); for (const c of this.cars()) hit(c.x - c.z - m, c.x + c.z + m, c.y - c.w - m, c.y + c.w + m, y + 1.25); if (d.y < 0) far = Math.min(far, (p.y - y - 0.18) / -d.y); else if (d.y > 0.01 && this.house.level === 1) far = Math.min(far, (3.2 - (p.y - y)) / d.y); return far;
   }
 
   // ---------- every frame ----------
@@ -88,13 +88,13 @@ export class Walk {
     if (M) this.body(dt); this.look(dt, g); if (this.act?.fin) return this.act.finish(); if (!this.act?.frame) this.offer(); else if (this.near !== 'busy') { this.near = 'busy'; this.box.classList.remove('on'); }
     this.el.classList.toggle('scene', !!this.act?.frame);
   }
-  outside() { return this.z < -10.6 || this.z > 10.8 ? 1 : 0; }
+  outside() { return this.house.riding ? 0 : this.house.level > 1 ? 1 : this.z < -10.6 || this.z > 10.8 ? 1 : 0; }
   body(dt) { // the person, with feet that stay on the floor and a shadow under them
     const M = this.man, r = M.root, F = this.house.uB.uFt.value; r.position.set(this.x, this.y + (this.lift || 0), this.z); r.rotation.y = this.face; this.act?.pose?.(); this.piano?.update(dt); this.drink?.update(dt); M.update(dt);
     if (this.settle > 0 && Math.abs(this.lift) > 0.004) { r.updateMatrixWorld(true); for (const [k, b] of [['footL', 'L_Foot'], ['footR', 'R_Foot']]) { const i = (M.ik[k] ||= { p: new V3(), w: 0 }); M.at(b, i.p); i.p.y -= this.lift; i.w = 1; } M.reach(); M.ik.footL.w = M.ik.footR.w = 0; }
     const P = this.house.pos, a = M.at('L_Foot', _a), b = M.at('R_Foot', _b), on = (p) => clamp(1 - (p.y - P.y - this.y - 0.1) / 0.16, 0, 1); F[0].set(this.x, this.z, 1); F[1].set(a.x - P.x, a.z - P.z, on(a)); F[2].set(b.x - P.x, b.z - P.z, on(b)); this.house.uB.uFy.value = this.y;
     for (const [i, v] of [[1, F[1].z], [2, F[2].z]]) { const was = this['f' + i]; if (v > 0.86 && was < 0.86 && !this.seat && M.v > 0.3) this.step?.(this.outside()); this['f' + i] = v; } // a step sounds when the foot comes down
-    const env = this.house.envAt(this.x, this.z); M.light?.(env, env === this.house.outEnv ? 0 : 1); this.drink?.light(env);
+    const env = this.house.envAt(this.x, this.z); M.light?.(env, env === this.house.outEnv ? 0 : 1, env === this.house.cabEnv ? 2.3 : 1); this.drink?.light(env);
   }
   look(dt, g) {
     if (this.act?.view) return this.act.view(this.camera, dt);

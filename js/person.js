@@ -61,7 +61,7 @@ export class Person {
   }
   swing(o, from, to) { _s.setFromUnitVectors(from.normalize(), to.normalize()); const w = o.getWorldQuaternion(_r), p = o.parent.getWorldQuaternion(_q).invert(); o.quaternion.copy(p.multiply(_s.multiply(w))); o.updateMatrixWorld(true); }
   set hide(v) { this.hid = v; this.mesh.layers.set(v ? 3 : 0); this.extra?.traverse((o) => o.layers.set(v ? 3 : 0)); } // seen through their own eyes the person is only in the mirror (layer 3)
-  light(env, cool = 0) { if (this.env === env) return; this.env = env; for (const m of this.mats) { m.envMap = env; m.color.setRGB(1 - 0.16 * cool, 1, 1 + 0.22 * cool); m.needsUpdate = true; } } // cool: takes the orange of many warm lamps off the skin
+  light(env, cool = 0, k = 1) { if (this.env === env) return; this.env = env; for (const m of this.mats) { m.envMap = env; m.envMapIntensity = 2.5 * k; m.color.setRGB(1 - 0.16 * cool, 1, 1 + 0.22 * cool); m.needsUpdate = true; } } // cool: takes the orange of many warm lamps off the skin
   at(bone, out = new V3()) { return this.b[bone].getWorldPosition(out); }
   dispose() { this.mesh.geometry.dispose(); this.mats.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); this.root.removeFromParent(); }
 }

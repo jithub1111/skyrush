@@ -29,7 +29,7 @@ export class Roam {
   get best() { return this.x.store.get('roam', {}); }
   // everything for a track in one go, behind the loading picture
   open(id) {
-    this.on = true; this.live = null; this.home = this.away = false; this.asked = null; this.job = null; this.cp = this.good = null; this.dest = id; this.x.estates.show(true); const R = road(track(id)), p = R.path(); this.road = R; const mats = trackMaterials(R.track.theme); p.stands = this.stands(p, R); const g = this.group(p, mats, false); let c; { const it = this.x.city.steps(p, KEEP); let r; do r = it.next(); while (!r.done); c = r.value; c.go(); }
+    this.on = true; this.live = null; this.home = this.away = false; this.asked = null; this.job = null; this.seen = null; this.cp = this.good = null; this.dest = id; this.x.estates.show(true); const R = road(track(id)), p = R.path(); this.road = R; const mats = trackMaterials(R.track.theme); p.stands = this.stands(p, R); const g = this.group(p, mats, false); let c; { const it = this.x.city.steps(p, KEEP); let r; do r = it.next(); while (!r.done); c = r.value; c.go(); }
     this.x.mount({ track: R.track, path: p, group: g, mats, solid: c.solid.concat(this.x.estates.solids) }); this.streets.close(); this.streets.open(this.x.city, p, c.solid); this.gps = null; this.t = 0;
   }
   group(p, mats, later) { const it = trackSteps(p, mats, { later }); let r; do r = it.next(); while (!r.done); return r.value; }
@@ -49,7 +49,7 @@ export class Roam {
     if (!this.ready) { while (performance.now() - t0 < 4) if (this.job.next().done) return; return; }
     const N = this.ready; if (!N.jobs) { // swap only when the player is on the open street, away from the old road and from anything that is about to appear
       if (P.y > 2.2 || this.x.car.contacts < 2 || nearestSample(this.x.path, P) >= 0 || nearestSample(N.p, P) >= 0 || N.c.solid.some((b) => P.x > b.x0 - 5 && P.x < b.x1 + 5 && P.z > b.z0 - 5 && P.z < b.z1 + 5)) return;
-      N.jobs = N.c.jobs.slice(); this.cp = null; this.road = N.R; this.x.mount({ track: N.R.track, path: N.p, group: N.group, mats: N.mats, solid: N.c.solid.concat(this.x.estates.solids) }, true); this.streets.reshut(N.p, N.c.solid); this.gps = null; this.gpsT = 0; return; }
+      N.jobs = N.c.jobs.slice(); this.cp = null; this.road = N.R; this.x.mount({ track: N.R.track, path: N.p, group: N.group, mats: N.mats, solid: N.c.solid.concat(this.x.estates.solids) }, true); this.streets.reshut(N.p, N.c.solid); this.gps = this.seen = null; this.gpsT = 0; return; }
     while (N.jobs.length && performance.now() - t0 < 4) N.jobs.shift()(); if (!N.jobs.length) { this.job = this.ready = null; this.x.shadows(); }
   }
 
@@ -57,7 +57,7 @@ export class Roam {
   step(dt, inp) {
     const { car, path } = this.x, race = this.x.race, P = car.pos; this.t += dt; this.work(dt); const p = this.x.path; void path;
     // where along the road of the track we are, if we are on it
-    const near = nearestSample(p, P); if (near >= 0) race.idx = near; const on = near >= 0 && P.distanceTo(p.samples[near].p) < p.W, S = p.samples; this.onRoad = on; if (near < 0 && car.contacts > 2) car.lastSample = null;
+    const near = nearestSample(p, P); if (near >= 0) race.idx = near; const on = near >= 0 && P.distanceTo(p.samples[near].p) < p.W, S = p.samples; this.onRoad = on; this.over(near, on); if (near < 0 && car.contacts > 2) car.lastSample = null;
     this.keep(dt, near, on);
     // through the start gate: the clock runs
     const g = S[p.start], rel = _v.subVectors(P, g.p), al = rel.dot(g.T), la = Math.abs(rel.dot(g.R)), hi = rel.dot(g.U); if (this.was != null && this.was < 0 && al >= 0 && al < 12 && la < p.W / 2 + 3 && hi > -3 && hi < 12 && !this.home && !(this.job && this.dest !== p.track.id)) this.begin(); this.was = la < 40 && Math.abs(al) < 60 ? al : null;
@@ -70,6 +70,10 @@ export class Roam {
     // upside down, stuck or fallen: back on the street
     race.flipT = car.speed < 2.5 && car.up(_v).y < 0.25 ? (race.flipT || 0) + dt : 0; if (race.flipT > 1.8) this.rescue(); if (P.y < -8) this.rescue(); void inp;
   }
+  // over the finish without the clock, or with a gate missed: the track is behind you all the same, so the blue line goes on to the next one
+  over(near, on) { const p = this.x.path, was = this.seen; if (near < 0 || !on) return; this.seen = near; if (was != null && was <= p.finish && near > p.finish && near - was < 150 && !this.home && !this.job && this.dest === p.track.id) this.onward('No time this lap'); }
+  onward(why) { const id = Roam.next(this.dest); this.aim(id); this.x.flash(`Next: ${track(id).name}`, 2, why); }
+  missed() { const race = this.x.race, p = this.x.path; if (!this.live || race.idx <= p.finish + 6 || race.order[race.next] === p.finish || this.x.car.contacts < 2) return; this.stop(''); this.onward('A gate was missed, so no time'); }
   goal() { if (this.home) { const h = homeOf(this.home).street; return { x: h.x, z: h.z }; } const w = (this.ready?.R || (this.job ? road(track(this.dest)) : this.road)).in; return w; }
   navigate(near, on) {
     const { car } = this.x, P = car.pos, G = this.goal(), p = this.x.path, S = p.samples; car.fw(_v);
