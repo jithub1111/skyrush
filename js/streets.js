@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Traffic } from './traffic.js';
 import { touch } from './collide.js';
 import { U } from './env.js';
+import * as Land from './land.js';
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), B = 100, N = 16, DIR = [[0, 1], [1, 0], [0, -1], [-1, 0]], T = { n: new V3(), depth: 0, i: 0, j: 0 }, _a = new V3(), _b = new V3(), _c = new V3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const seg = (ax, line, k) => (ax ? 1e6 : 0) + (line + 50) * 1000 + k + 50, wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), CYCLE = 22;
 // green for the streets along x (ax = 1) or along z: 2 green, 1 amber, 0 red
@@ -50,7 +51,7 @@ const FS = `uniform float t, at, k; uniform vec3 col; varying vec2 v; varying fl
 export class Line { // the blue line on the road
   constructor(scene) { this.max = 2400; const g = (this.g = new THREE.BufferGeometry()); this.p = new Float32Array(this.max * 6); this.a = new Float32Array(this.max * 4); g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('a', new THREE.BufferAttribute(this.a, 2)); const ix = []; for (let i = 0; i < this.max - 1; i++) ix.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2); g.setIndex(ix);
     this.m = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, uniforms: { t: { value: 0 }, at: { value: 0 }, k: { value: 1 }, col: { value: new THREE.Color('#1c9dff') } } })); this.m.frustumCulled = false; this.m.visible = false; this.m.renderOrder = 4; scene.add(this.m); }
-  set(l) { this.m.visible = !!l; if (!l) return; const n = Math.min(this.max, l.length); for (let i = 0; i < n; i++) { const q = l[i], c = Math.cos(q.h) * 0.95, s = Math.sin(q.h) * 0.95; this.p.set([q.x + c, 0.05, q.z - s, q.x - c, 0.05, q.z + s], i * 6); this.a.set([1, q.d, -1, q.d], i * 4); } this.g.attributes.position.needsUpdate = this.g.attributes.a.needsUpdate = true; this.g.setDrawRange(0, (n - 1) * 6); }
+  set(l) { this.m.visible = !!l; if (!l) return; const G = (x, z, y) => (x > Land.X0 ? Math.max(y, Land.height(x, z)) : 0) + 0.05; const n = Math.min(this.max, l.length); for (let i = 0; i < n; i++) { const q = l[i], c = Math.cos(q.h) * 0.95, s = Math.sin(q.h) * 0.95; const y = q.y || 0; this.p.set([q.x + c, G(q.x + c, q.z - s, y - 0.2), q.z - s, q.x - c, G(q.x - c, q.z + s, y - 0.2), q.z + s], i * 6); this.a.set([1, q.d, -1, q.d], i * 4); } this.g.attributes.position.needsUpdate = this.g.attributes.a.needsUpdate = true; this.g.setDrawRange(0, (n - 1) * 6); }
   frame(dt, at, night) { const u = this.m.material.uniforms; u.t.value = (u.t.value + dt) % 700; u.at.value = at; u.k.value = 0.9 + night * 0.9; }
 }
 
@@ -62,13 +63,15 @@ export class Streets extends Traffic {
   close() { if (this.city) { this.city.driven = null; for (const c of this.all) c.near = false; } U.fx.value[2] = U.fx.value[3] = 2; this.begun = false; this.city = null; this.stop(); }
   at() { return 0; }
   save() { return []; } load() { }
-  free(ax, line, k) { return Math.abs(line) <= 15 && k >= -N && k < N && !this.shut.has(seg(ax ? 1 : 0, line, k)); }
+  free(ax, line, k) { if (line > 15 || ax && k >= N) return Land.street(ax ? 1 : 0, line, k) > 0; return Math.abs(line) <= 15 && k >= -N && k < N && !this.shut.has(seg(ax ? 1 : 0, line, k)); }
   lane(c) { return c.ln * B + (c.ax ? 1 : -1) * c.dir * c.off; }
-  renew(c, p, far) { // somewhere else around the player, out of sight; a place without a street stays empty, so the traffic is no denser at the edge of the city
+  renew(c, P, far) { const [px, pz] = Land.toGrid(P.x, P.z), p = { x: px, z: pz }; // somewhere else around the player, out of sight; a place without a street stays empty, so the traffic is no denser at the edge of the city
     let ax, u, w, n = 0; do { ax = this.rnd() < 0.5; u = (this.rnd() - 0.5) * 1000; w = Math.round((this.rnd() - 0.5) * 10); } while (far && Math.hypot(u, w * B) < 260 && ++n < 20);
-    const ln = Math.round((ax ? p.z : p.x) / B) + w, o = (ax ? p.x : p.z) + u; Object.assign(c, { ax, ln, o, dir: this.rnd() < 0.5 ? 1 : -1, off: this.rnd() < 0.55 ? 1.9 : 5.4, turn: null, next: null, hit: 0, h: 0, vy: 0, wy: 0, roll: 0, v: c.v0, seen: false, z0: null, near: false }); c.dead = !this.free(ax, ln, Math.floor(o / B)); this.spot(c);
+    const ln = Math.round((ax ? p.z : p.x) / B) + w, o = (ax ? p.x : p.z) + u; Object.assign(c, { ax, ln, o, dir: this.rnd() < 0.5 ? 1 : -1, off: this.rnd() < 0.55 || Land.street(ax ? 1 : 0, ln, Math.floor(o / B)) === 1 ? 1.9 : 5.4, turn: null, next: null, hit: 0, h: 0, vy: 0, wy: 0, roll: 0, v: c.v0, seen: false, z0: null, near: false }); c.dead = !this.free(ax, ln, Math.floor(o / B)); this.spot(c);
   }
-  spot(c) { // position and heading from the lane, or from the arc of a turn
+  // in the hills the streets bend and climb, see land.js
+  spot(c) { this.flat(c); c.g = 0; c.up = 0; if (c.x <= Land.X0) return; const [x, z] = Land.toWorld(c.x, c.z), [x1, z1] = Land.toWorld(c.x + Math.sin(c.y) * 2, c.z + Math.cos(c.y) * 2); c.x = x; c.z = z; c.g = Land.height(x, z); c.y = Math.atan2(x1 - x, z1 - z); c.up = Math.atan2(Land.height(x + Math.sin(c.y) * 1.4, z + Math.cos(c.y) * 1.4) - Land.height(x - Math.sin(c.y) * 1.4, z - Math.cos(c.y) * 1.4), 2.8); }
+  flat(c) { // position and heading from the lane, or from the arc of a turn
     const t = c.turn; if (t) { const u = Math.min(1, t.s / t.l), w = 1 - u; c.x = w * w * t.p[0] + 2 * w * u * t.p[2] + u * u * t.p[4]; c.z = w * w * t.p[1] + 2 * w * u * t.p[3] + u * u * t.p[5]; const dx = w * (t.p[2] - t.p[0]) + u * (t.p[4] - t.p[2]), dz = w * (t.p[3] - t.p[1]) + u * (t.p[5] - t.p[3]); c.y = Math.atan2(dx, dz); return; }
     const l = this.lane(c); c.x = c.ax ? c.o : l; c.z = c.ax ? l : c.o; c.y = c.ax ? c.dir * Math.PI / 2 : c.dir > 0 ? 0 : Math.PI;
   }
@@ -82,16 +85,16 @@ export class Streets extends Traffic {
       const far = Math.max(Math.abs(c.x - P.x), Math.abs(c.z - P.z)); if (far > 560 || c.hit > 14 && far > 120) this.renew(c, P, true); if (c.dead) continue;
       const close = (c.near = far < 150);
       if (c.hit) { // knocked about: slides, spins, comes to rest and stays there for a while
-        c.hit += dt; const k = c.h > 0.02 ? 0.1 : 1.3; c.vel.multiplyScalar(Math.max(0, 1 - k * dt)); c.x += c.vel.x * dt; c.z += c.vel.z * dt; c.vy -= 9.8 * dt; c.h += c.vy * dt; if (c.h < 0) { c.h = 0; c.vy = Math.abs(c.vy) * 0.25; c.wy *= 1 - 2.5 * dt; } _q.setFromAxisAngle(UP, c.wy * dt); c.q.premultiply(_q); c.f.applyQuaternion(_q); c.pos.set(c.x, 0.55 + c.h, c.z); if (this.wall?.(c)) { c.vel.multiplyScalar(-0.3); c.x += c.vel.x * 0.1; c.z += c.vel.z * 0.1; } if (close) this.list.push(c); else c.y = Math.atan2(c.f.x, c.f.z); continue;
+        c.hit += dt; const k = c.h > 0.02 ? 0.1 : 1.3; c.vel.multiplyScalar(Math.max(0, 1 - k * dt)); c.x += c.vel.x * dt; c.z += c.vel.z * dt; c.vy -= 9.8 * dt; c.h += c.vy * dt; if (c.h < 0) { c.h = 0; c.vy = Math.abs(c.vy) * 0.25; c.wy *= 1 - 2.5 * dt; } _q.setFromAxisAngle(UP, c.wy * dt); c.q.premultiply(_q); c.f.applyQuaternion(_q); if (c.x > Land.X0) c.g = Land.height(c.x, c.z); c.pos.set(c.x, 0.55 + c.h + (c.g || 0), c.z); if (this.wall?.(c)) { c.vel.multiplyScalar(-0.3); c.x += c.vel.x * 0.1; c.z += c.vel.z * 0.1; } if (close) this.list.push(c); else c.y = Math.atan2(c.f.x, c.f.z); continue;
       }
       let vmax = c.v0;
       if (c.turn) { vmax = 6.5; c.turn.s += c.v * dt; if (c.turn.s >= c.turn.l) { Object.assign(c, c.turn.to); c.o += c.dir * (c.turn.s - c.turn.l); c.turn = null; } }
       else {
         const J = (c.dir > 0 ? Math.ceil((c.o + 0.01) / B) : Math.floor((c.o - 0.01) / B)) * B, d = (J - c.o) * c.dir, stop = d - 13.5; // metres to the junction ahead, and to its stop line
-        const li = L[c.ax ? 1 : 0]; if (stop > -1.5 && li < 2 && (li === 0 || stop > c.v * 1.1) && stop < c.v * c.v / 5 + 14) vmax = Math.min(vmax, Math.max(0, stop * 0.7));
+        const li = c.x > Land.X0 ? 2 : L[c.ax ? 1 : 0]; if (stop > -1.5 && li < 2 && (li === 0 || stop > c.v * 1.1) && stop < c.v * c.v / 5 + 14) vmax = Math.min(vmax, Math.max(0, stop * 0.7));
         if (c.front) { const g = (c.front.o - c.o) * c.dir - 5.6; if (g < 26) vmax = Math.min(vmax, Math.max(0, c.front.v + (g - 2.5) * 0.7)); }
         if (d < 34 && !c.next) { // decide where to go before the junction
-          const at = J / B, k = c.dir > 0 ? at : at - 1, opt = [], R = this.rnd(); if (this.free(c.ax, c.ln, k)) opt.push(0); for (const s of [1, -1]) { const right = s < 0, h2 = c.ax ? [0, -s * c.dir] : [s * c.dir, 0]; const ax = !c.ax, dir = ax ? h2[0] : h2[1]; if ((right ? c.off > 3 : c.off < 3) && this.free(ax, at, dir > 0 ? c.ln : c.ln - 1)) opt.push(s); }
+          const at = Math.round(J / B), k = c.dir > 0 ? at : at - 1, opt = [], R = this.rnd(); if (this.free(c.ax, c.ln, k)) opt.push(0); for (const s of [1, -1]) { const right = s < 0, h2 = c.ax ? [0, -s * c.dir] : [s * c.dir, 0]; const ax = !c.ax, dir = ax ? h2[0] : h2[1]; if ((right ? c.off > 3 : c.off < 3) && this.free(ax, at, dir > 0 ? c.ln : c.ln - 1)) opt.push(s); }
           c.next = [opt.length ? (opt[0] === 0 && R < 0.68 ? 0 : opt[Math.floor(this.rnd() * opt.length)]) : 9]; }
         if (c.next && c.next[0] && d < 30) vmax = Math.min(vmax, 6 + Math.max(0, d - 10) * 0.5);
         if (c.next && d <= 9.5 && c.next[0]) { const s = c.next[0]; c.next = null; if (s === 9) { this.renew(c, P, true); continue; } // onto the arc
@@ -100,9 +103,9 @@ export class Streets extends Traffic {
       }
       if (close) for (const o of cars) { _a.subVectors(o.pos, c.pos); const z = _a.dot(c.f), x = Math.abs(_a.x * c.f.z - _a.z * c.f.x); if (z > 0 && z < 6 + c.v * 1.6 && x < 2.1 && Math.abs(_a.y) < 3) vmax = Math.min(vmax, Math.max(0, o.vel.dot(c.f) + (z - 7.5) * 0.7)); } // nobody drives into you
       c.brake = vmax < c.v - 0.8 || c.v < 0.4; c.v = Math.max(0, c.v + Math.max(-8 * dt, Math.min(2.6 * dt, vmax - c.v))); if (!c.turn) c.o += c.v * c.dir * dt; this.spot(c);
-      if (close) { c.f.set(Math.sin(c.y), 0, Math.cos(c.y)); c.pos.set(c.x, 0.55, c.z); c.vel.copy(c.f).multiplyScalar(c.v); c.q.setFromAxisAngle(UP, c.y); this.list.push(c); }
+      if (close) { c.f.set(Math.sin(c.y), 0, Math.cos(c.y)); c.pos.set(c.x, 0.55 + c.g, c.z); c.vel.copy(c.f).multiplyScalar(c.v); c.q.setFromAxisAngle(UP, c.y); if (c.up) c.q.multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), -c.up)); this.list.push(c); }
     }
-    for (const car of cars) if (car.pos.y < 6) for (const c of this.list) {
+    for (const car of cars) if (car.pos.y < 6 || car.pos.x > Land.X0) for (const c of this.list) {
       if (car.pos.distanceToSquared(c.pos) > 30 || !touch(car.pos, c.pos, car.fw(_b), c.f, T)) continue; const rv = _a.subVectors(c.vel, car.vel).dot(T.n); T.n.y *= 0.2; T.n.normalize(); car.pos.addScaledVector(T.n, -T.depth * 0.6); car.p0.addScaledVector(T.n, -T.depth * 0.6); if (rv >= 0) continue; const J = -rv, k = c.mass / (c.mass + car.mass);
       car.vel.addScaledVector(T.n, -J * k * 0.85); car.shock = 0.9; if (J > 1.5) { if (!c.hit) { c.hit = 0.001; c.turn = null; c.roll = 0; } c.vel.addScaledVector(T.n, J * (1 - k) * 1.5); c.vel.y = 0; c.vy = Math.min(5, J * 0.16); c.h += 0.01; c.wy = _c.crossVectors(c.f, T.n).y * (T.j || 1) * Math.min(4, J * 0.22); } onHit?.(car, c, J, T.n); if (car === me) c.seen = true;
     }

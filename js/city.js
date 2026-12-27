@@ -7,6 +7,7 @@ import { treeGeometry, leafMaterial, lampGeometry, signalGeometry, propMaterial,
 import { KINDS, kindOf, standIn, dress } from './fleet.js';
 import { SHAPES, capGeometries, glowMaterial, beaconMaterial, Landmarks } from './skyline.js';
 import { asphaltTex } from './track.js';
+import { REGION } from './land.js';
 import { setOcclusion, OCC_SIZE, U } from './env.js';
 import { Sight, shadowFirst, own, release } from './cull.js';
 
@@ -29,7 +30,7 @@ export class City {
     this.lots = new Uint8Array(4 * N * N * 4); const lt = new THREE.DataTexture(this.lots, 2 * N, 2 * N); this.plan(); lt.needsUpdate = true;
     const G = 26000, ground = new THREE.Mesh(new THREE.PlaneGeometry(G, G, 64, 64), groundMaterial(HALF, asphaltTex(), lt));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; ground.receiveShadow = true; this.group.add(ground); this.ground = ground; // just under street-level tracks so they always draw on top
-    this.hills();
+    this.hillA = this.hills();
     this.mats = { bld: facadeMaterial(), part: partMaterial(), metal: partMaterial({ roughness: 0.5, metalness: 0.5 }), ad: adMaterial(), prop: propMaterial(), glo: glowMaterial(), leaf: leafMaterial(), bark: new THREE.MeshStandardMaterial({ color: '#4a3d30', roughness: 0.95 }) };
     const bx = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     const trees = [11, 29, 53].map((s) => treeGeometry(s));
@@ -49,19 +50,21 @@ export class City {
     for (const x of A) for (const z of B) { P.push(x, -z, 0); N.push(0, 0, 1); T.push(x / 100, -z / 100); } for (let i = 0; i < A.length - 1; i++) for (let j = 0; j < n - 1; j++) { const x = (A[i] + A[i + 1]) / 2, z = (B[j] + B[j + 1]) / 2; if (L.some(([a, b, r]) => Math.abs(x - a) < r && Math.abs(z - b) < r)) continue; const q = i * n + j; I.push(q, q + 1, q + n, q + 1, q + n + 1, q + n); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); this.ground.geometry = g;
   }
-  hills() {
+  // free roam and the gangs' races have real hills in the west (land.js): the painted ones there make way
+  west(on) { if (this.westOn === on) return; this.westOn = on; if (on) this.hillB ||= this.hills((x, z) => { const d = Math.max(REGION.x0 - x, x - REGION.x1, REGION.z0 - z, z - REGION.z1); return x > 1000 ? THREE.MathUtils.smoothstep(d, 150, 1500) : 1; }); this.hillA.visible = !on; if (this.hillB) this.hillB.visible = on; }
+  hills(mask = null) {
     const A = 220, R = 26, pos = [], col = [], idx = [], c = new THREE.Color(), r = rng(9); const ph = Array.from({ length: 12 }, () => r() * 6.28);
     const nz = (a, d) => { let h = 0, s = 0; for (let k = 0; k < 6; k++) { const f = [3, 7, 13, 29, 61, 113][k], w = [1, 0.6, 0.5, 0.3, 0.16, 0.09][k]; h += w * (1 - Math.abs(Math.sin(a * f * 0.5 + ph[k] + d * (0.4 + k * 0.23)) * Math.cos(d * (0.3 + k * 0.21) + ph[k + 6] + a * k))); s += w; } return h / s; };
     for (let i = 0; i <= R; i++) for (let j = 0; j <= A; j++) {
       const a = (j / A) * Math.PI * 2, d = 4700 + 6800 * (i / R), x = Math.sin(a) * d, z = Math.cos(a) * d, t = i / R;
       const land = THREE.MathUtils.smoothstep(x, -3600, -1500), ramp = Math.pow(THREE.MathUtils.smoothstep(t, 0, 0.75), 1.3), n = nz(j === A ? 0 : a, t * 9);
-      const h = -6 + land * ramp * (90 + 900 * Math.pow(n, 2.6)); pos.push(x, h, z);
+      const h = (mask && mask(x, z) <= 0 ? -60 : -6) + land * ramp * (90 + 900 * Math.pow(n, 2.6)) * (mask ? mask(x, z) : 1); pos.push(x, h, z);
       const f = THREE.MathUtils.clamp((h - 330) / 330, 0, 1), v = 0.75 + 0.5 * nz(a * 3.1, t * 31); c.setRGB((0.045 + 0.14 * f) * v, (0.072 + 0.10 * f) * v, (0.032 + 0.085 * f) * v); col.push(c.r, c.g, c.b);
     }
     for (let i = 0; i < R; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + 1, e = a + A + 1, f = e + 1; idx.push(a, b, e, b, f, e); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
     if (g.attributes.normal.getY(400) < 0) { for (let i = 0; i < idx.length; i += 3) { const t = idx[i]; idx[i] = idx[i + 1]; idx[i + 1] = t; } g.setIndex(idx); g.computeVertexNormals(); }
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.7 })); m.castShadow = false; this.group.add(m);
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.7 })); m.castShadow = false; this.group.add(m); return m;
   }
   plan() { // decide what stands where, once
     const r = rng(1337), ra = rng(99), rs = rng(2718), rq = rng(31337), rk = rng(8128), B = this.blds = [], P = this.props = [];
@@ -139,8 +142,8 @@ export class City {
     else { if (b.shp === 2 || b.shp === 3) { p.push(['dome', x, y, z, W * 0.9, W * 0.32, L * 0.9, '#7e8c92']); top = y + W * 0.32; } for (let i = 0; i < 2; i++) { const e = 18 + r() * 24, ox = (i - 0.5) * W * 0.4; p.push(['metal', x + ox, y, z, 0.45, e, 0.45, '#c33b2e'], ['metal', x + ox, y + e * 0.55, z, 2.2, 0.3, 0.3, '#d9dcde']); top = Math.max(top, y + e); } }
     b.tip = top;
   }
-  makeSprawl(hit, solid) { // low districts beyond the grid, so the city fades out instead of stopping
-    const r = rng(777), L = []; for (let i = -30; i < 30; i++) for (let j = -30; j < 30; j++) { if (i >= -N && i < N && j >= -N && j < N) continue; const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz); if (d > 3000 || cx < -1650 || r() < 0.12 + d / 9000) continue; for (const s of r() < 0.5 ? [[0, 62]] : [[-19, 33], [19, 33]]) { const w = s[1] * (0.7 + r() * 0.3), l = 40 + r() * 28, h = 8 + r() * 16 + (r() < 0.07 ? 30 + r() * 40 : 0), x = cx + s[0], z = cz, st = [2, 3, 1, 6, 4][Math.floor(r() * 5)], b = { x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, y0: 0, h, st, sd: r(), c: pick2(r, PAL[st]) }; if (!hit(b.x0, b.x1, b.z0, b.z1, h, 1)) { L.push(b); solid.push(b); } } } return L;
+  makeSprawl(hit, solid, west) { // low districts beyond the grid, so the city fades out instead of stopping
+    const r = rng(777), L = []; for (let i = -30; i < 30; i++) for (let j = -30; j < 30; j++) { if (i >= -N && i < N && j >= -N && j < N) continue; const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz); if (d > 3000 || cx < -1650 || west && cx > REGION.x0 && cz > REGION.z0 && cz < REGION.z1 || r() < 0.12 + d / 9000) continue; for (const s of r() < 0.5 ? [[0, 62]] : [[-19, 33], [19, 33]]) { const w = s[1] * (0.7 + r() * 0.3), l = 40 + r() * 28, h = 8 + r() * 16 + (r() < 0.07 ? 30 + r() * 40 : 0), x = cx + s[0], z = cz, st = [2, 3, 1, 6, 4][Math.floor(r() * 5)], b = { x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, y0: 0, h, st, sd: r(), c: pick2(r, PAL[st]) }; if (!hit(b.x0, b.x1, b.z0, b.z1, h, 1)) { L.push(b); solid.push(b); } } } return L;
   }
   makeTraffic() { // cars that keep moving along the streets
     const r = rng(4242), list = [], per = KINDS.map(() => []);
@@ -157,8 +160,8 @@ export class City {
       if (c.n >= 150) continue;
       c.o += c.v * c.dir * dt; if (c.o > 1500) c.o -= 3000; else if (c.o < -1500) c.o += 3000; }
       const x = drv ? c.x : c.ax ? c.o : c.line, z = drv ? c.z : c.ax ? c.line : c.o; if (!drv && this.blocked && this.blocked.has((Math.round(x / 10)) * 10007 + Math.round(z / 10))) continue;
-      if (E && !E.sees(x, 1, z, 4) && !E.lights(x, 1, z)) continue; const y = drv ? c.y : c.ax ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI), m = M[cam && (cam.x - x) ** 2 + cam.y * cam.y + (cam.z - z) ** 2 < fine2 ? 0 : 1], a = m.instanceMatrix.array, o = m.count * 16;
-      a.fill(0, o, o + 16); a[o] = a[o + 10] = C(y); a[o + 2] = -S(y); a[o + 5] = 1; a[o + 8] = S(y); a[o + 12] = x; a[o + 13] = -0.05; a[o + 14] = z; a[o + 15] = 1; m.instanceColor.array.set(c.rgb, m.count * 3); m.count++; }
+      if (E && !E.sees(x, 1 + (drv && c.g || 0), z, 4) && !E.lights(x, 1, z)) continue; const y = drv ? c.y : c.ax ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI), m = M[cam && (cam.x - x) ** 2 + cam.y * cam.y + (cam.z - z) ** 2 < fine2 ? 0 : 1], a = m.instanceMatrix.array, o = m.count * 16;
+      a.fill(0, o, o + 16); a[o] = a[o + 10] = C(y); a[o + 2] = -S(y); a[o + 5] = 1; a[o + 8] = S(y); a[o + 12] = x; a[o + 13] = (drv && c.g || 0) - 0.05; a[o + 14] = z; a[o + 15] = 1; m.instanceColor.array.set(c.rgb, m.count * 3); m.count++; }
       for (const m of M) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; });
     this.marks.update(dt); if (!cam) return;
     for (const t of this.tiles) { const d = Math.hypot(cam.x - t.x, cam.y * 1.2, cam.z - t.z) - TILE * 0.7; t.parts.visible = t.far || d < this.near * 1.2; }
@@ -210,7 +213,7 @@ export class City {
     { let n = 0; for (const b of this.blds) { if (!lm0.blocks.has(b.bl)) place(b); if (++n % 150 === 0) yield; } }
     for (const b of kept) if (b.tip) tips.push((b.x0 + b.x1) / 2, b.tip + 0.8, (b.z0 + b.z1) / 2);
     let bcn; { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tips, 3)); bcn = new THREE.Points(g, this.bcnM ||= beaconMaterial()); bcn.frustumCulled = false; bcn.renderOrder = 5; }
-    yield; const spr = this.makeSprawl(hit, solid); let np = 0;
+    yield; const spr = this.makeSprawl(hit, solid, !!keep?.west || !!path?.track.west); let np = 0;
     for (const p of this.props) { if (++np % 2500 === 0) yield; if (p.bl != null && lm0.blocks.has(p.bl) || keep?.clear(p.x, p.z, p.k)) continue; const e = p.k === 'tree' ? 2.2 * p.s : p.k === 'signal' ? 3 : 0.8; if (hit(p.x - e, p.x + e, p.z - e, p.z + e, p.k === 'tree' ? 8 : 6)) continue;
       if (p.k === 'tree') { put(S, 'trunk' + p.v, p); put(S, 'leaf' + p.v, p); } else put(S, p.k, p);
       if (p.solid) { const c = Math.abs(Math.cos(p.y)) > 0.7, hw = c ? 0.92 : 2.3, hl = c ? 2.3 : 0.92; solid.push({ x0: p.x - hw, x1: p.x + hw, z0: p.z - hl, z1: p.z + hl, h: 1.35 }); } }

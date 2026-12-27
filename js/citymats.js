@@ -32,13 +32,13 @@ function signTex() { // invented shop names
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
-const COMMON = `
+export const COMMON = `
   uniform sampler2D uNoise;
   float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
   float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float bx(float x, float a, float b, float w) { return clamp((x - a) / w + 0.5, 0.0, 1.0) - clamp((x - b) / w + 0.5, 0.0, 1.0); }`;
 // normal mapping from a height in metres worked out in the shader (mortar, joints, sills, grain): tilts the normal down its slope
-const BUMP = `
+export const BUMP = `
   vec3 bumpH(vec3 n, float h) { vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), a = cross(sy, n), b = cross(n, sx); float d = dot(sx, a); vec3 g = sign(d) * (dFdx(h) * a + dFdy(h) * b); g *= min(1.0, 1.3 * abs(d) / max(length(g), 1e-9)); return abs(d) < 1e-12 ? n : normalize(abs(d) * n - g); }`;
 
 export function facadeMaterial() {
