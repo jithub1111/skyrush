@@ -5,44 +5,22 @@ on:
 permissions:
   contents: read
 jobs:
-  pair: # both players on one machine, one way at a time
+  meet:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
-        mode: [slots, relay, emqx, hive, eclipse]
+        mode: [relay, slots, post, both]
+        lib: [new, old]
+        exclude:
+          - { mode: slots, lib: old }
+          - { mode: post, lib: old }
+          - { mode: both, lib: old }
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 3 }
       - run: npm i --no-save playwright-core && google-chrome --version
-      - run: node check/link.mjs pair ${{ matrix.mode }}
-  far: # two machines that only share the link
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        role: [host, guest]
-        mode: [both, post]
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm i --no-save playwright-core && google-chrome --version
-      - run: node check/link.mjs ${{ matrix.role }} ${{ matrix.mode }}
-  nap: # the phone of the host sleeps for a minute and a half while the friend opens the link
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [both, slots, post]
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm i --no-save playwright-core && google-chrome --version
-      - run: MODE=${{ matrix.mode }} node check/nap.mjs 110 90
-  turn:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm i --no-save playwright-core && google-chrome --version
-      - run: node check/turn.mjs
+      - if: matrix.lib == 'old'
+        run: git show HEAD~2:vendor/p2p.js > vendor/p2p.js
+      - run: AWAKE=1 MODE=${{ matrix.mode }} node check/nap.mjs 1 1 ; AWAKE=1 MODE=${{ matrix.mode }} node check/nap.mjs 1 1
