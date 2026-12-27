@@ -2,8 +2,7 @@
 // (tools/homes: Blender, real bounced light). What travels is the shape and two pictures per house, the light of its own lamps and how much sky
 // every spot sees; the sun, the street and the headlights of free roam do the rest. A house is fetched when you come near and let go behind you.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { unpack } from './unpack.js';
+import { model } from './unpack.js';
 import { noiseTex } from './citymats.js';
 
 const DIR = './models/homes/', PHONE = matchMedia('(pointer:coarse)').matches;
@@ -91,7 +90,7 @@ export class Estates {
   light(l, tag) { return new THREE.TextureLoader().loadAsync(`${DIR}${l.h.id}_${tag}.webp`).then((t) => { t.colorSpace = tag === 'lamp' ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.flipY = false; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.channel = 1; this.queue.push(() => this.x.renderer.initTexture(t)); return t; }); }
   fetch(l) {
     l.state = 1; const key = (l.key = {}); const old = () => l.key !== key;
-    Promise.all([this.prepare(), fetch(`${DIR}${l.h.id}.json`).then((r) => { if (!r.ok) throw new Error(l.h.id + ' ' + r.status); return r.json(); }).then(unpack).then((g) => new GLTFLoader().parseAsync(g, DIR)), this.light(l, 'lamp'), this.light(l, 'sky')]).then(([plans, g, lamp, sky]) => {
+    Promise.all([this.prepare(), fetch(`${DIR}${l.h.id}.json`).then((r) => { if (!r.ok) throw new Error(l.h.id + ' ' + r.status); return r.json(); }).then((j) => model(j, DIR)), this.light(l, 'lamp'), this.light(l, 'sky')]).then(([plans, g, lamp, sky]) => {
       if (old()) { lamp.dispose(); sky.dispose(); g.scene.traverse((o) => o.geometry?.dispose()); return; } l.lamp = lamp; l.sky = sky; l.plan = plans[l.h.id]; l.mats = {}; const list = []; g.scene.traverse((o) => { if (o.isMesh) list.push(o); });
       l.nodes = {}; const [a, b] = l.plan.marks.gate, piv = { gateL: a, gateR: b }; const ready = []; for (const o of list) this.queue.push(() => { if (old()) return; const [node, name] = (o.userData.name || o.name).split('|'); const n = (l.nodes[node] ||= new THREE.Group()), q = piv[node]; if (!n.parent) { l.g.add(n); if (q) n.position.set(...q); } if (q) o.position.set(-q[0], -q[1], -q[2]); else o.position.set(0, 0, 0); if (name === 'pane') this.windows(o.geometry); o.material = this.surface(l, name); o.castShadow = !THIN.test(name); o.receiveShadow = !o.material.transparent; if (o.material.transparent) o.renderOrder = name === 'water' ? 3 : 4; o.visible = false; ready.push(o); n.add(o); });
       this.queue.push(() => { if (old()) return; this.extras(l); l.g.traverse((o) => { o.updateMatrix(); }); l.g.updateMatrixWorld(true); l.state = 2; const go = () => { if (old()) return; l.state = 3; for (const o of ready) this.queue.push(() => { o.visible = true; }); this.queue.push(() => { if (!old()) this.x.shadows(); }); }; const R = this.x.renderer; for (const o of ready) o.visible = true; const vis = l.g.visible; l.g.visible = true; const p = R.compileAsync ? R.compileAsync(l.g, this.x.camera, this.x.scene) : Promise.resolve(R.compile(l.g, this.x.camera, this.x.scene)); l.g.visible = vis; for (const o of ready) o.visible = false; Promise.all([p, ...Object.values(this.pics).map((q) => q.job)]).then(go, go); });

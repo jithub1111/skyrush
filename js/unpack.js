@@ -1,5 +1,18 @@
 // Car models travel small: positions, normals and texture coordinates as short whole numbers, delta coded, split into byte planes
 // and deflated (tools/pack.py makes them). This turns one back into an ordinary GLB, held in memory only.
+import { Texture } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+// a packed file as a scene. The pictures of a car stand in the file itself (tools/pics.py) and are decoded from memory
+export async function model(j, dir) {
+  const P = j.x_pics; delete j.x_pics; const L = new GLTFLoader(); if (P) for (const im of j.images) if (im.x != null) im.bufferView = 'pic' + im.x; // the loader tells textures apart by this
+  if (P) L.register((parser) => { const load = parser.loadImageSource.bind(parser), done = {};
+    parser.loadImageSource = (i, loader) => { const im = parser.json.images[i]; if (im.x == null) return load(i, loader); return done[i] ? done[i].then((t) => t.clone()) : (done[i] = decode(P[im.x], im.mimeType).then((q) => { const t = new Texture(q); t.needsUpdate = true; t.userData.mimeType = im.mimeType; return t; })); }; return { name: 'pictures_inside' }; });
+  return L.parseAsync(await unpack(j), dir);
+}
+async function decode(text, type) {
+  const b = new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))], { type }); if (window.createImageBitmap) try { return await window.createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); } catch { /* an older browser: as an ordinary picture */ }
+  const im = new Image(); im.src = `data:${type};base64,${text}`; await im.decode(); return im;
+}
 export async function unpack(j) { // j: glTF JSON with x_pack; returns an ArrayBuffer
   const { g: groups, z } = j.x_pack; delete j.x_pack; const zip = Uint8Array.from(atob(z), (c) => c.charCodeAt(0));
   const d = new Uint8Array(await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); let o = 0;

@@ -2,8 +2,7 @@
 // It was built and lit offline (tools/house: Blender, real bounced light); what travels is the shape, the light as a picture, and the
 // surfaces, so stone, wood, leather and lamps can all be changed here while the light stays right. The floor is a true mirror.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { unpack } from './unpack.js';
+import { model } from './unpack.js';
 import { noiseTex } from './citymats.js';
 import { CARS, buildCarMesh, loadLite, loadCarModel, modelReady, carLevel } from './cars.js';
 
@@ -65,12 +64,12 @@ export class House {
   // ---------- fetching ----------
   prepare() {
     if (this.job) return this.job;
-    const get = (n) => fetch(DIR + n).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); }), part = (n) => get(n + '.json').then(unpack).then((g) => new GLTFLoader().parseAsync(g, DIR));
+    const get = (n) => fetch(DIR + n).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); }), part = (n) => get(n + '.json').then((j) => model(j, DIR));
     return (this.job = Promise.all([get('plan.json'), part('hall'), part('out'), part('lift'), this.pic('lift_main', 0, 1), this.pic('hall_main', 0, 1), this.pic('hall_led', 0, 1), this.pic('out_main', 0, 1), ...['nero', 'calacatta', 'travertine', 'walnut'].map((n) => this.pic('tex/' + n))]).then(([plan, hall, out, lift]) => { this.plan = plan; this.build(hall.scene, out.scene, lift.scene); this.ready = true; this.setLook(this.look); this.capture(); if (this.car) this.dressCar(this.car); for (const s of this.side) if (s.mesh) this.dressCar(s.mesh); if (this.want) this.show(this.car, true); this.onready?.(); }).catch((e) => { this.job = null; console.warn('the house could not load', e); throw e; }));
   }
   prepareUp() { // the rooms upstairs come after the garage, or when the lift is called
     if (this.jobUp) return this.jobUp;
-    return (this.jobUp = this.prepare().then(() => Promise.all([fetch(DIR + 'suite.json').then((r) => { if (!r.ok) throw new Error('suite ' + r.status); return r.json(); }).then(unpack).then((g) => new GLTFLoader().parseAsync(g, DIR)), this.pic('suite_main', 0, 1), this.pic('suite_led', 0, 1), this.pic('tex/art'), this.pic('tex/calacatta')])).then(([g]) => { this.raise('suite', g.scene); this.hole('suiteR|brass', 16.94, 16.99, UP - 0.1, UP + 2.52, -8.88, -7.22); this.openings(['suiteR|wallA']); this.suite = true; this.flames(this.plan.suite.marks.fire2, 'suiteR'); this.setLevel(this.level); this.setLook(this.look); this.capture(); }).catch((e) => { this.jobUp = null; console.warn('upstairs could not load', e); throw e; }));
+    return (this.jobUp = this.prepare().then(() => Promise.all([fetch(DIR + 'suite.json').then((r) => { if (!r.ok) throw new Error('suite ' + r.status); return r.json(); }).then((j) => model(j, DIR)), this.pic('suite_main', 0, 1), this.pic('suite_led', 0, 1), this.pic('tex/art'), this.pic('tex/calacatta')])).then(([g]) => { this.raise('suite', g.scene); this.hole('suiteR|brass', 16.94, 16.99, UP - 0.1, UP + 2.52, -8.88, -7.22); this.openings(['suiteR|wallA']); this.suite = true; this.flames(this.plan.suite.marks.fire2, 'suiteR'); this.setLevel(this.level); this.setLook(this.look); this.capture(); }).catch((e) => { this.jobUp = null; console.warn('upstairs could not load', e); throw e; }));
   }
   setLevel(n) { // which floor you are on: only that one is drawn
     this.level = n; const N = this.nodes, on = (k, v) => N[k] && (N[k].visible = v); for (const k of ['room', 'door', 'up']) on(k, !n); for (const k of ['suiteL', 'suiteR']) on(k, !!n); for (const f of this.floors) f.visible = f.userData.level === n; for (const s of this.side) if (s.mesh) s.mesh.visible = n === (s.top ? 2 : 0); const S = this.stop; this.cab.position.set(S.x, this.y0, S.z); this.cab.rotation.y = S.yaw; for (const m of this.lit) if (m.userData.zone === 'doors') m.envMap = this.envOf('doors'); else if (m.userData.zone === 'lift') m.envMapRotation.y = S.yaw;

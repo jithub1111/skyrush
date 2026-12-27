@@ -2,8 +2,7 @@
 // Bodies are lofted from smooth cross-sections (superellipses) with cut wheel arches,
 // a glass greenhouse with body-coloured roof and pillars, detailed wheels and lights.
 import * as THREE from 'three';
-import { unpack } from './unpack.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { model } from './unpack.js';
 
 const base = { rest: 0.3, sag: 0.45, anchorY: -0.05, steer: 0.62, brake: 1.25, drag: 0.42 };
 // a plain body in the right size, only seen while a detailed model loads
@@ -111,10 +110,8 @@ export function loadCarModel(car, onProgress) {
   if (!car.model) return Promise.resolve(null);
   const m = MODELS[car.model.url] || (MODELS[car.model.url] = {}); m.used = ++clock;
   if (m.scene) return Promise.resolve(m.scene);
-  // geometry travels packed inside the glTF JSON (see unpack.js), with the pictures beside it
-  if (!m.promise) m.promise = fetch(car.model.url).then((r) => { if (!r.ok) throw new Error('model ' + r.status); return r.json(); }).then(unpack).then((glb) => {
-    return new GLTFLoader().parseAsync(glb, car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1));
-  }).then((g) => { m.scene = levels(g.scene); trim(); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
+  // geometry travels packed inside the glTF JSON (see unpack.js), together with the pictures
+  if (!m.promise) m.promise = fetch(car.model.url).then((r) => { if (!r.ok) throw new Error('model ' + r.status); return r.json(); }).then((j) => model(j, car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1))).then((g) => { m.scene = levels(g.scene); trim(); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
   return m.promise;
 }
 // A light copy of every car (tools/lite.mjs: same shape and colours, no pictures, about 100 KB) stands in until the full one is there. They are never let go.
@@ -122,7 +119,7 @@ const LITE = {}; const liteUrl = (car) => car.model.url.slice(0, car.model.url.l
 export const liteReady = (car) => !!LITE[car.id]?.scene;
 export function loadLite(car) {
   const m = LITE[car.id] ||= {}; if (m.scene || !car.model) return Promise.resolve(m.scene);
-  return m.promise ||= fetch(liteUrl(car)).then((r) => { if (!r.ok) throw new Error('light model ' + r.status); return r.json(); }).then(unpack).then((glb) => new GLTFLoader().parseAsync(glb, car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1))).then((g) => (m.scene = levels(g.scene))).catch((e) => { m.promise = null; throw e; });
+  return m.promise ||= fetch(liteUrl(car)).then((r) => { if (!r.ok) throw new Error('light model ' + r.status); return r.json(); }).then((j) => model(j, car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1))).then((g) => (m.scene = levels(g.scene))).catch((e) => { m.promise = null; throw e; });
 }
 // A model file holds every piece at several levels of detail (tools/merge.mjs): 0 as modelled, 1 a few millimetres coarser, 2 and 3 for a
 // car well down the road, where all the small plain pieces of a part are one, with their colours in the corners. Hang them on the piece they stand for.
