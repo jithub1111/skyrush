@@ -12,7 +12,7 @@ export const PEOPLE = [['leo', 'Leo', 'm', 'm_tee'], ['dre', 'Dre', 'm', 'm_deni
 export const FITS = [['m_tee', 'T-shirt and jeans'], ['m_denim', 'Denim jacket'], ['m_hoodie', 'Hoodie'], ['m_summer', 'Summer outfit'], ['m_shirt', 'Blue shirt'], ['m_track', 'Tracksuit'], ['m_sport', 'Basketball kit'], ['m_suit', 'Black suit'], ['m_navy', 'Navy suit'], ['m_white', 'White shirt'], ['m_swim', 'Swim trunks'], ['m_board', 'Board shorts'], ['m_short', 'Striped swim shorts'], ['m_surf', 'Surf set'],
   ['f_tee', 'T-shirt and jeans'], ['f_leather', 'Leather jacket'], ['f_green', 'Green top'], ['f_shorts', 'Hoodie and shorts'], ['f_skirt', 'Sweater and skirt'], ['f_summer', 'Summer outfit'], ['f_party', 'Party dress'], ['f_suit', 'Dark suit'], ['f_red', 'Red jacket'], ['f_sport', 'Sports top'], ['f_swim', 'Swimsuit'], ['f_racer', 'Sport swimsuit'], ['f_two', 'Sporty two-piece'], ['f_bikini', 'Bikini'], ['f_high', 'High-waist two-piece'], ['f_surf', 'Surf set'], ['f_wrap', 'Bikini and wrap']].map(([id, name]) => ({ id, name, g: id[0], swim: !!SETS[id] || id === 'm_swim', sets: SETS[id] }));
 const BOW = [['Spine', 0.33], ['Spine1', 0.33], ['Spine2', 0.33]], BACK = [['Pelvis', 0.55], ['Spine', 0.2], ['Spine1', 0.15], ['Spine2', 0.1], ['Neck', -0.4], ['Head', -0.35]];
-const LOOPS = { walk: 1, stroll: 1, run: 1, idle: 1, look: 1, sit: 1, hold: 1 };
+const LOOPS = { walk: 1, stroll: 1, run: 1, idle: 1, look: 1, sit: 1, hold: 1, breast: 1, crawl: 1, back: 1 };
 
 const shots = async (d) => Object.fromEntries(await Promise.all(Object.entries(d.pics).map(async ([k, p]) => [k, await picture(p, k.endsWith('_n'))])));
 const outfit = async (id, set = 0) => { const o = await get(id), d = o.base ? await get(o.base) : o; return { id, set, d, over: o.base ? o : null, pics: await shots(d) }; };
@@ -27,12 +27,17 @@ export class Person {
     this.U = { uKc: { value: new THREE.Color(1, 0.9, 0.78) }, uKa: { value: 1 }, uRim: { value: new THREE.Color(0.2, 0.25, 0.35) }, uTone: { value: new V3(1, 1, 1) }, uSway: { value: new V3() }, uFit: { value: new THREE.Vector2(1, 1) }, uWet: { value: new THREE.Vector2(0, 0) }, uHy: { value: new THREE.Vector2(d.lo[1] + d.sz[1] * 0.25, d.lo[1] + d.sz[1] * 0.72) } };
     this.headMats = headMats({ ...d, g: who.g }, pics, this.U, !matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory || 4) > 4); this.mold = new Mold(d.bones, d.inv, who.g); this.build = build || null; this.wear(fit);
     this.mix = new THREE.AnimationMixer(rig); this.act = {}; this.sp = {};
+    this.teach(mv);
+    this.arm = { w: 0, t: 0, d: 0, s: 0 }; this.w = {}; this.want = {}; this.play('idle', 0); this.ik = {}; this.v = 0; this.mix.update(0);
+  }
+  teach(mv) { // recordings, made into moves of this skeleton
+    const d = this.d;
     for (const [k, c] of Object.entries(mv)) {
       const q = raw(c.q, Int16Array), T = Float32Array.from({ length: c.n }, (_, i) => i / (c.n - 1) * c.dur), tr = c.names.map((nm, i) => new THREE.QuaternionKeyframeTrack(nm + '.quaternion', T, Float32Array.from(q.subarray(i * c.n * 4, (i + 1) * c.n * 4), (v) => v / 32767))); tr.push(new THREE.VectorKeyframeTrack(d.bones[0].n + '.position', T, k === 'sit' || k === 'up' ? c.r.map((v, i) => (i % 3 === 2 ? v - 46 : v)) : c.r)); // sitting and getting up go on where sitting down ended: 46 cm behind the feet
       const a = (this.act[k] = this.mix.clipAction(new THREE.AnimationClip(k, c.dur, tr))); this.sp[k] = c.sp; if (!LOOPS[k]) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } a.enabled = true; a.setEffectiveWeight(0);
     }
-    this.arm = { w: 0, t: 0, d: 0, s: 0 }; this.w = {}; this.want = {}; this.play('idle', 0); this.ik = {}; this.v = 0; this.mix.update(0);
   }
+  async swims() { if (this.act.breast) return; this.teach(await get('swim_' + this.who.g)); } // strokes: CMU motion capture database, made to fit by tools/people/strokes.py
   wear(fit) { // puts the head on these clothes
     const part = (g, mats) => { const m = new THREE.SkinnedMesh(g, mats); m.frustumCulled = false; this.rig.add(m); m.bind(this.skel, new THREE.Matrix4()); return m; }, old = this.parts; this.fit = fit.id; this.set = fit.set; this.dark = null; const o = fit.d, t = this.d.tone.map((v, i) => Math.min(1.6, Math.max(0.02, v / o.tone[i]))); this.U.uTone.value.set(...t);
     const hg = headMesh(this.d, fit.over ? fit.over.base : fit.id), bg = bodyMesh(o, fit.over); if (this.headMats.length > 2) hg.addGroup(hg.groups[1].start, hg.groups[1].count, 2); this.parts = [part(hg, this.headMats), part(bg, [bodyMat(o, fit.pics, this.U, bg.userData.cm)])]; this.mats = [...this.headMats, ...this.parts[1].material]; if (fit.over) { this.cloth = part(garment(fit.over), [swimMat(fit.id, fit.set, this.U)]); this.parts.push(this.cloth); this.mats.push(...this.cloth.material); } else this.cloth = null;
