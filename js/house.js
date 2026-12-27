@@ -2,6 +2,7 @@
 // It was built and lit offline (tools/house: Blender, real bounced light); what travels is the shape, the light as a picture, and the
 // surfaces, so stone, wood, leather and lamps can all be changed here while the light stays right. The floor is a true mirror.
 import * as THREE from 'three';
+import { even } from './env.js';
 import { model } from './unpack.js';
 import { View } from './view.js';
 import { CAST, castU } from './cast.js';
@@ -12,7 +13,7 @@ const V3 = THREE.Vector3, DIR = './models/house/', EYE = [0, 0.95, 0.4];
 export const UP = 5.35, TOP = 9.1; // the floor of the rooms upstairs, and the roof
 // the lift on every floor: the middle of its doorway and the way it looks
 const STOPS = [{ x: 13, z: -10.5, yaw: 0 }, { x: 16.98, z: -8.05, yaw: -Math.PI / 2 }, { x: 13.0, z: 7.6, yaw: -Math.PI / 2 }];
-const ROOM = { hall: [17, 5, 10.5, -17, 0, -10.5, EYE], suiteR: [17, UP + 3.35, 10.5, -6.8, UP, -10.5, [2.4, UP + 1.5, 1.2]], suiteL: [-7.2, UP + 3.35, 10.5, -17, UP, -10.5, [-10.4, UP + 1.5, -1.2]] }; // walls and the place the reflections are taken from
+const OPEN = [1e5, 1e5, 1e5, -1e5, -1e5, -1e5, [0, 0, 0]], ROOM = { hall: [17, 5, 10.5, -17, 0, -10.5, EYE], suiteR: [17, UP + 3.35, 10.5, -6.8, UP, -10.5, [2.4, UP + 1.5, 1.2]], suiteL: [-7.2, UP + 3.35, 10.5, -17, UP, -10.5, [-10.4, UP + 1.5, -1.2]] }; // walls and the place the reflections are taken from
 const PHONE = matchMedia('(pointer:coarse)').matches;
 // surfaces to choose from. pic: picture, k: metres it spans, r: roughness, pat: how a floor is laid (0 slabs, 1 herringbone, 2 chequered, 3 seamless), s: slab size
 export const FLOORS = {
@@ -44,7 +45,9 @@ float under(vec3 p) { if (uBp.w < 0.01 || p.y > 0.2) return 1.0; vec2 q = p.xz -
 const COMMON = /* glsl */`
 uniform sampler2D uD; uniform float uLr, uDr, uT; uniform vec3 uLed, uTone, uG; vec3 gP; // gP: this point in the house
 ${BEAM}
-`, v3 = (a) => `vec3(${a.map((v) => v.toFixed(2)).join(', ')})`, boxed = (r) => `vec3 boxed(vec3 p, vec3 d) { vec3 a = (${v3(r.slice(0, 3))} - p) / d, b = (${v3(r.slice(3, 6))} - p) / d, m = max(a, b); return p + d * max(min(min(m.x, m.y), m.z), 0.0) - ${v3(r[6])}; }\n`;
+`, BOXED = `uniform vec3 uBox[3]; vec3 boxed(vec3 p, vec3 d) { vec3 a = (uBox[0] - p) / d, b = (uBox[1] - p) / d, m = max(a, b); return p + d * max(min(min(m.x, m.y), m.z), 0.0) - uBox[2]; }\n`, corners = (r) => [new THREE.Vector3(...r.slice(0, 3)), new THREE.Vector3(...r.slice(3, 6)), new THREE.Vector3(...r[6])];
+// The house carries its light in pictures, so its surfaces leave out sun and shadow maps. That makes their programs a good deal shorter to prepare.
+const UNLIT = THREE.ShaderChunk.lights_fragment_begin.replace(/#if \( NUM_(DIR|SPOT|POINT|RECT_AREA)_LIGHTS > 0 \)/g, '#if ( 0 > 0 )');
 
 // a shape without what lies inside the boxes [low corner, high corner]: triangles that cross a side are split there
 function without(g, boxes) {
@@ -57,9 +60,12 @@ function without(g, boxes) {
   const h = new THREE.BufferGeometry(); A.forEach(([name, a], k) => { const s = a.itemSize, t = new Float32Array(n * s); for (let v = 0; v < n0; v++) for (let c = 0; c < s; c++) t[v * s + c] = a.getComponent(v, c); t.set(add[k], n0 * s); h.setAttribute(name, new THREE.BufferAttribute(t, s)); }); h.setIndex(idx); h.boundingSphere = g.boundingSphere; return h;
 }
 
+// The room on its own, for its reflection pictures: with two dark lamps in place of sun and sky light, so the surfaces need no second set of programs.
+function roomScene() { const s = new THREE.Scene(); for (let i = 0; i < 2; i++) { const l = new THREE.DirectionalLight('#000', 0); l.castShadow = true; l.shadow.autoUpdate = false; s.add(l, l.target); } return s; }
+const dots = {}; function plain(slot) { const n = slot === 'normalMap'; if (dots[slot]) return dots[slot]; const t = (dots[slot] = new THREE.DataTexture(new Uint8Array(n ? [128, 128, 255, 255] : [255, 255, 255, 255]), 1, 1)); if (slot === 'map') t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; }
 export class House {
   constructor(scene, env, pos) {
-    this.scene = scene; this.pmrem = env.pmrem; this.pos = pos; this.group = new THREE.Group(); this.group.position.copy(pos); this.group.visible = false; scene.add(this.group);
+    this.scene = scene; this.pmrem = env.pmrem; this.renderer = env.renderer; this.blank = env.blank; this.pos = pos; this.group = new THREE.Group(); this.group.position.copy(pos); this.group.visible = false; scene.add(this.group);
     this.uG = { value: pos.clone() }; this.uCars = { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }; this.uCars.value[0].set(0, 0, 1, 2.3); this.uT = { value: 0 }; this.uB = { uBp: { value: new THREE.Vector4() }, uBd: { value: new THREE.Vector4(0, 0, 1, 0) }, uCb: { value: new THREE.Vector4(0, 0, 1, 0) }, uFt: { value: [new V3(), new V3(), new V3()] }, uFy: { value: 0 }, ...castU }; this.uLed = { value: lin(LOOK.led) }; this.uTone = { value: lin(LOOK.light) }; this.uTone2 = { value: lin(LOOK.light) };
     this.mats = {}; this.lit = []; this.nodes = {}; this.side = []; this.look = { ...LOOK }; this.t = 0; this.door = 0; this.gate = 0; this.env = null; this.ready = false; this.floorU = null; this.level = 0; this.suite = false; this.fires = []; this.floors = []; this.top = false; this.roofCars = [];
     this.cab = new THREE.Group(); this.group.add(this.cab); this.lift = this.liftK = 0; this.riding = false; this.cabYaw = 0;
@@ -67,19 +73,22 @@ export class House {
   // ---------- fetching ----------
   prepare() {
     if (this.job) return this.job;
-    const get = (n) => fetch(DIR + n, this.fresh ? { cache: 'reload' } : {}).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); }), part = (n) => get(n + '.json').then((j) => model(j, DIR));
-    return (this.job = Promise.all([get('plan.json'), part('hall'), part('out'), part('lift'), this.pic('lift_main', 0, 1), this.pic('hall_main', 0, 1), this.pic('hall_led', 0, 1), this.pic('out_main', 0, 1), ...['nero', 'calacatta', 'travertine', 'walnut'].map((n) => this.pic('tex/' + n))]).then(([plan, hall, out, lift]) => { for (const k of ['hall', 'out', 'lift', 'suite', 'roof']) if (!plan.light[k]) throw new Error('an old plan, without ' + k); this.plan = plan; this.build(hall.scene, out.scene, lift.scene); this.ready = true; this.setLook(this.look); this.capture(); if (this.car) this.dressCar(this.car); for (const s of this.side) if (s.mesh) this.dressCar(s.mesh); if (this.want) this.show(this.car, true); this.onready?.(); }).catch((e) => { this.job = null; this.fresh = true; this.empty(); console.warn('the house could not load', e); throw e; }));
+    const get = (n) => fetch(DIR + n, this.fresh ? { cache: 'reload' } : {}).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); }), part = (n) => model(DIR + n + '.json', this.fresh);
+    return (this.job = Promise.all([get('plan.json'), part('hall'), part('out'), part('lift'), this.pic('lift_main', 0, 1), this.pic('hall_main', 0, 1), this.pic('hall_led', 0, 1), this.pic('out_main', 0, 1), ...['nero', 'calacatta', 'travertine', 'walnut'].map((n) => this.pic('tex/' + n))]).then(([plan, hall, out, lift]) => { for (const k of ['hall', 'out', 'lift', 'suite', 'roof']) if (!plan.light[k]) throw new Error('an old plan, without ' + k); this.plan = plan; this.build(hall.scene, out.scene, lift.scene); return this.warm(); }).then(() => { this.ready = true; this.setLook(this.look); this.capture(); if (this.car) this.dressCar(this.car); for (const s of this.side) if (s.mesh) this.dressCar(s.mesh); if (this.want) this.show(this.car, true); this.onready?.(); }).catch((e) => { this.job = null; this.fresh = true; this.empty(); console.warn('the house could not load', e); throw e; }));
+  }
+  warm() { // the programs of all surfaces, prepared beside the game before the first picture of the room needs them
+    const s = roomScene(), rt = this.renderer.getRenderTarget(); s.fog = this.scene.fog; this.warmT ||= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); this.renderer.setRenderTarget(this.warmT); const done = this.renderer.compileAsync(this.group, new THREE.PerspectiveCamera(), s); this.renderer.setRenderTarget(rt); return done;
   }
   empty() { // back to nothing after a load that failed half way, so the next try starts clean
     this.ready = false; this.group.clear(); this.cab.clear(); this.group.add(this.cab); this.group.removeFromParent(); this.scene.add(this.group); this.group.position.copy(this.pos); this.uG.value.copy(this.pos); this.group.visible = false; this.mats = {}; this.lit = []; this.nodes = {}; this.side = []; this.fires = []; this.floors = []; this.floorU = this.plan = this.env = this.carEnv = null;
   }
   prepareUp() { // the rooms upstairs come after the garage, or when the lift is called
     if (this.jobUp) return this.jobUp;
-    return (this.jobUp = this.prepare().then(() => Promise.all([fetch(DIR + 'suite.json').then((r) => { if (!r.ok) throw new Error('suite ' + r.status); return r.json(); }).then((j) => model(j, DIR)), this.pic('suite_main', 0, 1), this.pic('suite_led', 0, 1), this.pic('tex/art'), this.pic('tex/calacatta')])).then(([g]) => { this.raise('suite', g.scene); this.hole('suiteR|brass', 16.94, 16.99, UP - 0.1, UP + 2.52, -8.88, -7.22); this.openings(['suiteR|wallA']); this.suite = true; this.flames(this.plan.suite.marks.fire2, 'suiteR'); this.setLevel(this.level); this.setLook(this.look); this.capture(); }).catch((e) => { this.jobUp = null; console.warn('upstairs could not load', e); throw e; }));
+    return (this.jobUp = this.prepare().then(() => Promise.all([model(DIR + 'suite.json'), this.pic('suite_main', 0, 1), this.pic('suite_led', 0, 1), this.pic('tex/art'), this.pic('tex/calacatta')])).then(([g]) => { this.raise('suite', g.scene); this.hole('suiteR|brass', 16.94, 16.99, UP - 0.1, UP + 2.52, -8.88, -7.22); this.openings(['suiteR|wallA']); this.suite = true; this.flames(this.plan.suite.marks.fire2, 'suiteR'); this.setLevel(this.level); this.setLook(this.look); this.capture(); }).catch((e) => { this.jobUp = null; console.warn('upstairs could not load', e); throw e; }));
   }
   prepareTop() { // the roof comes when somebody goes up there
     if (this.jobTop) return this.jobTop;
-    return (this.jobTop = this.prepare().then(() => Promise.all([fetch(DIR + 'roof.json').then((r) => { if (!r.ok) throw new Error('roof ' + r.status); return r.json(); }).then((j) => model(j, DIR)), this.pic('roof_main', 0, 1), this.pic('roof_led', 0, 1), ...['pavers', 'oak', 'leaves', 'calacatta'].map((n) => this.pic('tex/' + n))])).then(([g]) => { this.raise('roof', g.scene); this.nodes.roof.position.y = TOP; this.top = true; this.flames(this.plan.roof.marks.fire, 'roof'); this.setLevel(this.level); this.setLook(this.look); this.capture(); }).catch((e) => { this.jobTop = null; console.warn('the roof could not load', e); throw e; }));
+    return (this.jobTop = this.prepare().then(() => Promise.all([model(DIR + 'roof.json'), this.pic('roof_main', 0, 1), this.pic('roof_led', 0, 1), ...['pavers', 'oak', 'leaves', 'calacatta'].map((n) => this.pic('tex/' + n))])).then(([g]) => { this.raise('roof', g.scene); this.nodes.roof.position.y = TOP; this.top = true; this.flames(this.plan.roof.marks.fire, 'roof'); this.setLevel(this.level); this.setLook(this.look); this.capture(); }).catch((e) => { this.jobTop = null; console.warn('the roof could not load', e); throw e; }));
   }
   shade(i, box) { // the dark under a car on the roof, and the room it takes up
     const c = Math.abs(Math.cos(box?.yaw || 0)), s = Math.abs(Math.sin(box?.yaw || 0)); this.roofCars[i] = box ? new THREE.Vector4(box.x, box.z, c * box.w + s * box.l, c * box.l + s * box.w) : null; let o = (this.shades ||= [])[i];
@@ -100,28 +109,29 @@ export class House {
     const P = (this.pics ||= {}); if (P[n]) return P[n].job; const p = (P[n] = {}); return (p.job = new THREE.TextureLoader().loadAsync(`${DIR}${n}.webp`).then((t) => { t.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = once ? 1 : PHONE ? 4 : 8; if (once) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; } else t.wrapS = t.wrapT = THREE.RepeatWrapping; return (p.t = t); }).catch((e) => { delete P[n]; throw e; }));
   }
   span(m, slot, n, k, linear = 0) { // lays picture n on material m, k metres to a side
-    const key = (m.userData.want ||= {}); key[slot] = n; if (!n) { if (m[slot]) { m[slot] = null; m.needsUpdate = true; } return; }
-    this.pic('tex/' + n, linear).then((t) => { if (key[slot] !== n) return; const q = t.clone(); Array.isArray(k) ? q.repeat.set(1 / k[0], 1 / k[1]) : q.repeat.set(1 / k, 1 / k); q.needsUpdate = true; const had = !!m[slot]; m[slot] = q; if (!had) m.needsUpdate = true; }).catch(() => {});
+    const key = (m.userData.want ||= {}); key[slot] = n; if (!n) { if (m[slot]) m[slot] = plain(slot); return; } m[slot] ||= plain(slot); // a plain dot until the picture is here, so the surface is prepared only once
+   
+    this.pic('tex/' + n, linear).then((t) => { if (key[slot] !== n) return; const q = t.clone(); Array.isArray(k) ? q.repeat.set(1 / k[0], 1 / k[1]) : q.repeat.set(1 / k, 1 / k); q.needsUpdate = true; m[slot] = q; }).catch(() => {});
   }
   // ---------- surfaces ----------
   mat(name, part, o = {}, zone = part) { // a surface lit by the baked light. o: three settings plus pic, k, n (bump picture), own (furniture picture set), boxed, water, pool
-    const { pic, k = 1, n, own, clear, water, pool, leaf, thru, weave, deck, spec = 1, ...s } = o, m = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0, vertexColors: true, ...s }); m.name = name;
-    m.lightMap = this.pics[part + '_main'].t; m.lightMap.channel = 1; const room = ROOM[zone], L = this.plan.light[part], two = room || part === 'roof'; // two: the coloured light strips have a picture of their own
+    const { pic, k = 1, n, own, clear, water, pool, leaf, thru, weave, deck, spec = 1, ...s } = o, m = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0, vertexColors: true, ...s }); m.name = name; m.map = plain('map');
+    m.lightMap = this.pics[part + '_main'].t; m.envMap = this.blank; m.lightMap.channel = 1; const room = ROOM[zone], L = this.plan.light[part], two = room || part === 'roof'; // two: the coloured light strips have a picture of their own
     if (pic) this.span(m, 'map', pic, k); if (n) this.span(m, 'normalMap', n, k, 1); if (own) { this.span(m, 'map', name + '_d', 1); if (own.includes('n')) this.span(m, 'normalMap', name + '_n', 1, 1); if (own.includes('a')) { this.span(m, 'roughnessMap', name + '_a', 1, 1); this.span(m, 'metalnessMap', name + '_a', 1, 1); m.roughness = m.metalness = 1; } }
     if (clear || water) { m.blending = THREE.AdditiveBlending; m.transparent = true; m.depthWrite = false; m.color.set('#000'); m.roughness = water ? 0.06 : 0.02; m.side = THREE.DoubleSide; }
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uD: { value: this.pics[two ? part + '_led' : 'hall_led'].t }, uLr: { value: L.main }, uDr: { value: two ? L.led : 0 }, uT: this.uT, uLed: this.uLed, uTone: part === 'suite' ? this.uTone2 : room ? this.uTone : { value: new THREE.Color(1, 1, 1) }, uG: this.uG, uW: { value: noiseTex() }, ...this.uB });
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uW;\n' + COMMON + (room ? boxed(room) : '')).replace('#include <color_fragment>', weave ? `{ vec3 a = abs(inverseTransformDirection(normalize(vNormal), viewMatrix)); vec2 q = a.y > 0.6 ? gP.xz : a.x > a.z ? gP.zy : gP.xy; float f = texture2D(uW, q * ${(7 * weave).toFixed(1)}).r, g = texture2D(uW, q * 0.6).g, h = texture2D(uW, q.yx * vec2(${(17 * weave).toFixed(1)}, ${(2.4 * weave).toFixed(1)})).r; diffuseColor.rgb *= 0.55 + 0.42 * f + 0.22 * g + 0.26 * h; }` : deck ? DECK : '').replace('void main() {', 'void main() { gP = vFogW + cameraPosition - uG;')
-        .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace('reflectVec = inverseTransformDirection( reflectVec, viewMatrix );', `reflectVec = inverseTransformDirection( reflectVec, viewMatrix );${room ? ' reflectVec = boxed( gP, reflectVec );' : ''}`))
+      Object.assign(sh.uniforms, { uD: { value: this.pics[two ? part + '_led' : 'hall_led'].t }, uLr: { value: L.main }, uDr: { value: two ? L.led : 0 }, uT: this.uT, uLed: this.uLed, uTone: part === 'suite' ? this.uTone2 : room ? this.uTone : { value: new THREE.Color(1, 1, 1) }, uG: this.uG, uW: { value: noiseTex() }, uSpec: { value: spec }, uWeave: { value: weave || 0 }, uDeck: { value: deck ? 1 : 0 }, uLeaf: { value: leaf ? 1 : 0 }, uBox: { value: corners(room || OPEN) }, ...this.uB });
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uW;\n' + 'uniform float uSpec, uWeave, uDeck, uLeaf;\n' + COMMON + BOXED).replace('#include <color_fragment>', `if (uWeave > 0.0) { vec3 a = abs(inverseTransformDirection(normalize(vNormal), viewMatrix)); vec2 q = a.y > 0.6 ? gP.xz : a.x > a.z ? gP.zy : gP.xy; float f = texture2D(uW, q * 7.0 * uWeave).r, g = texture2D(uW, q * 0.6).g, h = texture2D(uW, q.yx * vec2(17.0, 2.4) * uWeave).r; diffuseColor.rgb *= 0.55 + 0.42 * f + 0.22 * g + 0.26 * h; }\nif (uDeck > 0.5) { ${DECK} }`).replace('void main() {', 'void main() { gP = vFogW + cameraPosition - uG;')
+        .replace('#include <shadowmap_pars_fragment>', '').replace('#include <lights_fragment_begin>', UNLIT).replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace('reflectVec = inverseTransformDirection( reflectVec, viewMatrix );', `reflectVec = inverseTransformDirection( reflectVec, viewMatrix ); reflectVec = boxed( gP, reflectVec );`))
         .replace('#include <opaque_fragment>', `{ vec3 wn = inverseTransformDirection(normal, viewMatrix), vn = inverseTransformDirection(normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0), viewMatrix);
           vec3 e = texture2D(lightMap, vLightMapUv).rgb * uLr * uTone + uLed * (texture2D(uD, vLightMapUv).r * uDr);
-          e *= vColor.r * mix((0.55 + 0.45 * wn.y + 0.12 * wn.z) / (0.55 + 0.45 * vn.y + 0.12 * vn.z), ${leaf ? '0.55 + 0.45 * abs(wn.y)' : '0.36 + 0.64 * (0.5 + 0.5 * wn.y)'}, vColor.g); e = e * under(gP) * (wn.y > 0.5 ? steps(gP) : 1.0) + beam(gP, wn); float lum = dot(e, vec3(0.3333));
+          e *= vColor.r * mix((0.55 + 0.45 * wn.y + 0.12 * wn.z) / (0.55 + 0.45 * vn.y + 0.12 * vn.z), mix(0.68 + 0.32 * wn.y, 0.55 + 0.45 * abs(wn.y), uLeaf), vColor.g); e = e * under(gP) * (wn.y > 0.5 ? steps(gP) : 1.0) + beam(gP, wn); float lum = dot(e, vec3(0.3333));
           ${pool ? `{ vec2 q = gP.xz * 3.4; q += 0.75 * sin(q.yx * 0.83 + uT * vec2(0.7, -0.6)); q += 0.45 * sin(q.yx * 1.9 + uT * vec2(-0.9, 0.8) + 1.7); vec2 r = mat2(0.8, 0.6, -0.6, 0.8) * q * 1.37 + uT * 0.12; float a = 1.0 - abs(sin(q.x) * sin(q.y)), b = 1.0 - abs(sin(r.x) * sin(r.y)), c = pow(a * b, 5.0) * 1.7; e *= (0.8 + 1.5 * c) * exp(-max(-0.12 - gP.y, 0.0) * vec3(0.55, 0.10, 0.06)); }` : ''}
-          reflectedLight.indirectDiffuse = e * diffuseColor.rgb * (1.0 - metalnessFactor); reflectedLight.directDiffuse = reflectedLight.directSpecular = vec3(0.0); reflectedLight.indirectSpecular *= ${clear || water ? '1.0' : `(0.22 + 0.78 * smoothstep(0.0, 0.55, lum)) * ${spec.toFixed(2)}`};
+          reflectedLight.indirectDiffuse = e * diffuseColor.rgb * (1.0 - metalnessFactor); reflectedLight.directDiffuse = reflectedLight.directSpecular = vec3(0.0); reflectedLight.indirectSpecular *= ${clear || water ? '1.0' : `(0.22 + 0.78 * smoothstep(0.0, 0.55, lum)) * uSpec`};
           ${thru ? 'float nv = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0); ' : ''}outgoingLight = reflectedLight.indirectDiffuse${thru === 1 ? ' * mix(0.06, 1.1, nv * nv * nv)' : ''} + reflectedLight.indirectSpecular + totalEmissiveRadiance${thru === 1 ? ' * nv * nv * nv * lum * 2.0; outgoingLight += reflectedLight.indirectSpecular * 1.2 + e * 0.10 * smoothstep(0.80, 0.88, nv) * smoothstep(0.97, 0.90, nv)' : thru === 2 ? '; outgoingLight += e * 0.55 * pow(1.0 - nv, 2.5)' : ''}; outgoingLight = all(lessThan(outgoingLight, vec3(60.0))) ? min(outgoingLight, vec3(12.0)) : vec3(0.0); }\n#include <opaque_fragment>`);
       if (water) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `{ vec2 q = (vFogW + cameraPosition).xz; vec2 g = vec2(0.0); for (int i = 0; i < 5; i++) { float a = float(i) * 2.4 + 0.4, f = 2.6 + float(i) * 2.3; vec2 d = vec2(cos(a), sin(a)); g += d * cos(dot(q, d) * f * 2.0 + uT * (0.8 + f * 0.35) + a) * 0.0085; } normal = normalize((viewMatrix * vec4(-g.x, 1.0, -g.y, 0.0)).xyz); }`);
     };
-    m.customProgramCacheKey = () => 'house' + [room ? zone : 0, !!clear, !!water, !!pool, !!leaf, thru, weave, !!deck, spec].join(); m.userData.zone = zone; this.lit.push(m); return m;
+    m.customProgramCacheKey = () => 'house' + [!!clear || !!water, !!water, !!pool, thru].join(); m.userData.zone = zone; this.lit.push(m); return m;
   }
   glow(c, i) { return new THREE.MeshBasicMaterial({ color: lin(c, i), fog: false }); }
   surface(name, part, zone = part) {
@@ -216,7 +226,7 @@ export class House {
   get bays() { return this.plan ? this.plan.marks.bays : [[-12.2, -6.6, 1.5708], [-12.2, 0, 1.5708], [-12.2, 6.6, 1.5708], [12.2, 0, -1.5708], [12.2, 6.6, -1.5708]]; }
   // ---------- pictures of the room for the reflections ----------
   capture() {
-    const s = new THREE.Scene(), g = this.group, vis = g.visible, lv = this.level, old = [this.env, this.carEnv, this.outEnv, this.envL, this.envR, this.cabEnv, this.topEnv, this.topCarEnv], shoot = (at, r = 0.1) => { g.position.set(-at[0], -at[1], -at[2]); this.uG.value.copy(g.position); g.updateMatrixWorld(true); return this.pmrem.fromScene(s, 0, r, 1200).texture; }; s.fog = this.scene.fog; g.removeFromParent(); s.add(g); g.visible = true; this.uOn.value = 0; this.setLevel(0); const cars = this.side.map((q) => q?.mesh).filter(Boolean); cars.forEach((m) => (m.visible = false)); this.dome.position.set(0, 0, 0);
+    const s = roomScene(), g = this.group, vis = g.visible, lv = this.level, old = [this.env, this.carEnv, this.outEnv, this.envL, this.envR, this.cabEnv, this.topEnv, this.topCarEnv], shoot = (at, r = 0.1) => { g.position.set(-at[0], -at[1], -at[2]); this.uG.value.copy(g.position); g.updateMatrixWorld(true); return even(this.pmrem.fromScene(s, 0, r, 1200)).texture; }; s.fog = this.scene.fog; g.removeFromParent(); s.add(g); g.visible = true; this.uOn.value = 0; this.setLevel(0); const cars = this.side.map((q) => q?.mesh).filter(Boolean); cars.forEach((m) => (m.visible = false)); this.dome.position.set(0, 0, 0);
     this.env = shoot(EYE);
     const boxes = new THREE.Group(), sb = (w, h, x, y, z, c, i) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.glow(c, i)); o.position.set(x, y, z); o.lookAt(0, 0, 0); boxes.add(o); }; // light boxes only the cars see, like in a photo studio
     for (const k of [-1, 1]) { sb(9, 1.4, k * 8, 2.4, 0.5, k < 0 ? '#e6eaff' : '#fff0e0', 2.0); sb(1.0, 3.2, k * 5, 1.9, 9.0, '#fff4e8', 2.6); sb(1.0, 3.2, k * 5, 1.9, -9.0, '#ffe6cc', 2.0); } s.add(boxes); this.carEnv = shoot(EYE); boxes.removeFromParent(); boxes.children.forEach((o) => { o.geometry.dispose(); o.material.dispose(); });
@@ -225,7 +235,7 @@ export class House {
     if (this.suite) { this.setLevel(1); this.envR = shoot(ROOM.suiteR[6], 0.05); this.envL = shoot(ROOM.suiteL[6], 0.05); }
     if (this.top) { this.setLevel(2); cars.forEach((m) => (m.visible = false)); this.topEnv = shoot([2.5, TOP + 1.6, 0.5], 0.03); this.topCarEnv = shoot([-9.1, TOP + 1.0, 5.2], 0.03); }
     this.uOn.value = 1; g.removeFromParent(); this.scene.add(g); g.position.copy(this.pos); this.uG.value.copy(this.pos); g.visible = vis; this.setLevel(lv); g.updateMatrixWorld(true); this.stale = 0;
-    for (const m of this.lit) { const e = this.envOf(m.userData.zone); if (!m.envMap) m.needsUpdate = true; m.envMap = e; } for (const o of old) o?.dispose?.(); if (this.car) this.dressCar(this.car); for (const q of this.side) if (q.mesh) this.dressCar(q.mesh, q.top ? this.topCarEnv : this.carEnv);
+    for (const m of this.lit) m.envMap = this.envOf(m.userData.zone) || this.env; for (const o of old) o?.dispose?.(); if (this.car) this.dressCar(this.car); for (const q of this.side) if (q.mesh) this.dressCar(q.mesh, q.top ? this.topCarEnv : this.carEnv);
   }
   dressCar(car, env = this.level && car && car.parent !== this.group ? this.outEnv : this.carEnv) { this.car = car && car.parent !== this.group ? car : this.car; if (!env) return; car?.traverse((o) => { if (o.isMesh) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) { m.envMap = env; if (!m.defines.LOCAL_PROBE) { m.defines.LOCAL_PROBE = 1; m.needsUpdate = true; } } }); }
   beam(k, x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 1, yaw = 0) { // headlamps of the car that drives out: at x, y, z towards dx, dy, dz

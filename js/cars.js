@@ -2,7 +2,8 @@
 // Bodies are lofted from smooth cross-sections (superellipses) with cut wheel arches,
 // a glass greenhouse with body-coloured roof and pillars, detailed wheels and lights.
 import * as THREE from 'three';
-import { model } from './unpack.js';
+import { model } from './unpack.js'; import { lamps } from './lamps.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const base = { rest: 0.3, sag: 0.45, anchorY: -0.05, steer: 0.62, brake: 1.25, drag: 0.42 };
 // a plain body in the right size, only seen while a detailed model loads
@@ -111,7 +112,7 @@ export function loadCarModel(car, onProgress) {
   const m = MODELS[car.model.url] || (MODELS[car.model.url] = {}); m.used = ++clock;
   if (m.scene) return Promise.resolve(m.scene);
   // geometry travels packed inside the glTF JSON (see unpack.js), together with the pictures
-  if (!m.promise) m.promise = fetch(car.model.url).then((r) => { if (!r.ok) throw new Error('model ' + r.status); return r.json(); }).then((j) => model(j, car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1))).then((g) => { m.scene = levels(g.scene); trim(); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
+  if (!m.promise) m.promise = model(car.model.url).then((g) => { m.scene = levels(g.scene); trim(); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
   return m.promise;
 }
 // A light copy of every car (tools/lite.mjs: same shape and colours, no pictures, about 100 KB) stands in until the full one is there. They are never let go.
@@ -119,13 +120,13 @@ const LITE = {}; const liteUrl = (car) => car.model.url.slice(0, car.model.url.l
 export const liteReady = (car) => !!LITE[car.id]?.scene;
 export function loadLite(car) {
   const m = LITE[car.id] ||= {}; if (m.scene || !car.model) return Promise.resolve(m.scene);
-  return m.promise ||= fetch(liteUrl(car)).then((r) => { if (!r.ok) throw new Error('light model ' + r.status); return r.json(); }).then((j) => model(j, car.model.url.slice(0, car.model.url.lastIndexOf('/') + 1))).then((g) => (m.scene = levels(g.scene))).catch((e) => { m.promise = null; throw e; });
+  return m.promise ||= model(liteUrl(car)).then((g) => (m.scene = shade(levels(g.scene)))).catch((e) => { m.promise = null; throw e; });
 }
 // A model file holds every piece at several levels of detail (tools/merge.mjs): 0 as modelled, 1 a few millimetres coarser, 2 and 3 for a
 // car well down the road, where all the small plain pieces of a part are one, with their colours in the corners. Hang them on the piece they stand for.
 const CAST = new THREE.MeshBasicMaterial({ name: 'Cast', side: THREE.DoubleSide }); CAST.visible = false; // seen only by the shadow map, see castPass()
 const FAR = new THREE.MeshStandardMaterial({ name: 'Far', vertexColors: true, roughness: 1, metalness: 1 });
-function farMat(rims, two) { const m = FAR.clone(); if (two) m.side = THREE.DoubleSide; m.defines.USE_UV = ''; m.onBeforeCompile = (sh) => { sh.uniforms.uRim = { value: new THREE.Color(rims) }; // uv holds roughness and metalness; 2 more on the metal marks a rim, which takes the player's colour
+function farMat(rims, two) { const m = FAR.clone(); if (two) m.side = THREE.DoubleSide; m.defines.USE_UV = ''; m.defines.LOCAL_PROBE = 1; m.onBeforeCompile = (sh) => { sh.uniforms.uRim = { value: new THREE.Color(rims) }; // uv holds roughness and metalness; 2 more on the metal marks a rim, which takes the player's colour
   sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n\tif ( uv.y > 1.5 ) vColor.xyz *= uRim;').replace('void main() {', 'uniform vec3 uRim;\nvoid main() {');
   sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vUv.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vUv.y > 1.5 ? vUv.y - 2.0 : vUv.y;'); }; m.customProgramCacheKey = () => 'carfar'; return m; }
 export function castPass(renderer) { const r = renderer.shadowMap.render; renderer.shadowMap.render = function (...a) { CAST.visible = true; r.apply(this, a); CAST.visible = false; }; }
@@ -134,6 +135,18 @@ function levels(scene) {
   for (const o of all) { const u = o.geometry.userData; if (u.cast) { o.material = CAST; o.name = 'Cast'; o.castShadow = true; continue; } if (u.lod === undefined) { o.castShadow = true; continue; } if (u.lod) { o.name = 'L' + u.lod; o.visible = false; } }
   for (const o of all) { const u = o.geometry.userData; if (!(u.id >= 0) || !o.parent) continue; const main = u.lod === 0 ? o : null; if (main) { const one = all.find((q) => q.parent === o.parent && q.geometry.userData.id === u.id && q.geometry.userData.lod === 1); main.geometry.fine = one ? [o.geometry, one.geometry] : [o.geometry, o.geometry]; if (one) { one.geometry.fine = o.geometry.fine; one.removeFromParent(); } main.name = 'L0'; }
     else if (u.lod === 2) { const three = all.find((q) => q.parent === o.parent && q.geometry.userData.id === u.id && q.geometry.userData.lod === 3); o.geometry.far = [o.geometry, three ? three.geometry : null]; if (three) three.removeFromParent(); } }
+  return scene;
+}
+// A light car throws its shadow with one body and four plain wheels instead of all its pieces.
+function shade(scene) {
+  const by = new Map(), made = new Map(); scene.traverse((o) => { if (o.isMesh && o.castShadow && o.material !== CAST) { if (!by.has(o.parent)) by.set(o.parent, []); by.get(o.parent).push(o); } });
+  for (const [node, list] of by) {
+    const wheel = (() => { const b = new THREE.Box3(); for (const o of list) { o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox); } const s = b.getSize(new THREE.Vector3()); return Math.abs(s.y - s.z) < 0.12 * s.y && s.x < 0.75 * s.y && s.y < 1.4 ? b : null; })(); // round and thin
+    const key = list.map((o) => o.geometry.uuid).join(); let g = made.get(key);
+    if (!g && wheel) { const s = wheel.getSize(new THREE.Vector3()), c = wheel.getCenter(new THREE.Vector3()); g = new THREE.CylinderGeometry(s.y * 0.497, s.y * 0.497, s.x * 0.96, 24, 1).rotateZ(Math.PI / 2).translate(c.x, c.y, c.z); }
+    else if (!g) { const parts = list.map((o) => { const q = new THREE.BufferGeometry(), p = o.geometry; q.setAttribute('position', p.attributes.position.clone()); if (p.index) q.setIndex(p.index.clone()); o.updateMatrix(); return q.applyMatrix4(o.matrix); }); g = parts.length > 1 ? mergeGeometries(parts) : parts[0]; if (!g) continue; }
+    made.set(key, g); const c = new THREE.Mesh(g, CAST); c.name = 'Cast'; c.castShadow = true; node.add(c); for (const o of list) o.castShadow = false;
+  }
   return scene;
 }
 // which version of a rival to draw, by its distance: the change is smaller than a dot on the screen
@@ -149,6 +162,24 @@ function finishMat(m, custom, color) {
   else if (custom.finish === 'chrome') { m.roughness = 0.05; m.metalness = 1; }
   else if (custom.finish === 'gloss') { m.roughness = 0.3; m.metalness = 0; m.clearcoat = 1; }
   else { m.roughness = 0.28; m.metalness = custom.finish === 'pearl' ? 0.35 : 0.6; m.clearcoat = 1; m.clearcoatRoughness = 0.03; if (custom.finish === 'pearl') { m.iridescence = 1; m.iridescenceIOR = 1.5; } }
+}
+// A lamp is more than a bright patch: behind its clear front lie rows of small mirror cups with a diode in each. What you see of them
+// shifts as you walk past, like in a real one. The place on the lamp comes from the car's own metres, so no picture is needed.
+function lampMat(m, red) {
+  m.color.set(red ? '#2a0306' : '#1b1d20'); m.roughness = 0.07; m.metalness = 0; m.emissive?.set(red ? '#ff1a2a' : '#fff6e8'); m.emissiveMap = null; m.map = null; const u = { uLamp: { value: red ? new THREE.Vector4(0.0125, 0.011, 0.020, 1) : new THREE.Vector4(0.0150, 0.0150, 0.026, 0) } };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u); sh.vertexShader = 'attribute float soft; varying float vSoft; varying vec3 vLv, vLn, vLp;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n vSoft = soft; vLp = position; vLn = normal; vLv = (cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz) * mat3(modelMatrix);');
+    sh.fragmentShader = 'varying float vSoft; varying vec3 vLv, vLn, vLp; uniform vec4 uLamp;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `{
+      vec3 V = normalize(vLv), N = normalize(vLn); if (dot(N, V) < 0.0) N = -N; vec3 R = refract(-V, N, 0.67); bool side = abs(N.x) > abs(N.z) * 1.5, top = abs(N.y) > 0.86; float red = uLamp.w;
+      vec2 p = top ? vLp.xz : side ? vLp.zy : vLp.xy, d = (top ? R.xz / max(abs(R.y), 0.3) : side ? R.zy / max(abs(R.x), 0.3) : R.xy / max(abs(R.z), 0.3)) * uLamp.z; p.x = side || top ? p.x : abs(p.x); d.x *= side || top ? 1.0 : sign(vLp.x);
+      vec2 w = fwidth(p) / uLamp.xy; float far = smoothstep(0.55, 0.16, max(w.x, w.y)); vec2 g = (p + d) / uLamp.xy; g.x += 0.5 * mod(floor(g.y), 2.0) * red; vec2 c = fract(g) * 2.0 - 1.0, i = floor(g); float r = length(c), e = max(abs(c.x), abs(c.y));
+      float cup = smoothstep(1.0, 0.86, e), core = exp(-r * r * mix(8.0, 6.5, red)), ax = pow(clamp(abs(top ? V.y : side ? V.x : V.z), 0.0, 1.0), 2.0);
+      vec3 cn = normalize(vec3(c * 0.75, 1.0)); float glint = pow(clamp(dot(cn, normalize(vec3(V.x * sign(vLp.x), V.y, abs(V.z)) + vec3(0.25, 0.55, 0.6))), 0.0, 1.0), 26.0); // the wall of the cup that catches the room
+      float ribs = 0.86 + 0.14 * sin(p.x * 2100.0); vec3 lit = mix(vec3(0.05) + cup * smoothstep(0.35, 1.2, r) * vec3(0.20, 0.21, 0.23) + core * vec3(4.6, 4.8, 5.2) * (0.35 + 0.85 * ax) + glint * cup * 0.9, (vec3(0.20) * ribs + core * vec3(1.75, 1.75 + 2.4 * core, 1.75 + 1.7 * core) * (0.5 + 0.7 * ax) + glint * cup * 0.35), red);
+      vec3 even = mix(vec3(0.95) * (0.45 + 0.7 * ax), vec3(0.72) * (0.6 + 0.5 * ax), red); if (vSoft > 0.0) { float o = 1.02 - vSoft; far = 1.0; lit = vec3(1.0, 0.90, 0.74) * ((0.10 + 0.85 * exp(-o * o * 3.2)) * (0.78 + 0.22 * sin(vLp.x * 820.0 + 2.0 * sin(vLp.y * 160.0))) * (0.5 + 0.6 * ax) + 3.4 * exp(-o * o * 34.0)); } // a round lamp with a bulb and pressed glass
+      totalEmissiveRadiance *= mix(even, lit, far); }`);
+  };
+  m.customProgramCacheKey = () => 'lamp'; return m;
 }
 function buildModelCar(car, custom, lite) {
   const M = car.model, src = lite || MODELS[M.url].scene;
@@ -170,14 +201,19 @@ function buildModelCar(car, custom, lite) {
         if (n.startsWith('Paint')) { finishMat(c, custom, custom.color); c.envMapIntensity = 1.05; }
         if (n === 'Glass' || c.transmission > 0) { c.transmission = 0; c.transparent = true; c.opacity = 0.38; c.color.set('#0b1016'); c.roughness = 0.02; c.metalness = 0.2; c.depthWrite = false; }
         if (n.startsWith('Rim')) { c.color.set(custom.rims); }
-        if (n === 'Brakelight') { c.emissive?.set('#ff1a2a'); root.userData.brake = c; }
-        if (n === 'Headlight') { c.emissive?.set('#fff6e8'); c.emissiveIntensity = 2; }
+        if (n === 'Brakelight') { if ((c.map || c.emissiveMap) && car.id !== 'wasp') c.emissive?.set('#ff1a2a'); else lampMat(c, true); root.userData.brake = c; }
+        if (n === 'RedLens') { c.map = null; c.color.set('#8a0a12'); c.transparent = true; c.opacity = 0.42; c.roughness = 0.04; c.depthWrite = false; }
+        if (n === 'Headlight' || n.endsWith('runninglight')) { lampMat(c, false); c.emissiveIntensity = 2; }
+        if (c.isMeshStandardMaterial) c.defines.LOCAL_PROBE = 1; // cars reflect what is around them, see probes in main.js
         mats.set(mt, c);
       }
       return mats.get(mt);
     });
     o.material = Array.isArray(o.material) ? out : out[0];
   });
+  { // the lamps this model came without
+    const G = lamps(car.id), U = root.userData; for (const k in G || {}) { const red = k === 'red', old = U.brake, m = red && old && !old.map && !old.emissiveMap ? old : lampMat(new THREE.MeshStandardMaterial({ name: red ? 'Brakelight' : 'Headlight', side: THREE.DoubleSide }), red); m.defines.LOCAL_PROBE = 1; m.side = THREE.DoubleSide; if (red) { if (old && old !== m) U.brake2 = m; else U.brake = m; } else m.emissiveIntensity = 2; const o = new THREE.Mesh(G[k], m); o.name = 'Lamps'; body.add(o); }
+  }
   root.userData.shared = true; root.userData.lite = !!lite; { const L = { near: [], far: [] }; body.traverse((o) => { if (o.isMesh && o.geometry.fine) L.near.push(o); else if (o.isMesh && o.geometry.far) L.far.push(o); }); if (L.near.length) { root.userData.levels = L; root.userData.level = 0; } }
   root.updateMatrixWorld(true);
   root.userData.wheels = [];

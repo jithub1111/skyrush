@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { roadCar } from './roadcars.js';
 import { carGeometry } from './props.js';
+import { own } from './cull.js';
 // id, simple stand-in, how common, half the length
 export const KINDS = [['sedan', 0, 0.27, 2.42], ['suv', 1, 0.27, 2.37], ['van', 2, 0.09, 2.65], ['pickup', 1, 0.11, 2.5], ['taxi', 0, 0.09, 2.55], ['coupe', 0, 0.08, 2.25], ['wagon', 0, 0.09, 2.47]].map(([id, old, w, h]) => ({ id, old, w, h }));
 export const kindOf = (r) => { for (let i = 0; i < KINDS.length; i++) if ((r -= KINDS[i].w) < 0) return i; return 0; }; // r: 0 to 1
@@ -27,7 +28,7 @@ function material(C, D) { // C: colour, lamps in alpha. D: paint, roughness, met
 }
 export const fleet = { near: null, far: null, mat: null, users: [] };
 // a mesh asks for its real shape; it gets it now or as soon as the files are here
-export function dress(mesh, k, far) { const go = () => { mesh.geometry = (far ? fleet.far : fleet.near)[k]; mesh.material = fleet.mat; }; if (fleet.mat) go(); else fleet.users.push(go); }
+export function dress(mesh, k, far) { const go = () => { mesh.geometry = own((far ? fleet.far : fleet.near)[k]); mesh.material = fleet.mat; }; if (fleet.mat) go(); else fleet.users.push(go); }
 let once = null;
 export function loadFleet() {
   return (once ||= (async () => {

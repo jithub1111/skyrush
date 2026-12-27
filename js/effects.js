@@ -134,7 +134,7 @@ export class Effects {
     for (const t of f.tail) { t.material.opacity = Math.min(1, night * 0.8 + (bk ? 0.5 : 0)); t.scale.set(bk ? 1.35 : 0.72, bk ? 0.55 : 0.3, 1); t.visible = t.material.opacity > 0.02; }
     const lit = night > 0.6; for (const b of f.beam) b.visible = lit; f.under.visible = lit && n > 1 && !!mesh.userData.glowC; if (f.under.visible) { f.under.position.y = f.blob.position.y + 0.012; f.under.material.color.set(mesh.userData.glowC).multiplyScalar(0.42); }
     const on = c.boost > 0 || c.nitroOn || (c.pop > 0 && (c.pop -= dt, true)), short = !(c.boost > 0 || c.nitroOn); for (const m of f.flame) { m.visible = on; if (on) m.scale.set(short ? 1.3 : 1, short ? 1.3 : 1, (short ? 0.3 : 0.8) + Math.random() * 0.5); }
-    if (mesh.userData.brake) mesh.userData.brake.emissiveIntensity = bk ? 7 : 1.2 + night * 2;
+    for (const m of [mesh.userData.brake, mesh.userData.brake2]) if (m) m.emissiveIntensity = bk ? 7 : 1.2 + night * 2;
     { const k = near && (!this.eye || this.eye.distanceToSquared(c.pos) < 900) ? Math.min(0.82, Math.max(0, (Math.abs(c.vf) - 14) / 26)) : 0; for (const m of f.blur) { m.visible = k > 0.02; m.material.opacity = k; } }
     if (!near) return;
     if (c.wrecked && Math.random() < dt * 34) { _a.copy(c.pos).addScaledVector(c.fw(_c), 1.1).addScaledVector(c.up(_b), 0.35); const g = 0.1 + Math.random() * 0.14; this.smoke.emit(_a, _b.copy(c.vel).multiplyScalar(0.3).add(_c.set(Math.random() - 0.5, 1.6 + Math.random(), Math.random() - 0.5)), { life: 1.3 + Math.random(), s0: 0.7, s1: 3.6, a: 0.5, c: [g, g, g * 1.05] }); }

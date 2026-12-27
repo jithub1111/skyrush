@@ -3,10 +3,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { Environment, SKIES, U } from './env.js'; // first: it patches the shared shader code
+import { Environment, SKIES, U, even } from './env.js'; // first: it patches the shared shader code
 import { useLanes, buildPath, buildTrackMeshes, trackMaterials, setGateMat } from './track.js';
 import { World, Car, DEFAULT_TUNE } from './physics.js';
-import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel, loadLite, modelReady, carLevel, castPass } from './cars.js';
+import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel, loadLite, liteReady, modelReady, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
 import { PRESETS } from './tracks.js';
 import { Editor } from './editor.js';
@@ -18,6 +18,7 @@ import { Skills } from './skills.js';
 import { flight } from './air.js';
 import { Net, WEB, NetCar, pack, skin, newCode, clean, CODE } from './net.js';
 import { loadFleet } from './fleet.js';
+import { Folk } from './folk.js';
 import { Traffic, openRoad } from './traffic.js';
 import { setupApp, fillScreen, installed } from './app.js';
 import { Police } from './police.js';
@@ -68,8 +69,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const canvas = $('gl');
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
-catch (e) { $('loading').textContent = 'This game needs WebGL. Try a recent Chrome, Edge, Firefox or Safari with hardware acceleration on.'; throw e; }
+catch (e) { $('ldText').textContent = 'This game needs WebGL. Try a recent Chrome, Edge, Firefox or Safari with hardware acceleration on.'; throw e; }
 renderer.toneMapping = THREE.NoToneMapping; // tone mapping happens once, in the final pass
+renderer.debug.checkShaderErrors = /^(localhost|127\.)/.test(location.hostname); // reading every program's report back takes a phone longer than it is worth
 castPass(renderer); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const PHONE = matchMedia('(pointer:coarse)').matches;
 const scene = new THREE.Scene();
@@ -103,13 +105,16 @@ const finalPass = new ShaderPass({
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }`,
 });
 composer.addPass(finalPass);
+{ const draw = composer.render; composer.render = function (dt) { this.writeBuffer = this.renderTarget1; this.readBuffer = this.renderTarget2; draw.call(this, dt); }; } // the world always goes into the second picture, see smooth()
+if (!profile.look3) { profile.look3 = 1; if (matchMedia('(pointer:coarse)').matches) profile.res = profile.resTop = 1; } // the game got lighter: every phone starts sharp again
 let resScale = Math.max(0.55, Math.min(1, profile.res || 1)); // the sharpness this device managed last time
 function applyQuality() {
   const hi = profile.quality === 'high';
   const sm = hi ? (PHONE ? 2048 : 4096) : 1024, fm = hi && !PHONE ? 4096 : 2048; if (env.sm !== sm) { env.sm = sm; env.setShadowSize(sm, fm); }
   bloom.enabled = hi; wetPass.enabled = hi; wetPass.m.defines.STEPS = PHONE ? 15 : 22; wetPass.m.needsUpdate = true; wetPass.ao.defines.N = PHONE ? 6 : 9; wetPass.ao.needsUpdate = true; city.near = hi ? (PHONE ? 520 : 900) : 300; city.fine = hi ? (PHONE ? 75 : 130) : 45; for (const t of [composer.renderTarget1, composer.renderTarget2]) smooth(t); sized = false;
 }
-const smooth = (t) => { const n = profile.quality === 'high' && !lite ? (PHONE ? 2 : 4) : 0; if (t.samples !== n) { t.samples = n; t.dispose(); } };
+// The world is drawn into the second of the two pictures and every full-size effect into the first, so only the second needs its edges smoothed.
+const smooth = (t) => { const n = profile.quality === 'high' && !lite && t !== composer.renderTarget1 ? (PHONE ? 2 : 4) : 0; if (t.samples !== n) { t.samples = n; t.dispose(); } };
 // Changing the size of the canvas wipes it. That only ever happens at the start of a frame, which then draws the picture
 // again before the screen shows it. Doing it after drawing, or between frames, shows as a black flash.
 let sized = false;
@@ -120,17 +125,20 @@ function resize() {
 addEventListener('resize', () => { sized = false; });
 // keep it smooth: if frames stay slow, draw fewer pixels. It never sharpens again during a race, only before the next one,
 // so the picture cannot swing back and forth between two sizes.
+// A phone that saves power shows only 30 pictures a second, whatever it has to draw. That is measured by letting a few pictures pass
+// undrawn, so it is not mistaken for a phone that can not keep up.
+const rhythm = { n: 0, l: [], ms: 16.7, start() { this.n = 9; this.l.length = 0; }, idle(ms) { if (this.n <= 0) return false; this.l.push(ms); if (--this.n === 0) { const l = this.l.slice(2).sort((a, b) => a - b), m = l[l.length >> 1]; this.ms = m > 29 && m < 38 ? 33.4 : 16.7; } return true; } };
 let ftAvg = 16, ftT = 0, lite = false; // lite: reflections and edge smoothing off, the last step for a slow phone
 function autoResolution(ms) {
   if (mode !== 'race' || ms > 200 || race?.count > 0 || race?.intro > 0) return; ftAvg += (ms - ftAvg) * 0.04; ftT += ms; if (ftT < 2500) return;
-  if (ftAvg > 23 && resScale > 0.55) { profile.resTop = resScale - 0.04; resScale = Math.max(0.55, resScale - 0.18); sized = false; } else if (ftAvg > 30 && !lite) { lite = true; [composer.renderTarget1, composer.renderTarget2].forEach(smooth); } else return;
+  if (ftAvg > rhythm.ms * 1.38 && resScale > 0.55) { profile.resTop = resScale - 0.04; resScale = Math.max(0.55, resScale - 0.18); sized = false; } else if (ftAvg > rhythm.ms * 1.8 && !lite) { lite = true; [composer.renderTarget1, composer.renderTarget2].forEach(smooth); } else return;
   ftT = 0; profile.res = resScale; saveProfile();
 }
 function sharpen() { // before a race: a little sharper again when the last one ran with time to spare
-  if (ftT > 2500 && ftAvg < 18 && resScale < 1) { const top = Math.min(1, (profile.resTop || 1)); if (resScale < top) { resScale = Math.min(top, resScale + 0.08); sized = false; } else profile.resTop = Math.min(1, top + 0.02); profile.res = resScale; saveProfile(); } ftT = 0; ftAvg = 16;
+  if (ftT > 2500 && ftAvg < rhythm.ms + 1.3 && resScale < 1) { const top = Math.min(1, (profile.resTop || 1)); if (resScale < top) { resScale = Math.min(top, resScale + 0.08); sized = false; } else profile.resTop = Math.min(1, top + 0.02); profile.res = resScale; saveProfile(); } ftT = 0; ftAvg = rhythm.ms;
 }
 
-const city = new City(scene);
+const city = new City(scene); const folk = new Folk(scene, city);
 city.baking = () => env.far.shadow.needsUpdate;
 const world = new World(), show3d = new Show(scene), rings = new Rings(scene);
 trackMaterials();
@@ -141,7 +149,7 @@ const probes = {
   list: [], cam: null, cur: null,
   reset() { this.list.forEach((p) => p.rt?.dispose()); this.list = []; this.cur = this.job = null; if (!path) return; const S = path.samples, n = PHONE ? 8 : 12; for (let i = 0; i < n; i++) { const s = S[Math.min(S.length - 1, Math.floor((i + 0.12) * S.length / n))]; this.list.push({ p: s.p.clone().addScaledVector(s.U, 1.6), rt: null }); } },
   update() {
-    const pose = mode === 'menu' && carMesh?.visible; if ((mode !== 'race' && !pose) || !env.scene.environment || app.skip) return;
+    const pose = mode === 'menu' && carMesh?.visible; if ((mode !== 'race' && !pose) || !env.lit || app.skip) return;
     let best = null, bd = 1e12; for (const p of this.list) { const d = p.p.distanceToSquared(car.pos); if (d < bd) { bd = d; best = p; } }
     const todo = this.job || (best && !best.rt ? best : pose ? null : this.list.find((p) => !p.rt)); if (todo) this.shoot(todo);
     if (best?.rt && this.cur !== best) { this.cur = best; for (const m of [carMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh)]) this.apply(m); }
@@ -152,11 +160,11 @@ const probes = {
     // one side of the cube per frame, so taking the pictures never holds up the race
     if (this.job !== p) { this.job = p; this.face = 0; this.cam.position.copy(p.p); this.cam.updateMatrixWorld(); if (this.cam.coordinateSystem !== renderer.coordinateSystem) { this.cam.coordinateSystem = renderer.coordinateSystem; this.cam.updateCoordinateSystem(); } this.cam.updateMatrixWorld(true); }
     if (this.face < 6) {
-      const hide = [carMesh, ghostMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh), ...traffic.mesh, traffic.glow, guide.o].filter((m) => m?.visible); hide.forEach((m) => (m.visible = false)); const au = env.near.shadow.autoUpdate; env.near.shadow.autoUpdate = false;
+      const hide = [carMesh, ghostMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh), ...traffic.mesh, traffic.glow, guide.o, ...folk.mesh || [], ...city.small()].filter((m) => m?.visible); hide.forEach((m) => (m.visible = false)); const au = env.near.shadow.autoUpdate; env.near.shadow.autoUpdate = false;
       renderer.setRenderTarget(this.crt, this.face); renderer.clear(); renderer.render(scene, this.cam.children[this.face]); renderer.setRenderTarget(null); this.face++; env.near.shadow.autoUpdate = au; hide.forEach((m) => (m.visible = true)); return;
     }
     this.job = null;
-    p.rt = env.pmrem.fromCubemap(this.crt.texture);
+    p.rt = even(env.pmrem.fromCubemap(this.crt.texture));
   },
 };
 
@@ -201,17 +209,27 @@ function rebuildCar() {
   if (duty) carMesh.userData.kit = policeKit(carMesh, carSpec, fx.glow); car.configure(liveSpec(), tune());
 }
 function setDuty(id) { const c = id ? unit(id) : null; if (c === duty) return; duty = c; carSpec = c || ownCar(); const go = () => { if (carSpec === (c || ownCar())) { rebuildCar(); hero = null; } }; go(); if (!modelReady(carSpec)) loadLite(carSpec).then(() => carMesh.userData.shared || go()).catch(() => {}); ensureModel(carSpec); }
-const ready = loadCarModel(carSpec).catch(() => {}); await Promise.all([loadLite(carSpec), loadLite(CARS[0])]).catch(() => {}); // a light copy of the chosen car first, it is small
+const loaded = (k, text) => { const b = $('ldBar'); if (b) { b.style.transform = `scaleX(${k})`; if (text) $('ldText').textContent = text; } }; loaded(0.35);
+const ready = installed() ? loadCarModel(carSpec).catch(() => {}) : null; await loadLite(carSpec).catch(() => loadLite(CARS[0])).catch(() => {}); // a light copy of the chosen car first, it is small; the installed app has the full one at hand
+loaded(0.45, 'Building the city');
 rebuildCar();
 // the full car models are large: the chosen one loads in the background and takes the place of its light copy
 function ensureModel(c) {
   if (!c.model) return;
-  loadCarModel(c).then(() => {
-    if (carSpec !== c || (carMesh.userData.shared && !carMesh.userData.lite)) return;
+  const full = () => carSpec !== c || (carMesh.userData.shared && !carMesh.userData.lite);
+  loadCarModel(c).then(() => (full() || !up ? 0 : Bot.prepare(buildCarMesh(c, custom())))).then(() => {
+    if (full()) return;
     rebuildCar(); if (mode === 'garage') renderGarage(); else syncCarMesh(carMesh, car);
   }).catch((e) => { console.warn('car model failed to load, using coded body', e); if (carSpec === c && mode === 'garage') $('carCredit').textContent = 'The detailed 3D model could not load, showing the simple body.'; });
 }
-ensureModel(carSpec); { const get = (n) => loadFleet().catch(() => n && setTimeout(() => get(n - 1), 6000)); setTimeout(() => get(5), 1200); } // the real shapes of the everyday cars
+let up = false; // the menu is there
+{ const get = (n) => loadFleet().catch(() => n && setTimeout(() => get(n - 1), 6000)); setTimeout(() => get(5), 1500); } // the real shapes of the everyday cars
+{ const get = (n) => folk.load().catch(() => n && setTimeout(() => get(n - 1), 8000)); setTimeout(() => get(5), 2400); } // the people in the streets
+const mover = (c, l) => ({ x: c.pos.x, y: c.pos.y, z: c.pos.z, vx: c.vel.x, vz: c.vel.z, h: Math.atan2(c.fw(_fw).x, _fw.z), l: l.l / 2, w: l.w / 2 });
+function streetLife(dt) { // who walks where, and who has to jump
+  const low = profile.quality === 'low'; if (mode === 'garage' && showroom.ready && !leave.on) { for (const q of folk.mesh || []) for (const m of q) m.visible = false; return; } camera.updateMatrixWorld();
+  folk.update(mode === 'paused' || mode === 'photo' ? 0 : dt, camera.position, camera, mode === 'race' ? [mover(car, carSpec.look), ...[...bots, ...police.units].filter((b) => b.car && !b.gone).map((b) => mover(b.car, b.car.spec?.look || carSpec.look))] : [], low ? 8 : undefined, low ? 60 : undefined);
+}
 const ghostMesh = (() => { const g = buildCarMesh(CARS[0], { ...DEFAULT_CUSTOM, neonOn: false, color: '#9fe8ff' }); g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.28; o.material.depthWrite = false; o.castShadow = false; } }); g.visible = false; scene.add(g); return g; })();
 
 // ---------- input ----------
@@ -527,25 +545,23 @@ function carMaterials(mesh) { // sets the car up for local reflections and lists
   const tex = new Set(); mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) { if (t.isMeshStandardMaterial) { if (!t.defines.LOCAL_PROBE) { t.defines.LOCAL_PROBE = 1; t.needsUpdate = true; } if (probes.cur) t.envMap = probes.cur.rt.texture; } for (const k in t) if (t[k]?.isTexture && !t[k].isRenderTargetTexture) tex.add(t[k]); } });
   return tex;
 }
+const ahead = (what) => { const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); const done = renderer.compileAsync(what, camera, scene); renderer.setRenderTarget(rt); return done; }; // prepares the programs of something before it is drawn
 Bot.prepare = async (mesh) => {
   for (const t of carMaterials(mesh)) { renderer.initTexture(t); await new Promise((r) => setTimeout(r, 30)); }
-  for (const map of [probeMap(), null]) { if (!probes.cur || map) setEnv(mesh, map || null); const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); const done = renderer.compileAsync(mesh, camera, scene); renderer.setRenderTarget(rt); await done; }
+  await ahead(mesh);
   if (probes.cur) setEnv(mesh, probes.cur.rt.texture);
 };
-// cars switch from the sky's reflections to local ones a moment into the race; that needs its own shader, so it is built ahead with a stand-in picture
-let standIn = null;
-function probeMap() { if (!standIn) { const c = new THREE.WebGLCubeRenderTarget(PHONE ? 128 : 256, { type: THREE.HalfFloatType, generateMipmaps: false }); standIn = env.pmrem.fromCubemap(c.texture).texture; c.dispose(); } return standIn; }
 function setEnv(mesh, map) { mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) if (t.isMeshStandardMaterial) t.envMap = map; }); }
 // build every shader and redraw the city shadows during the countdown, so nothing new has to be prepared at speed
 function warmUp() {
   probes.cur = null; fx.dress(carMesh, carSpec); for (const b of [...bots, ...police.units]) if (b.car && b.mesh) fx.dress(b.mesh, b.car.spec); /* flames and glows are part of what gets built ahead */ const cars = [carMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh)].filter(Boolean); for (const m of cars) carMaterials(m);
-  const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); for (const map of [probeMap(), null]) { for (const m of cars) setEnv(m, map); if (map) for (const m of cars) renderer.compile(m, camera, scene); else renderer.compile(scene, camera); } renderer.setRenderTarget(rt);
+  const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); for (const m of cars) setEnv(m, null); renderer.compile(scene, camera); renderer.setRenderTarget(rt);
 }
 let lineWas = null;
 function startRace(track, opts = {}) {
   roam.close(); chase.stop(); const side = opts.type === 'patrol' ? 'cop' : opts.type === 'chase' ? 'run' : null; setDuty(side === 'cop' ? opts.mp?.car || profile.copCar || unit().id : null);
   if (opts.laps) track = { ...track, laps: opts.laps };
-  sharpen(); initAudio(); clearBots(); traffic.stop(); police.stop(); loadTrack(track, { runoff: !opts.fromPiece }); const spec = liveSpec(); car.configure(spec, tune()); car.assist = 1;
+  sharpen(); if (PHONE && !opts.mp) rhythm.start(); initAudio(); clearBots(); traffic.stop(); police.stop(); loadTrack(track, { runoff: !opts.fromPiece }); const spec = liveSpec(); car.configure(spec, tune()); car.assist = 1;
   const mp = opts.mp || null, nb = mp ? mp.others.length : opts.test ? 0 : (opts.bots | 0), type = opts.test ? 'time' : opts.type || (nb ? 'race' : 'time'), ev = opts.ev || null;
   const startIdx = opts.fromPiece != null ? Math.max(0, path.pieceRange[opts.fromPiece]?.[0] ?? 0) : nb || type === 'getaway' ? 42 : 2;
   const order = [...path.cps.filter((i) => i > startIdx || path.closed && i > 50), path.finish], laps = path.closed ? Math.max(1, track.laps | 0) : 1;
@@ -842,7 +858,7 @@ function cast() { if (cast.race !== race) { cast.race = race; cast.l = [{ car, m
 function replayFrame(dt) { // one picture of the replay: cars, effects, camera
   const go = replay.step(dt, path, traffic); for (const a of replay.actors) { a.mesh.visible = a.showing; syncCarMesh(a.mesh, a.car); }
   replay.view(dt, path, director); if (replay.cut) { fx.trails.clear(); const f = $('cut'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
-  const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); for (const a of replay.actors) if (a.mesh !== carMesh) carLevel(a.mesh, a.mesh.position.distanceTo(camera.position)); if (go > 0) for (const a of replay.actors) if (a.showing) fx.car(a.car, a.mesh, a.view, go, a.id, a.car.pos.distanceToSquared(camera.position) < 14000); fx.update(go, renderer.domElement.height, sunTint);
+  const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); for (const a of replay.actors) carLevel(a.mesh, Math.min(a.mesh === carMesh ? 17 : 1e9, a.mesh.position.distanceTo(camera.position) * grain())); if (go > 0) for (const a of replay.actors) if (a.showing) fx.car(a.car, a.mesh, a.view, go, a.id, a.car.pos.distanceToSquared(camera.position) < 14000); fx.update(go, renderer.domElement.height, sunTint);
   police.blink(camera.position); chase.blink(camera.position, carMesh.userData.kit); traffic.draw(camera.position, p.night); env.follow(car.pos, car.speed > 3 ? _d.copy(car.vel).normalize() : car.fw(_d)); headlights(); lastInp = replay.actors[0].view;
 }
 // after the line the car drives itself to a stop (or keeps lapping on a circuit)
@@ -1030,10 +1046,12 @@ function tags() { // rivals' names, fading out with distance
 function clearView(m) { // a car that the camera is inside of, or that fills the whole view, is not drawn
   _v.copy(camera.position); m.updateMatrixWorld(); m.worldToLocal(_v); const near = Math.abs(_v.x) < 1.35 && Math.abs(_v.z) < 3.3 && _v.y > -1 && _v.y < 2; if (near && m.visible) { m.visible = false; m.userData.hid = true; } else if (!near && m.userData.hid) { m.visible = true; m.userData.hid = false; }
 }
+// How coarse the dots of this screen are next to a large monitor: a car on a phone may change to its lighter form earlier, by the same share of a dot.
+const grain = () => Math.max(1, Math.min(1.8, 850 / (renderer.domElement.height / 2 / Math.tan(camera.fov * Math.PI / 360))));
 function effects(dt) {
   feel(dt);
   carMesh.userData.glowC = custom().neonOn === false && profile.custom[carSpec.id]?.neonOn === false ? null : custom().neon; bots.forEach((b, i) => (b.mesh.userData.glowC = b.cop ? blues(i + 1) : BOT_GLOW[i % 5])); if (duty) carMesh.userData.glowC = blues(); chase.blink(camera.position, carMesh.userData.kit);
-  fx.car(car, carMesh, lastInp, dt, 'p', true); for (const b of [...bots.filter((b) => !b.gone), ...police.units]) carLevel(b.mesh, b.mesh.position.distanceTo(camera.position)), clearView(b.mesh), fx.car(b.car, b.mesh, b.inp, dt, b.name, b.car.pos.distanceToSquared(car.pos) < 14000);
+  carLevel(carMesh, Math.min(17, carMesh.position.distanceTo(camera.position) * grain())); fx.car(car, carMesh, lastInp, dt, 'p', true); for (const b of [...bots.filter((b) => !b.gone), ...police.units]) carLevel(b.mesh, b.mesh.position.distanceTo(camera.position) * grain()), clearView(b.mesh), fx.car(b.car, b.mesh, b.inp, dt, b.name, b.car.pos.distanceToSquared(car.pos) < 14000);
   const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); fx.update(dt, renderer.domElement.height, sunTint);
   if (car.hit) { if (car.hit.v > 4) shake = Math.max(shake, Math.min(1, car.hit.v * 0.06)); } if (car.justLanded) shake = Math.max(shake, car.justLanded * 0.7);
   car.hit = null; car.justLanded = 0; for (const b of [...bots, ...police.units]) { b.car.hit = null; b.car.justLanded = 0; } (race?.roam ? roam.streets : traffic).draw(camera.position, p.night);
@@ -1074,7 +1092,7 @@ function frame(now) {
   renderer.info.reset();
   requestAnimationFrame(frame);
   if (!sized) resize();
-  const rawMs = now - last, dt = Math.max(0, Math.min(0.05, rawMs / 1000)); last = now;
+  const rawMs = now - last, dt = Math.max(0, Math.min(0.05, rawMs / 1000)); last = now; if (rhythm.idle(rawMs)) return;
   if (mode === 'results' && camera.aspect < 0.8) { const h = $('results').querySelector('.side').getBoundingClientRect().top; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.5 - h * 0.56, innerWidth, innerHeight); } else if (mode === 'results') { const r = $('results').querySelector('.side').getBoundingClientRect(); camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight); } else if (mode !== 'garage' && !(mode === 'menu' && ($('menu').classList.contains('on') || $('mp').classList.contains('on'))) && camera.view?.enabled) camera.clearViewOffset();
   if (mode === 'race') {
     const inp = app.auto ? app.auto() : readInput(dt); lastInp = inp;
@@ -1122,7 +1140,7 @@ function frame(now) {
   }
   tags(); if (mode !== 'race') { streaks.set(car.vel, 0); if ($('dmeter').className) $('dmeter').className = ''; }
   mpFrame(dt); if (mode !== 'race') updateAudio(mode === 'replay' ? lastInp : { throttle: leave.on ? leave.th : 0 }, dt);
-  estates.frame(dt, race?.roam && mode !== 'garage' ? car.pos : null, env.p.night); city.update(dt, camera.position); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
+  estates.frame(dt, race?.roam && mode !== 'garage' ? car.pos : null, env.p.night); city.wide = mode === 'race' && probes.list.some((q) => !q.rt); city.sight.light(env.sun, env.near.target.position, env.span); city.update(dt, camera.position, camera); streetLife(dt); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
   const gar = mode === 'garage' && (showroom.ready || leave.on); U.fogP.value[2] = leave.on && leave.t > 0.4 ? 0.9 : gar ? 0 : env.p.night; U.fx.value[0] = gar ? 0 : env.p.wet; U.fx.value[1] = gar ? 0 : env.p.rain; // the hall is indoors
   wetPass.enabled = profile.quality === 'high' && !lite && !gar; show3d.update(dt, camera.position, gar ? null : camera.getWorldDirection(_v), renderer.domElement.height); bloom.strength = gar ? 0.26 : env.p.bloom * 1.15; rain.update(dt, camera.position, mode === 'race' ? car.vel : _d.set(0, 0, 0), !gar && camera.position.y > 0);
   const fu = finalPass.uniforms; fu.lift.value.fromArray(gar ? [0, 0, 0] : env.p.lift); fu.gain.value.fromArray(gar ? [1, 1, 1] : env.p.gain); fu.wetLens.value = env.p.rain && mode === 'race' ? 0.85 : 0; fu.sat.value = gar ? 1.14 : env.p.sat || 1.14; fu.con.value = gar ? 0.22 : env.p.con ?? 0.26; fu.px.value.set(0.75 / (innerWidth * renderer.getPixelRatio()), 0.75 / (innerHeight * renderer.getPixelRatio()));
@@ -1137,18 +1155,28 @@ if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); 
 env.set(profile.time && SKIES[profile.time] ? profile.time : 'day');
 loadTrack(PRESETS[2]);
 camera.position.set(0, 120, -500);
-await Promise.race([ready, new Promise((r) => setTimeout(r, installed() ? 9000 : 1500))]); if (modelReady(carSpec) && carMesh.userData.lite) rebuildCar();
-$('loading').remove(); setTimeout(openHouse, 3000); CARS.reduce((p, c) => p.then(() => loadLite(c)).catch(() => {}), new Promise((r) => setTimeout(r, 1200))); director.bindPhoto(canvas, () => mode === 'photo');
-go('menu'); mpHash(); if (globalThis.__toMp) go('mp');
-requestAnimationFrame(frame);
-window.__app = app; app.car = car; app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
+{ // everything the first picture needs is prepared while the bar moves: the sky, the car and all programs of the graphics chip, side by side
+  const rest = (ms) => new Promise((r) => setTimeout(r, ms)), paint = () => new Promise((r) => { const t = setTimeout(r, 400); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); });
+  loaded(0.6, 'Lighting the streets'); await Promise.all([Promise.race([new Promise((r) => (env.lit ? r() : (env.onLit = r))), rest(4000)]), ready && Promise.race([ready, rest(9000)])]); if (modelReady(carSpec) && carMesh.userData.lite) rebuildCar();
+  go('menu'); mpHash(); if (globalThis.__toMp) go('mp'); resize(); loaded(0.75, 'Warming up'); await paint();
+  const done = ahead({ traverse: (f) => scene.traverseVisible(f), traverseVisible() { } }); loaded(0.9); await Promise.race([done, rest(8000)]);
+  loaded(1); await paint(); frame(performance.now()); up = true; // the first picture is drawn behind the curtain
+  requestAnimationFrame(() => { $('loading').remove(); rhythm.start(); });
+}
+// Everything else comes one after the other, once the menu is there: first the full model of the chosen car, then the garage, then the other cars.
+setTimeout(() => { ensureModel(carSpec); Promise.resolve(loadCarModel(carSpec)).catch(() => {}).then(() => ahead(scene)).then(() => { openHouse(); return CARS.reduce((p, c) => p.then(() => loadLite(c)).catch(() => {}), new Promise((r) => setTimeout(r, 1200))); }).then(readyRivals); }, 300);
+director.bindPhoto(canvas, () => mode === 'photo');
+// the light cars of the rivals, dressed once in the quiet of the menu, so a race starts without a pause
+async function readyRivals() { for (const c of CARS) { if (!liteReady(c) || modelReady(c)) continue; await Bot.prepare(buildCarMesh(c, { ...DEFAULT_CUSTOM })).catch(() => {}); await new Promise((r) => setTimeout(r, 120)); } }
+window.__app = app; app.car = car; app.lvl = () => [carMesh, ...bots.map((b) => b.mesh)].map((m) => (m.userData.lite ? 'lite' : m.userData.level + ':' + m.position.distanceTo(camera.position).toFixed(1) + 'x' + grain().toFixed(2))); app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
 // test hooks (used by the screenshot script)
 Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; app.walk = walk; app.leave = leave; app.goWalk = goWalk; app.lift = lift; app.floor = floor; app.bring = bring; app.leaveHome = leaveHome; Object.assign(app, { chase, setDuty, net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
 renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera); composer.render(0); }); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
+app.folk = folk; app.cam = camera;
 app.debug = (j) => {
   if (j.keys) j.keys.forEach((k) => (keys[k] = true)); if (j.up) j.up.forEach((k) => (keys[k] = false)); if (j.keep) return;
   race.count = 0; race.intro = 0; cine(false); $('intro').classList.remove('on'); race.msgT = 0; $('msg').innerHTML = ''; if (j.cam != null) camMode = j.cam;
   if (j.idx != null) { placeAt(j.idx, j.speed || 0, j.lat || 0); car.lastSample = path.samples[j.idx]; race.idx = j.idx; }
   if (j.gas) keys.KeyW = true; if (j.hideHud) $('hud').style.display = 'none';
 };
-app.freeCam = (f) => { camera.position.set(...f.p); camera.up.set(0, 1, 0); camera.lookAt(...f.l); camera.fov = f.fov || 60; camera.updateProjectionMatrix(); env.follow(new THREE.Vector3(...(f.s || f.l))); city.update(0, camera.position); composer.render(0.01); };
+app.freeCam = (f) => { camera.position.set(...f.p); camera.up.set(0, 1, 0); camera.lookAt(...f.l); camera.fov = f.fov || 60; camera.updateProjectionMatrix(); env.follow(new THREE.Vector3(...(f.s || f.l))); city.update(0, camera.position); streetLife(0); composer.render(0.01); };
