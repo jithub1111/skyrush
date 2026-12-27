@@ -38,6 +38,7 @@ import { Estates, homeOf } from './estate.js';
 import { Map2, small as smallMap } from './roammap.js';
 import { Sound } from './sound.js';
 import { House, STYLES } from './house.js';
+import { Cast } from './cast.js';
 import { Walk } from './walk.js';
 import { Drink, Pour } from './drink.js';
 import { Piano } from './piano.js';
@@ -392,21 +393,23 @@ function showCars(go, box = 'wCarsB') { bays($(box), { places: placesNow(), cars
 const carLine = (c) => { const r = rating(fitted(c, career.ups(c.id))); return `Class ${r.c} ${r.n}`; };
 const walk = new Walk({ camera, house: showroom, el: $('walk'), step: (out) => audio && profile.sound && audio.step(out), spots: () => {
   const up = showroom.level, L = showroom.byLift(0, 1.0), ride = { x: L.x, z: L.z, r: 2.4, key: 'lift' + up, name: 'Lift', info: ['Bar, kitchen, lounge and bedroom upstairs' + (showroom.plan.roof ? ', and the rooftop above' : ''), '', ''][up], acts: rides() };
-  if (up === 1) { const M = showroom.here.marks, D = walk.drink, G = D?.held, l = [ride]; if (walk.man) for (const p of M.bar) l.push({ x: p[0] + 0.3, z: p[1], r: 1.5, key: 'bar' + p[1] + !!G + (G && D.full < 0.75), name: 'Bar', info: G ? '' : 'Whisky on ice', acts: G ? [...(D.full < 0.75 ? [['Fill the glass', () => { D.level(1); audio && profile.sound && audio.glass('clink'); walk.near = '-'; }]] : [['Take a sip', () => D.drink()]]), ['Put the glass down', () => { walk.act = new Pour(D, p, 1); }]] : [['Pour a drink', () => { walk.act = new Pour(D, p); }]] }); return l; }
+  const place = (i, x, z) => { const s = showroom.side[i], c = CARS.find((q) => q.id === s?.id); return c ? { x, z, r: 4.4, key: i + c.id, name: c.name, info: carLine(c), acts: [['Take this car', () => swapCar(i)], ['Choose which car stands here', () => showCars(i)]] } : { x, z, r: 4.4, key: 'empty' + i, name: 'Empty place', acts: [['Choose a car for it', () => showCars(i)]] }; };
+  if (up) { const M = showroom.here.marks, D = walk.drink, G = D?.held, l = [ride]; if (up === 2) M.cars.forEach((p, i) => l.push(place(i + 5, p[0], p[1]))); if (walk.man) for (const p of M.bar) l.push({ x: p[0] + 0.3, z: p[1], r: 1.5, key: 'bar' + p[1] + !!G + (G && D.full < 0.75), name: 'Bar', info: G ? '' : 'Whisky on ice', acts: G ? [...(D.full < 0.75 ? [['Fill the glass', () => { D.level(1); audio && profile.sound && audio.glass('clink'); walk.near = '-'; }]] : [['Take a sip', () => D.drink()]]), ['Put the glass down', () => { walk.act = new Pour(D, p, 1); }]] : [['Pour a drink', () => { walk.act = new Pour(D, p); }]] }); return l; }
   const B = showroom.bays, l = [ride, { x: 0, z: 0, r: 4.6, key: 'me' + carSpec.id, name: carSpec.name, info: carLine(carSpec), acts: [['Get in and drive', getIn], ['Paint and tuning', () => go('garage')]] }];
-  showroom.side.forEach((s, i) => { const c = CARS.find((q) => q.id === s.id); if (c) l.push({ x: B[i][0], z: B[i][1], r: 4.4, key: i + c.id, name: c.name, info: carLine(c), acts: [['Take this car', () => swapCar(i)], ['Choose which car stands here', () => showCars(i)]] }); else l.push({ x: B[i][0], z: B[i][1], r: 4.4, key: 'empty' + i, name: 'Empty place', acts: [['Choose a car for it', () => showCars(i)]] }); }); return l;
+  B.forEach((b, i) => l.push(place(i, b[0], b[1]))); return l;
 } });
+const shadow = new Cast(); // of the person
 walk.piano = new Piano(walk, () => (profile.sound ? audio : null));
 walk.drink = new Drink(walk, (k) => audio && profile.sound && audio.glass(k));
 const FLOOR_NAMES = ['Garage', 'Living rooms', 'Rooftop'], floors = () => (showroom.plan?.roof ? [0, 1, 2] : [0, 1]);
 const rides = (r) => floors().filter((n) => n !== showroom.level).map((n) => [n === 1 ? 'To the living rooms' : n ? 'To the rooftop' : 'Down to the garage', () => lift(n)]);
 function lift(n) { // the ride from floor to floor, see lift.js
   if (lift.busy || !walk.on || walk.act?.frame || n === showroom.level) return; lift.busy = 1; $('wFloors').classList.remove('on'); $('wDecor').classList.remove('on'); $('wCars').classList.remove('on'); walk.piano?.stop(); const fade = (on) => $('fade').classList.toggle('on', on), go = () => {
-    walk.act = new Ride(walk, { ready: n ? showroom.prepareUp() : Promise.resolve(), swap: () => floor(n), fade, sound: (k) => audio && profile.sound && audio.lift(k), missed() { walk.hint.textContent = 'That floor could not load. Check the connection and try again'; walk.hint.classList.remove('off'); walk.gone = 2; } }); const end = walk.act.finish; walk.act.finish = function () { end.call(this); lift.busy = 0; };
+    walk.act = new Ride(walk, { ready: n > 1 ? showroom.prepareTop() : n ? showroom.prepareUp() : Promise.resolve(), swap: () => floor(n), fade, sound: (k) => audio && profile.sound && audio.lift(k), missed() { walk.hint.textContent = 'That floor could not load. Check the connection and try again'; walk.hint.classList.remove('off'); walk.gone = 2; } }); const end = walk.act.finish; walk.act.finish = function () { end.call(this); lift.busy = 0; };
   }, p = showroom.byLift(0.5, 1.7), d = Math.hypot(p.x - walk.x, p.z - walk.z); if (d < 2.6 && !walk.seat) return go(); fade(true); setTimeout(() => { if (!walk.on) { lift.busy = 0; fade(false); return; } walk.move(p.x, p.z, showroom.stop.yaw + Math.PI); go(); setTimeout(() => fade(false), 120); }, 340);
 }
 function floor(n) { // while you are upstairs your car waits on the driveway, to be seen from the front balcony
-  showroom.setLevel(n); staticPose(); syncCarMesh(carMesh, car); if (!n) { showroom.dressCar(carMesh); return; }
+  showroom.setLevel(n); if (n > 1) showroom.repark(); else if (n) setTimeout(() => walk.on && showroom.prepareTop().catch(() => {}), 2500); staticPose(); syncCarMesh(carMesh, car); if (!n) { showroom.dressCar(carMesh); return; }
   carMesh.position.z += 19; showroom.dressCar(carMesh, showroom.outEnv); showroom.beam(5, 0, 0.62, 19 + carSpec.look.l / 2, 0, -0.09, 1, 0);
 }
 function getIn() { // on foot: round to the door and in; then the car drives out, and the event is chosen
@@ -1123,7 +1126,7 @@ function frame(now) {
   fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
   fu.exposure.value = gar ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = gar ? 0 : env.p.sunI + fl * 3.2; if (gar || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
   fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * 0.075 + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
-  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { showroom.reflect(renderer, camera); composer.render(dt); }); } else composer.render(dt); } autoResolution(rawMs);
+  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera); composer.render(dt); }); } else composer.render(dt); } autoResolution(rawMs);
 }
 applyQuality();
 if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); } // the wet night city shows the new lighting best
@@ -1137,7 +1140,7 @@ requestAnimationFrame(frame);
 window.__app = app; app.car = car; app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
 // test hooks (used by the screenshot script)
 Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; app.walk = walk; app.leave = leave; app.goWalk = goWalk; app.lift = lift; app.floor = floor; app.bring = bring; app.leaveHome = leaveHome; Object.assign(app, { chase, setDuty, net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
-renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { showroom.alone(() => { showroom.reflect(renderer, camera); composer.render(0); }); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
+renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera); composer.render(0); }); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
 app.debug = (j) => {
   if (j.keys) j.keys.forEach((k) => (keys[k] = true)); if (j.up) j.up.forEach((k) => (keys[k] = false)); if (j.keep) return;
   race.count = 0; race.intro = 0; cine(false); $('intro').classList.remove('on'); race.msgT = 0; $('msg').innerHTML = ''; if (j.cam != null) camMode = j.cam;

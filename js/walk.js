@@ -1,6 +1,8 @@
 // On foot at home. A thumb on the left walks (pushed further: runs) and a thumb on the right looks around; the keyboard, the mouse and a gamepad work too.
 // Seen from behind the person or through their eyes. The house says where the walls and the seats are (plan.json); what can be done at a place comes from main.js.
 import * as THREE from 'three';
+// the main light on a person: colour, strength, where it comes from, how dark the shadow it throws on the floor is
+const INDOOR = { c: '#ffe9cf', i: 0.95, d: [0.42, 1, 0.3], s: 0.5 }, DUSK = { c: '#ffd9bd', i: 0.7, d: [-0.4, 0.85, 0.2], s: 0.42 }, CABIN = { c: '#fff0dd', i: 0.7, d: [0.1, 1, 0.15], s: 0.4 };
 const TAU = Math.PI * 2, R = 0.27, EYE = 1.66, near = (a, b) => a - TAU * Math.round((a - b) / TAU), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (t) => t * t * (3 - 2 * t), V3 = THREE.Vector3, _a = new V3(), _b = new V3(), _c = new V3(), _q = new THREE.Quaternion();
 
 export class Walk {
@@ -64,7 +66,7 @@ export class Walk {
     this.x = clamp(this.x, -18.6, 18.6); this.z = clamp(this.z, -25.6, 26.8);
   }
   solids() { return this.house.here.solids; }
-  cars() { return this.house.level === 1 ? [] : this.house.level ? this.house.roofCars : this.house.uCars.value.filter((c) => c.z > 0.1); }
+  cars() { return this.house.level === 1 ? [] : this.house.level ? this.house.roofCars.filter(Boolean) : this.house.uCars.value.filter((c) => c.z > 0.1); }
   clear(p, d, max) { // how far back from p the camera can go along d before something is in the way
     let far = max; const hit = (a, b, c, e, h) => { let t0 = 0, t1 = far; for (const [o, v, lo, hi] of [[p.x, d.x, a, b], [p.y, d.y, -1, h], [p.z, d.z, c, e]]) { if (Math.abs(v) < 1e-6) { if (o < lo || o > hi) return; continue; } let u = (lo - o) / v, w = (hi - o) / v; if (u > w) [u, w] = [w, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, w); if (t0 > t1) return; } if (t0 > 0) far = Math.min(far, t0); };
     const m = 0.16, y = this.y; for (const [a, b, c, e, h] of this.solids()) hit(a - m, b + m, c - m, e + m, y + (h < 1 ? h + 0.45 : h > 1 && h < 2 ? h + 0.1 : 9)); for (const c of this.cars()) hit(c.x - c.z - m, c.x + c.z + m, c.y - c.w - m, c.y + c.w + m, y + 1.25); if (d.y < 0) far = Math.min(far, (p.y - y - 0.18) / -d.y); else if (d.y > 0.01 && this.house.level === 1) far = Math.min(far, (3.2 - (p.y - y)) / d.y); return far;
@@ -94,7 +96,7 @@ export class Walk {
     if (this.settle > 0 && Math.abs(this.lift) > 0.004) { r.updateMatrixWorld(true); for (const [k, b] of [['footL', 'L_Foot'], ['footR', 'R_Foot']]) { const i = (M.ik[k] ||= { p: new V3(), w: 0 }); M.at(b, i.p); i.p.y -= this.lift; i.w = 1; } M.reach(); M.ik.footL.w = M.ik.footR.w = 0; }
     const P = this.house.pos, a = M.at('L_Foot', _a), b = M.at('R_Foot', _b), on = (p) => clamp(1 - (p.y - P.y - this.y - 0.1) / 0.16, 0, 1); F[0].set(this.x, this.z, 1); F[1].set(a.x - P.x, a.z - P.z, on(a)); F[2].set(b.x - P.x, b.z - P.z, on(b)); this.house.uB.uFy.value = this.y;
     for (const [i, v] of [[1, F[1].z], [2, F[2].z]]) { const was = this['f' + i]; if (v > 0.86 && was < 0.86 && !this.seat && M.v > 0.3) this.step?.(this.outside()); this['f' + i] = v; } // a step sounds when the foot comes down
-    const env = this.house.envAt(this.x, this.z); M.light?.(env, env === this.house.outEnv ? 0 : 1, env === this.house.cabEnv ? 2.3 : 1); this.drink?.light(env);
+    const env = this.house.envAt(this.x, this.z); { const H = this.house, out = env === H.outEnv || env === H.topEnv; M.light?.(env, out ? 0.75 : 1, env === H.cabEnv ? 2.3 : out ? 1.5 : 1, out ? DUSK : env === H.cabEnv ? CABIN : INDOOR); } this.drink?.light(env);
   }
   look(dt, g) {
     if (this.act?.view) return this.act.view(this.camera, dt);
