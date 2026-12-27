@@ -3,7 +3,7 @@
 // and a slow car really does fall off the top of a loop.
 import * as THREE from 'three';
 import { raycastTrack, trackContacts } from './track.js';
-import { airControl } from './air.js';
+import { airControl } from './air.js'; import { lean } from './lean.js';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const G = 9.81;
@@ -70,8 +70,8 @@ export class Car {
     this.spec = spec; this.tune = { ...DEFAULT_TUNE, ...tune };
     const t = this.tune, m = spec.mass;
     this.mass = m; this.invM = 1 / m;
-    const [w, h, l] = spec.dims;
-    this.I = new V3(m / 12 * (h * h + l * l), m / 12 * (w * w + l * l), m / 12 * (w * w + h * h)).multiplyScalar(1.15);
+    const [w, h, l] = spec.dims, [iw, ih, il] = spec.bike ? [1.2, 1.1, 2.9] : spec.dims; // a motorcycle swings round as calmly as a small car
+    this.I = new V3(m / 12 * (ih * ih + il * il), m / 12 * (iw * iw + il * il), m / 12 * (iw * iw + ih * ih)).multiplyScalar(1.15);
     this.Iinv = new V3(1 / this.I.x, 1 / this.I.y, 1 / this.I.z);
     const k = (m * G / 4) / (spec.sag * spec.rest) * t.stiff, bottom = spec.look ? spec.look.yb + 0.03 : spec.anchorY - 0.12, belly = spec.anchorY - bottom - spec.wheelR;
     const rest = Math.max(spec.rest + t.height, belly + m * G / 4 / k + 0.07); // however low and soft it is set up, the parked car stays 7 cm clear of the road
@@ -87,6 +87,7 @@ export class Car {
     }
     // the body may sink this far before the bump stops catch it, always a few centimetres clear of the road
     this.sag0 = m * G / 4 / k; this.stopX = Math.max(this.sag0 * 1.08, Math.min(rest * 0.85, rest - belly - 0.085));
+    this.fxw = null; if (!spec.bike) this.bk = null;
     this.driven = this.wheels.filter((x) => x.driven).length;
     this.hull = [];
     for (const x of [-w / 2, w / 2]) for (const y of [(spec.look ? spec.look.yb + 0.03 : spec.anchorY - 0.12), (spec.look ? spec.look.roof : h * 0.55)]) for (const z of [-l / 2, -l / 6, l / 6, l / 2]) this.hull.push(new V3(x * 0.95, y, z * 0.97));
@@ -96,6 +97,7 @@ export class Car {
     this.vel.set(0, 0, 1).applyQuaternion(q).multiplyScalar(speed); this.prevVel.copy(this.vel);
     for (const w of this.wheels) { w.x = 0; w.contact = false; w.len = w.rest; }
     this.boost = 0; this.airTime = 0; this.drift = 0; this.dd = 0; this.driftT = 0; this.push = 0; this.kick = 0; this.charge = 0; this.burst = 0; this.hit = null; this.load = G; this.shock = 0; this.pitchR = 0; this.gear = 1; this.nitro = Math.max(this.nitro, 0.5);
+    if (this.spec.bike) { this.bk = null; lean(this, 0); }
   }
   applyImpulseAt(J, r) { // world impulse at offset r
     this.vel.addScaledVector(J, this.invM);
@@ -153,7 +155,8 @@ export class Car {
         const mu = proG * spec.grip * t.grip * (0.6 + 0.4 * help) * (hb ? 0.55 : 1) * (this.drift > 0 && !hb ? (w.front ? 1 + 0.06 * this.drift : 1 - 0.30 * this.drift) : 1) * (1 + 1.1 * Math.max(0, 1 - speed / 28)); // extra bite at low speed for tight turns
         const maxF = mu * Fs;
         // lateral: cancel sideways slip (static grip) up to the friction limit
-        const rs = _t3.crossVectors(r, ws), kEff = this.invM + ws.dot(_t2.crossVectors(this.iw(rs), r));
+        const rt = spec.bike ? _rt.copy(r).addScaledVector(up, -r.dot(up)) : r; // a bike balances: what its tyres pull sideways never tips it over, see lean.js
+        const rs = _t3.crossVectors(rt, ws), kEff = this.invM + ws.dot(_t2.crossVectors(this.iw(rs), rt));
         let Flat = Math.max(-maxF, Math.min(maxF, -vs / (kEff * dt) * 0.3));
         let Flong = -vl * 12; // rolling resistance
         if (w.driven && !hb) { // traction control: cornering grip comes first
@@ -172,7 +175,7 @@ export class Car {
         const sat = maxF > 0 ? Math.max(0, mag / maxF - 0.93) : 0; if (mag > maxF && mag > 0) { const s = maxF / mag; slip = Math.max(slip, 1 - s); Flong *= s; Flat *= s; }
         const vsk = Math.abs(vs); w.slide = Math.min(1, (vsk > 1.4 ? (vsk - 1.4) / 7 : 0) + (hb && Math.abs(vl) > 4 ? 0.55 : 0) + (sat > 0 && brakeIn > 0.5 && speed > 12 ? 0.16 : 0));
         _f.copy(n).multiplyScalar(Fs).addScaledVector(wf, Flong).addScaledVector(ws, Flat);
-        F.add(_f); T.add(_t2.crossVectors(r, _f));
+        F.add(_f); if (spec.bike) { T.add(_t2.crossVectors(r, _t3.copy(n).multiplyScalar(Fs))); T.add(_t2.crossVectors(rt, _f.addScaledVector(n, -Fs))); } else T.add(_t2.crossVectors(r, _f));
         w.spin += vl / w.r * dt;
       } else {
         w.slide = 0; w.contact = false; w.x = 0; w.len += (w.rest - w.len) * Math.min(1, dt * 8);
@@ -261,7 +264,7 @@ export class Car {
     // g-force felt in car frame
     const acc = _t1.subVectors(this.vel, this.prevVel).divideScalar(dt); acc.y += G;
     this.gf.lerp(_t2.set(acc.dot(left) / G, acc.dot(up) / G, acc.dot(fw) / G), Math.min(1, dt * 6));
-    this.speed = speed; this.vf = vf;
+    this.speed = speed; this.vf = vf; if (spec.bike) lean(this, dt);
     // gearbox (sound, rev counter and a short torque dip): seven ratios spaced wider towards the top
     const av = Math.abs(vf), top = GEARS[this.gear - 1], low = this.gear > 1 ? GEARS[this.gear - 2] : 0;
     if (this.contacts && av > top * 0.97 && this.gear < 7) { this.gear++; this.shiftT = 0.11; this.shifted = true; } else if (this.gear > 1 && av < low * 0.72) this.gear--;
@@ -314,5 +317,5 @@ export class Car {
   fw(out = new V3()) { return out.set(0, 0, 1).applyQuaternion(this.q); }
 }
 const _up = new V3(), _fw = new V3(), _lf = new V3(), _F = new V3(), _T = new V3(), _A = new V3(), _dir = new V3(), _r = new V3(), _v = new V3(), _wf = new V3(), _ws = new V3(), _f = new V3();
-const _t1 = new V3(), _t2 = new V3(), _t3 = new V3(), _wb = new V3(), _P = new V3(), _r2 = new V3(), _v2 = new V3(), _q = new Q(), _qi = new Q();
+const _rt = new V3(), _t1 = new V3(), _t2 = new V3(), _t3 = new V3(), _wb = new V3(), _P = new V3(), _r2 = new V3(), _v2 = new V3(), _q = new Q(), _qi = new Q();
 const _hit = { t: 0, n: new V3(), s: null };

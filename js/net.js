@@ -2,11 +2,11 @@
 // Each player's own device drives their car and sends where it is about 20 times a second; the others draw it a moment ahead,
 // so cars run side by side in spite of the delay. Everything here is what other people's pages sent: numbers are checked and names are text.
 import * as THREE from 'three';
-import { Car } from './physics.js';
+import { Car } from './physics.js'; import { lean } from './lean.js';
 import { CARS, buildCarMesh, syncCarMesh, modelReady, loadCarModel } from './cars.js';
 import { Bot, nameTag } from './bots.js';
 import { LinkRoom } from './link.js';
-import { PAINT, BLUE, unit } from './chase.js';
+import { coat, BLUE, unit } from './chase.js';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, _v = new V3(), _q = new Q(), _s = new V3();
 const num = (x, lo, hi, d = 0) => (typeof x === 'number' && isFinite(x) ? Math.max(lo, Math.min(hi, x)) : d);
@@ -61,7 +61,7 @@ const unskin = (a, F) => { a = Array.isArray(a) ? a : []; return { color: hex(a[
 // another player's car. It answers to the same calls as a computer rival, so the race treats it the same way.
 export class NetCar extends Bot {
   constructor(net, peer, path, world, scene, finishes, cop = false) { // cop: they drive a police car in this round
-    const d = net.data(peer), spec = cop ? unit(d.pc) : CARS.find((c) => c.id === d.c) || CARS[0]; super(spec, 0, path, world, scene, 1, cop ? PAINT : unskin(d.u, finishes)); this.cop = cop; this.net = net; this.peer = peer.peer; this.name = clean(d.n); this.live = true; this.err = new V3(); this.acc = new V3(); this.sv = new V3(); this.sw = new V3(); this.sp = new V3(); this.sq = new Q(); this.age = 0; this.prog = 0; this.last = null; this.tag = nameTag(this.name, cop ? BLUE : this.custom.color); scene.add(this.tag);
+    const d = net.data(peer), spec = cop ? unit(d.pc) : CARS.find((c) => c.id === d.c) || CARS[0]; super(spec, 0, path, world, scene, 1, cop ? coat(spec) : unskin(d.u, finishes)); this.cop = cop; this.net = net; this.peer = peer.peer; this.name = clean(d.n); this.live = true; this.err = new V3(); this.acc = new V3(); this.sv = new V3(); this.sw = new V3(); this.sp = new V3(); this.sq = new Q(); this.age = 0; this.prog = 0; this.last = null; this.tag = nameTag(this.name, cop ? BLUE : this.custom.color); scene.add(this.tag);
   }
   dispose() { super.dispose(); }
   think() {} catchUp() {} setRivals() {}
@@ -82,7 +82,7 @@ export class NetCar extends Bot {
   }
   step(dt) {
     this.read(); if (this.gone) { this.mesh.visible = this.tag.visible = false; return; } if (this.last == null) return; this.where(); const c = this.car; this.err.multiplyScalar(Math.exp(-dt * 9)); c.pos.copy(this.at).add(this.err); c.p0.copy(c.pos); c.q.slerp(this.aq, 1 - Math.exp(-dt * 16)); c.q0.copy(c.q); c.vel.copy(this.sv).addScaledVector(this.acc, this.age); c.w.copy(this.sw); c.speed = c.vel.length(); c.fw(_v); c.vf = c.vel.dot(_v); _s.crossVectors(c.up(_s), _v); c.driftA = c.contacts && c.speed > 9 ? Math.atan2(c.vel.dot(_s), Math.max(1, Math.abs(c.vf))) : 0;
-    for (const w of c.wheels) { w.contact = c.contacts > 0; w.n.copy(c.lastSample?.U || w.n); w.spin += c.vf / w.r * dt; w.len += ((c.contacts ? w.rest * 0.55 : w.rest) - w.len) * Math.min(1, dt * 10); w.slide = c.contacts && !w.front && Math.abs(c.driftA) > 0.16 ? Math.min(1, Math.abs(c.driftA) * 2) : 0; }
+    if (c.spec.bike) lean(c, dt); for (const w of c.wheels) { w.contact = c.contacts > 0; w.n.copy(c.lastSample?.U || w.n); w.spin += c.vf / w.r * dt; w.len += ((c.contacts ? w.rest * 0.55 : w.rest) - w.len) * Math.min(1, dt * 10); w.slide = c.contacts && !w.front && Math.abs(c.driftA) > 0.16 ? Math.min(1, Math.abs(c.driftA) * 2) : 0; }
     this.tag.visible = true; this.tag.position.copy(c.pos); this.tag.position.y += 2.3;
     this.mesh.visible = true; syncCarMesh(this.mesh, c);
   }

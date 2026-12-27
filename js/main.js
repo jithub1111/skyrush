@@ -6,6 +6,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Environment, SKIES, U, even } from './env.js'; // first: it patches the shared shader code
 import { useLanes, buildPath, buildTrackMeshes, trackMaterials, setGateMat } from './track.js';
 import { World, Car, DEFAULT_TUNE } from './physics.js';
+import { eyeOf, rideGhost } from './bike.js'; import { Mount } from './mount.js';
 import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel, loadLite, liteReady, modelReady, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
 import * as Land from './land.js';
@@ -26,7 +27,7 @@ import { Folk } from './folk.js';
 import { Traffic, openRoad } from './traffic.js';
 import { setupApp, fillScreen, installed } from './app.js';
 import { Police } from './police.js';
-import { Chase, HEAD, sides, grid, unit, PAINT as COP_PAINT } from './chase.js';
+import { Chase, HEAD, sides, grid, unit, coat } from './chase.js';
 import { policeKit } from './livery.js';
 import { Rewind } from './rewind.js';
 import { Place } from './place.js';
@@ -206,7 +207,7 @@ if (!profile.realCar) { profile.car = 'vortex'; if (/^#race-/.test(location.hash
   try { localStorage.setItem('skyrush.profile', JSON.stringify(profile)); } catch { } }
 let carSpec = CARS.find((c) => c.id === profile.car) || CARS[0];
 let duty = null; // the police car the player drives in a pursuit, in place of their own
-const custom = (c = carSpec) => (duty && c === duty ? { ...DEFAULT_CUSTOM, ...COP_PAINT } : { ...DEFAULT_CUSTOM, ...(c.paint && { color: c.paint }), ...(profile.custom[c.id] || {}) }), ownCar = () => CARS.find((c) => c.id === profile.car) || CARS[0];
+const custom = (c = carSpec) => (duty && c === duty ? { ...DEFAULT_CUSTOM, ...coat(c) } : { ...DEFAULT_CUSTOM, ...(c.paint && { color: c.paint }), ...(profile.custom[c.id] || {}) }), ownCar = () => CARS.find((c) => c.id === profile.car) || CARS[0];
 const tune = () => ({ ...DEFAULT_TUNE, ...((!duty && profile.tune[carSpec.id]) || {}) });
 const liveSpec = () => fitted(carSpec, career.ups(profile.car)); // the car with its bought parts; a police car is prepared to the same level
 const car = new Car(liveSpec(), tune()); car.pro = 1;
@@ -238,7 +239,11 @@ function streetLife(dt) { // who walks where, and who has to jump
   const low = profile.quality === 'low'; if (mode === 'garage' && showroom.ready && !leave.on) { for (const q of folk.mesh || []) for (const m of q) m.visible = false; return; } camera.updateMatrixWorld();
   folk.update(mode === 'paused' || mode === 'photo' ? 0 : dt, camera.position, camera, mode === 'race' ? [mover(car, carSpec.look), ...[...bots, ...police.units].filter((b) => b.car && !b.gone).map((b) => mover(b.car, b.car.spec?.look || carSpec.look))] : [], low ? 8 : undefined, low ? 60 : undefined);
 }
-const ghostMesh = (() => { const g = buildCarMesh(CARS[0], { ...DEFAULT_CUSTOM, neonOn: false, color: '#9fe8ff' }); g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.28; o.material.depthWrite = false; o.castShadow = false; } }); g.visible = false; scene.add(g); return g; })();
+// the ghost of the best time, in the shape of whatever set it
+let ghostMesh = new THREE.Group(); ghostMesh.visible = false; scene.add(ghostMesh); const ghostM = new THREE.MeshStandardMaterial({ name: 'Ghost', color: '#9fe8ff', emissive: '#1c6f8c', emissiveIntensity: 0.35, roughness: 0.4, transparent: true, opacity: 0.26, depthWrite: false });
+function ghostOf(id) {
+  const c = CARS.find((q) => q.id === id) || CARS[0]; if (ghostMesh.userData.of === c.id) return; loadLite(c).then(() => { const g = buildCarMesh(c, { ...DEFAULT_CUSTOM, neonOn: false }); carLevel(g, 99); if (g.userData.bike) rideGhost(g, 0); g.traverse((o) => { if (o.isMesh && o.material.name !== 'Cast') { o.material = ghostM; o.castShadow = false; } }); g.visible = false; g.userData.of = c.id; scene.remove(ghostMesh); ghostMesh = g; scene.add(g); }).catch(() => {});
+}
 
 // ---------- input ----------
 const keys = {}; const touch = {};
@@ -428,9 +433,9 @@ function showCars(go, box = 'wCarsB') { bays($(box), { places: placesNow(), cars
 const carLine = (c) => { const r = rating(fitted(c, career.ups(c.id))); return `Class ${r.c} ${r.n}`; };
 const walk = new Walk({ camera, house: showroom, el: $('walk'), step: (out) => audio && profile.sound && audio.step(out), spots: () => {
   const up = showroom.level, L = showroom.byLift(0, 1.0), ride = { x: L.x, z: L.z, r: 2.4, key: 'lift' + up, name: 'Lift', info: ['Bar, kitchen, lounge and bedroom upstairs' + (showroom.plan.roof ? ', and the rooftop above' : ''), '', ''][up], acts: rides() };
-  const place = (i, x, z) => { const s = showroom.side[i], c = CARS.find((q) => q.id === s?.id); return c ? { x, z, r: 4.4, key: i + c.id, name: c.name, info: carLine(c), acts: [['Take this car', () => swapCar(i)], ['Paint it', () => showCars(i)], ['Change the car', () => { showCars(i); $('wCarsB').querySelector('h4.put')?.scrollIntoView({ block: 'start' }); }]] } : { x, z, r: 4.4, key: 'empty' + i, name: 'Empty place', acts: [['Choose a car for it', () => showCars(i)]] }; };
+  const place = (i, x, z) => { const s = showroom.side[i], c = CARS.find((q) => q.id === s?.id); return c ? { x, z, r: 4.4, key: i + c.id, name: c.name, info: carLine(c), acts: [[c.bike ? 'Take this bike' : 'Take this car', () => swapCar(i)], ['Paint it', () => showCars(i)], ['Change the car', () => { showCars(i); $('wCarsB').querySelector('h4.put')?.scrollIntoView({ block: 'start' }); }]] } : { x, z, r: 4.4, key: 'empty' + i, name: 'Empty place', acts: [['Choose a car for it', () => showCars(i)]] }; };
   const change = (x, z, r) => ({ x, z, r, key: 'wear', name: 'Wardrobe', acts: [['Change clothes', closet]] }); if (up) { const M = showroom.here.marks, D = walk.drink, G = D?.held, l = [ride]; if (up === 1 && walk.man) l.push(change(-6.6, 7.75, 2.4)); if (up === 2) M.cars.forEach((p, i) => l.push(place(i + 5, p[0], p[1]))); if (walk.man) for (const p of M.bar) l.push({ x: p[0] + 0.3, z: p[1], r: 1.5, key: 'bar' + p[1] + !!G + (G && D.full < 0.75), name: 'Bar', info: G ? '' : 'Whisky on ice', acts: G ? [...(D.full < 0.75 ? [['Fill the glass', () => { D.level(1); audio && profile.sound && audio.glass('clink'); walk.near = '-'; }]] : [['Take a sip', () => D.drink()]]), ['Put the glass down', () => { walk.act = new Pour(D, p, 1); }]] : [['Pour a drink', () => { walk.act = new Pour(D, p); }]] }); return l; }
-  const B = showroom.bays, l = [ride, { x: 0, z: 0, r: 4.6, key: 'me' + carSpec.id, name: carSpec.name, info: carLine(carSpec), acts: [['Get in and drive', getIn], ['Paint and tuning', () => go('garage')]] }];
+  const B = showroom.bays, l = [ride, { x: 0, z: 0, r: 4.6, key: 'me' + carSpec.id, name: carSpec.name, info: carLine(carSpec), acts: [[carSpec.bike ? 'Get on and ride' : 'Get in and drive', getIn], ['Paint and tuning', () => go('garage')]] }];
   B.forEach((b, i) => l.push(place(i, b[0], b[1])));
   { const q = (showroom.up3 || []).slice().sort((a, b) => Math.abs((a.a + a.b) / 2 - walk.x) - Math.abs((b.a + b.b) / 2 - walk.x))[0]; if (q) l.push({ x: Math.max(q.a + 1, Math.min(q.b - 1, walk.x)), z: 10.6, r: 2.3, key: 'gates' + !!showroom.keep, name: 'Garage doors', info: showroom.keep ? '' : 'A door goes up when you walk to it', acts: [[showroom.keep ? 'Close the doors' : 'Open all three', () => { showroom.keep = !showroom.keep; walk.near = '-'; cue([196, 262], 0.25, 0.1, 0.08); }]] }); }
   if (walk.man && walk.z < -12) l.push({ x: Math.max(-10.5, Math.min(10.5, walk.x)), z: -17.2, r: 2.6, key: 'swim' + wearing(), name: swim.name, info: swim.info, acts: swim.acts() });
@@ -451,7 +456,7 @@ function floor(n) { // while you are upstairs your car waits on the driveway, to
   carMesh.position.z += 19; showroom.dressCar(carMesh, showroom.outEnv); showroom.beam(5, 0, 0.62, 19 + carSpec.look.l / 2, 0, -0.09, 1, 0);
 }
 function getIn() { // on foot: round to the door and in; then the car drives out, and the event is chosen
-  const then = () => go('tracks'); $('gNext').style.display = 'none'; const E = walk.man && carMesh.userData.shared ? new Enter(walk, carMesh, carSpec, () => leaveHome(() => { E.leave(); then(); }), (k) => { if (audio && profile.sound) audio.door(k); }) : null; if (E?.ok) { walk.act = E; walk.seat = null; } else leaveHome(then);
+  const then = () => go('tracks'); $('gNext').style.display = 'none'; const E = walk.man && carMesh.userData.shared ? new (carSpec.bike ? Mount : Enter)(walk, carMesh, carSpec, () => leaveHome(() => { E.leave(); then(); }), (k) => { if (audio && profile.sound) audio.door(k); }) : null; if (E?.ok) { walk.act = E; walk.seat = null; } else leaveHome(then);
 }
 function swapCar(i) { const ids = parked(), id = ids[i], c = CARS.find((q) => q.id === id); if (!c) return; ids[i] = carSpec.id; profile.bays = ids; carSpec = c; profile.car = c.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(c); audio?.setCar(c.id); cue([420, 640], 0.12, 0.1, 0.07); }
 function goWalk() { if (!showroom.ready) return; mode = 'garage'; lift.busy = 0; showroom.riding = false; showroom.lift = 0; $('wFloors').classList.remove('on'); floor(0); show('walk'); $('wCars').classList.remove('on'); setTimeout(() => walk.on && showroom.prepareUp().catch(() => {}), 1500); $('wDecor').classList.remove('on'); walk.start(3.4, 6.4, Math.PI + 0.5); return bring(profile.who); }
@@ -479,7 +484,7 @@ $('leave').onclick = () => leave.end();
 function staticPose() { // car resting on the platform with static sag
   const rest = car.wheels[0].rest, sag = (car.mass * 9.81 / 4) / car.wheels[0].k;
   const ground = car.wheels[0].local.y - (rest - sag) - car.spec.wheelR;
-  car.pos.copy(garagePos).y -= ground; car.q.identity(); car.steer = 0;
+  car.pos.copy(garagePos).y -= ground; car.q.identity(); car.steer = 0; car.bk = null;
   car.wheels.forEach((w) => (w.len = rest - sag));
 }
 const TUNES = [
@@ -495,7 +500,7 @@ function renderGarage() {
   staticPose(); syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); showroom.show(carMesh, true, carSpec.look); showroom.repark();
   $('carName').textContent = carSpec.name; const ls = liveSpec(), rt = rating(ls); $('carRate').innerHTML = `<span class="rate"><b class="${rt.c}">${rt.c}</b><span>${rt.n}</span></span>`; $('gCr').textContent = career.d.credits.toLocaleString('en') + ' cr'; renderParts($('partsBody'), { career, spec: carSpec, buy(k) { if (career.buy(carSpec.id, k)) { cue([660, 880, 1320], 0.18, 0.16, 0.06); car.configure(liveSpec(), tune()); renderGarage(); } } }); $('carBlurb').textContent = carSpec.blurb;
   $('carCredit').textContent = carSpec.model ? (carMesh.userData.shared ? carSpec.model.credit : 'Loading the detailed 3D model…') : '';
-  const st = [['Power', ls.power / 780], ['Grip', (ls.grip - 0.9) / 0.72], ['Downforce', ls.downforce / 3.1], ['Lightness', 1.25 - ls.mass / 1900], ['Brakes', (ls.brake - 0.7) / 0.9]];
+  const st = [['Power', ls.power / 780], ['Grip', (ls.grip - 0.9) / 0.72], ['Downforce', ls.downforce / 3.1], ['Lightness', carSpec.bike ? 1.12 - ls.mass / 9000 : 1.25 - ls.mass / 1900], ['Brakes', (ls.brake - 0.7) / 0.9]];
   $('carStats').innerHTML = st.map(([n, v]) => `<div class="stat"><span>${n}</span><div class="bar"><i style="width:${Math.round(Math.min(1, v) * 100)}%"></i></div></div>`).join('');
   const c = custom();
   $('paints').innerHTML = PAINTS.map((p) => `<button class="sw${p === c.color ? ' sel' : ''}" style="background:${p}" data-p="${p}" aria-label="Paint ${p}"></button>`).join('');
@@ -537,7 +542,7 @@ $('sSound').onchange = (e) => { profile.sound = e.target.checked; saveProfile();
 let race = null, camMode = 0, acc = 0;
 // cameras: 0 chase, 1 hood (looking over the bonnet), 2 far chase, 3 bumper
 const CAM_NAMES = ['Chase camera', 'Hood camera', 'Far chase camera', 'Bumper camera'];
-function cycleCam() { camMode = (camMode + 1) % 4; snapCam = true; flash(CAM_NAMES[camMode], 0.9); }
+function cycleCam() { camMode = (camMode + 1) % 4; snapCam = true; flash(camMode === 3 && carSpec.bike ? 'Helmet camera' : CAM_NAMES[camMode], 0.9); }
 const DT = 1 / 240;
 function sampleFrameQuat(s) { const left = s.R.clone().negate(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(left, s.U, s.T)); }
 const gridLat = (side) => (path.two && path.W > 24 ? 4.3 + side * 2.15 : side * 3.3); // on a road with two-way traffic everyone starts on their own side
@@ -554,7 +559,8 @@ const skills = new Skills({ car, on: skillPop }), replay = (app.replay = new Rep
 const LEVELS = { easy: { skill: 0.9, goal: [-6, -24, -42, -60, -75], min: 0.78, max: 1.3 }, normal: { skill: 1, goal: [18, 2, -14, -30, -46], min: 0.86, max: 1.5 }, hard: { skill: 1.03, goal: [40, 22, 5, -12, -30], min: 0.93, max: 1.6 }, expert: { skill: 1.06, goal: [75, 50, 28, 8, -12], min: 0.98, max: 1.75 } };
 function clearBots() { bots.forEach((b) => b.dispose()); bots = []; if (race) race.bots = []; }
 const FIELDS = [['brute', 'tormenta', 'comet', 'outlaw', 'vortex', 'ridge'], ['fiamma', 'notte', 'hammer', 'aurora', 'wasp', 'comet'], ['monarch', 'brio', 'lynx', 'brute', 'bastion', 'vortex'], ['toro', 'regent', 'ridge', 'coaster', 'summit', 'brute']]; // each track has its own line-up of rivals
-const rivalCars = (track) => (track?.west ? ((g) => (path.samples.length && race.ev?.boss ? [g.bossCar] : g.cars))(GANGS[race.ev?.gang] || GANGS.heirs) : FIELDS[Math.max(0, PRESETS.findIndex((t) => t.id === track?.id)) % FIELDS.length]).filter((id) => id !== carSpec.id || race?.ev?.boss).map((id) => CARS.find((c) => c.id === id));
+const BIKES = CARS.filter((c) => c.bike && c.id !== 'sentinel').map((c) => c.id); // on a motorcycle you race motorcycles
+const turnBy = (l, k) => l.map((_, i) => l[(i + k) % l.length]), rivalCars = (track) => (carSpec.bike && !(track?.west && race.ev?.boss) ? turnBy(BIKES, Math.max(0, PRESETS.findIndex((t) => t.id === track?.id))): track?.west ? ((g) => (path.samples.length && race.ev?.boss ? [g.bossCar] : g.cars))(GANGS[race.ev?.gang] || GANGS.heirs) : FIELDS[Math.max(0, PRESETS.findIndex((t) => t.id === track?.id)) % FIELDS.length]).filter((id) => id !== carSpec.id || race?.ev?.boss).map((id) => CARS.find((c) => c.id === id));
 function spawnBots(n, gridIdx, duel) {
   const D = LEVELS[profile.diff] || LEVELS.normal;
   const pool = rivalCars(path.track);
@@ -598,7 +604,7 @@ function startRace(track, opts = {}) {
   if (type === 'getaway') police.start({ path, world, n: PHONE ? 2 : 3, skill: 1.02 * (LEVELS[profile.diff] || LEVELS.normal).skill, car, idx: startIdx });
   const seed = track.pieces.length + laps; traffic.dress = side || type === 'getaway' ? () => chase.cars() : null; if (side) traffic.start(path, { density: 0, oncoming: !!track.two, seed }); else if (type === 'traffic') traffic.start(path, { density: track.two ? 1.8 : 1.25, oncoming: !!opts.oncoming || !!track.two, seed }); else if (type === 'getaway') traffic.start(path, { density: track.two ? 0.8 : 0.55, blocks: true, oncoming: !!track.two, seed }); else if (opts.traffic || track.two && type === 'race' && !opts.ev && !opts.mp) traffic.start(path, { density: track.two ? 1.2 : 0.8, oncoming: !!track.two, seed });
   for (const b of bots) b.traffic = traffic;
-  events.setup(race, X); if (!mp) takedowns.start(side ? [] : bots, car, type === 'wreck' ? (b) => b.place(Math.max(2, race.idx - 45), b.lane > 0 ? 3 : -3, Math.min(62, car.speed + 9)) : null); if (type === 'wreck') bots.forEach((b, i) => { b.goal = [16, 6, -4, -12, -22][i]; b.levels = { min: 0.72, max: 1.75 }; }); car.paint = custom().color; car.wrecked = false; skills.reset(); skills.only = type === 'drift' ? 'drift' : ''; rewind.clear(); replay.clear(); lineWas = path;
+  if (race.ghost) ghostOf(store.get('ghostcar', {})[track.id]); events.setup(race, X); if (!mp) takedowns.start(side ? [] : bots, car, type === 'wreck' ? (b) => b.place(Math.max(2, race.idx - 45), b.lane > 0 ? 3 : -3, Math.min(62, car.speed + 9)) : null); if (type === 'wreck') bots.forEach((b, i) => { b.goal = [16, 6, -4, -12, -22][i]; b.levels = { min: 0.72, max: 1.75 }; }); car.paint = custom().color; car.wrecked = false; skills.reset(); skills.only = type === 'drift' ? 'drift' : ''; rewind.clear(); replay.clear(); lineWas = path;
   audio?.setCar(carSpec.id); audio?.setRivals([...bots, ...police.units].map((b) => ({ id: b.spec.id, car: b.car }))); if (audio) audio.music.play(++songN, 0.3);
   warmUp(); fx.clear(); probes.cur = null; $('pops').innerHTML = ''; $('msg').innerHTML = ''; $('chain').className = ''; $('split').className = ''; showroom.show(null, false);
   mode = 'race'; show('hud'); board.key = ''; $('hud').classList.toggle('solo', !nb); $('hud').classList.remove('roam', 'cruise'); $('tMap').style.display = 'none'; $('fin').className = ''; $('hud').classList.toggle('chase', !!side); $('hPos').textContent = '';
@@ -959,7 +965,7 @@ function finish(failed = '', place = 0) {
   if (bots.length && !race.mp && !race.test && T.kind === 'place') { const me = playerProgress() % 1e9, sp = Math.max(18, path.length * race.laps / Math.max(20, t)); // who came where, and how that leaves the score with each rival
     race.table = [{ me: 1, n: 'You', c: custom().color, t, k: failed ? 1e6 : t }, ...bots.map((b) => { const d = b.done && !b.gone ? b.finishT : t + Math.max(0.05, (me - b.progress()) / sp); return { n: b.name, c: b.custom.color, t: d, out: b.gone, k: b.gone ? 2e6 : d, downs: race.s.who?.[b.name] || 0 }; })].sort((a, b) => a.k - b.k); const mi = race.table.findIndex((e) => e.me); race.table.forEach((e, i) => { if (!e.me) e.beaten = i > mi; }); career.met(race.table.filter((e) => !e.me).map((e) => ({ name: e.n, beaten: e.beaten, downs: e.downs }))); }
   const best = store.get('best', {}), comparable = !failed && !race.mp && !race.test && !race.opts.laps && !race.chase, isBest = comparable && (!best[race.track.id] || t < best[race.track.id]);
-  if (isBest) { best[race.track.id] = t; store.set('best', best); store.set('ghost.' + race.track.id, race.rec); const sp = store.get('splits', {}); sp[race.track.id] = race.splits; store.set('splits', sp); }
+  if (isBest) { best[race.track.id] = t; store.set('best', best); store.set('ghost.' + race.track.id, race.rec); { const by = store.get('ghostcar', {}); by[race.track.id] = carSpec.id; store.set('ghostcar', by); } const sp = store.get('splits', {}); sp[race.track.id] = race.splits; store.set('splits', sp); }
   const clean = !failed && race.hits === 0, beaten = bots.length && !race.chase ? bots.length + 1 - place : 0, pay = race.test ? null : career.award({ ev: race.ev, medal: m, skill: skills.s.total, clean, downs: race.s.downs || 0, caught: race.type === 'patrol', beaten: failed && race.type !== 'knockout' ? 0 : beaten });
   const land = race.ev?.turf ? (race.land = turf.result(race.ev, m)) : null; if (land?.credits) { career.d.credits += land.credits; pay.lines.push([land.big ? 'Area taken' : 'Area held', land.credits]); pay.total += land.credits; career.save(); }
   $('msg').innerHTML = ''; const head = land && !failed ? land.title : !race.chase ? '' : race.type === 'chase' ? (failed ? 'Busted' : 'You got away') : failed || (value >= chase.all ? 'All caught' : `${value} of ${chase.all} caught`); flash(head || failed || 'Finish', 2.2, failed && !head || race.type === 'patrol' ? '' : fmt(t)); director.startOrbit(); setTimeout(() => cine(mode === 'race'), 500); const mine = race;
@@ -1046,7 +1052,7 @@ function chaseCam(dt) {
   const k = shake * shake * 0.007;
   if (k > 0.0001) { camera.rotateX(Math.sin(shT * 38) * k); camera.rotateZ(Math.sin(shT * 31 + 1) * k * 0.6); }
 }
-const camPt = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), camF = new THREE.Vector3(0, 0, 1), camU = new THREE.Vector3(0, 1, 0); let camPull = 0, camSteer = 0, camAir = 0, camSlide = 0;
+const camPt = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), camF = new THREE.Vector3(0, 0, 1), camU = new THREE.Vector3(0, 1, 0); let camPull = 0, camSteer = 0, camAir = 0, camSlide = 0, camRoll = 0;
 const ease = (r, dt) => 1 - Math.exp(-dt * r);
 function chaseCam0(dt) {
   car.fw(_fw); car.up(_up);
@@ -1062,10 +1068,12 @@ function chaseCam0(dt) {
   const revT = car.contacts > 0 && vf < -1.5 ? 1 : vf > -0.3 || car.contacts === 0 ? 0 : revCam;
   revCam += (revT - revCam) * (1 - Math.exp(-dt * 2.5));
   if (revCam > 0.001) { const th = Math.PI * (revCam * revCam * (3 - 2 * revCam)); _side.crossVectors(camUp, dir).normalize(); dir.multiplyScalar(Math.cos(th)).addScaledVector(_side, Math.sin(th)).normalize(); }
-  const tallScreen = camera.aspect < 0.8, [dist, hgt] = camMode === 2 ? [13, 4.5] : tallScreen ? [8.6, 2.5] : [5.5 + Math.min(0.7, car.speed * 0.01), 1.55];
+  const tallScreen = camera.aspect < 0.8, [dist, hgt] = camMode === 2 ? [13, 4.5] : carSpec.bike ? (tallScreen ? [6.2, 2.1] : [3.9 + Math.min(0.7, car.speed * 0.01), 1.4]) : tallScreen ? [8.6, 2.5] : [5.5 + Math.min(0.7, car.speed * 0.01), 1.55];
+  camera.near = 0.3;
   if (camMode === 1 || camMode === 3) {
     camF.lerp(_fw, ease(18, dt)).normalize(); camU.lerp(_up, ease(12, dt)).normalize(); const rev = revCam > 0.5 ? -1 : 1, hood = camMode === 1;
     const roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2, wy = carSpec.model?.wheelY || 0.34;
+    if (!hood && carMesh.userData.bike) { eyeOf(carMesh, camera.position, camera.up, car.bk?.hang); camera.lookAt(camLook.copy(camera.position).addScaledVector(camF, 25 * rev).addScaledVector(camU, -3.7)); camera.near = 0.2; camera.fov = THREE.MathUtils.lerp(camera.fov, 72 + Math.min(14, car.speed * 0.15) + (car.boost > 0 || car.nitroOn ? 5 : 0), 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix(); return; } // out of the helmet, over the bars
     if (hood) camera.position.copy(car.pos).addScaledVector(camU, roof - wy + 0.05).addScaledVector(camF, rev > 0 ? 0.75 : -0.6);
     else camera.position.copy(car.pos).addScaledVector(camU, 0.85).addScaledVector(camF, 0.3 * rev);
     camera.up.copy(camU); camera.lookAt(camLook.copy(camera.position).addScaledVector(camF, 25 * rev).addScaledVector(camU, hood ? -1.6 : -0.25));
@@ -1073,7 +1081,7 @@ function chaseCam0(dt) {
   }
   camPull += (Math.min(2.2, car.speed * 0.03) - camPull) * ease(2.5, dt); camSteer += (car.steer - camSteer) * ease(4, dt);
   camSlide += ((car.dd ? -car.driftA : 0) - camSlide) * ease(3, dt); _side.crossVectors(camUp, dir); // off to the outside in a slide, further back and higher in a big jump
-  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camAir * 3.2).addScaledVector(camUp, hgt + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5); camera.up.copy(camUp);
+  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camAir * 3.2).addScaledVector(camUp, hgt + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5); camera.up.copy(camUp); if (car.bk) camera.up.addScaledVector(_side, camRoll += (car.bk.lean * 0.13 - camRoll) * ease(3.5, dt)); // the picture leans a little with the bike
   camera.lookAt(camLook.copy(camPt).addScaledVector(camUp, 1.0).addScaledVector(dir, 4).addScaledVector(_side.crossVectors(camUp, dir), camSteer * 4 + camSlide * 1.6));
   camera.fov = THREE.MathUtils.lerp(camera.fov, 60 + Math.min(20, car.speed * 0.22) + (car.boost > 0 || car.nitroOn ? 6 : 0) + (car.kick > 0 ? 4 : 0) + punch * 7 + camAir * 5, 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
 }
@@ -1138,6 +1146,7 @@ function ghostUpdate() {
   const a = f - Math.floor(f); ghostMesh.visible = true;
   ghostMesh.position.set(g[i] + (g[i + 7] - g[i]) * a, g[i + 1] + (g[i + 8] - g[i + 1]) * a, g[i + 2] + (g[i + 9] - g[i + 2]) * a);
   ghostMesh.quaternion.set(g[i + 3], g[i + 4], g[i + 5], g[i + 6]).normalize();
+  if (ghostMesh.userData.bike && i > 13 && i + 20 < g.length) { const ax = g[i + 14] - 2 * g[i] + g[i - 14], ay = g[i + 15] - 2 * g[i + 1] + g[i - 13], az = g[i + 16] - 2 * g[i + 2] + g[i - 12]; _d.set(ax, ay, az).multiplyScalar(100); _d.y += 9.81; _side.set(1, 0, 0).applyQuaternion(ghostMesh.quaternion); _up.set(0, 1, 0).applyQuaternion(ghostMesh.quaternion); const l = Math.max(-1, Math.min(1, Math.atan2(_d.dot(_side), Math.max(5, _d.dot(_up))))); rideGhost(ghostMesh, (ghostMesh.userData.lean || 0) + (l - (ghostMesh.userData.lean || 0)) * 0.12); }
 }
 
 // ---------- garage camera ----------
@@ -1167,7 +1176,7 @@ function frame(now) {
     guide.update(path, race.plan, race.idx, car.speed, race.done || race.intro > 0 || race.roam && !race.live || path.samples[race.idx].pipe ? 0 : profile.line, env.p.night, camMode === 1 || camMode === 3 ? 2 : 9);
     if (race.roam) roam.line.frame(dt, roam.gps ? roam.gps[roam.at].d : 0, env.p.night);
     drawHud(dt); updateAudio(race.done ? lastInp : inp, dt); effects(dt * race.rate); ghostUpdate();
-    carMesh.visible = camMode !== 3 || revCam > 0.5 || race.done || race.intro > 0;
+    { const out = camMode !== 3 || revCam > 0.5 || race.done || race.intro > 0, B = carMesh.userData.bike; carMesh.visible = out || !!B; if (B) B.eyes = !out; }
     env.follow(car.pos, car.speed > 3 ? _d.copy(car.vel).normalize() : car.fw(_d));
     if (curMats) { const pz = 0.5 + 0.5 * Math.sin(now / 160); curMats.cpNext.emissiveIntensity = 1.6 + pz * 1.2; curMats.lbeam.uniforms.k.value = 0.1 + pz * 0.06; }
   } else if (mode === 'replay') { replayFrame(dt); replayBar();
@@ -1187,8 +1196,8 @@ function frame(now) {
     // frame the car in the part of the screen the garage panel does not cover
     const W = innerWidth, H = innerHeight, r = $('garage').querySelector('.side').getBoundingClientRect();
     const tall = H > W, B = garagePos.y, dx = tall ? 0 : W / 2 - (r.right + W) / 2, dy = tall ? H / 2 - r.top / 2 : 0;
-    const dist = (tall ? 8.6 + 5 * Math.max(0, 1 - r.top / H * 2) : 6.9) * (A.d + (tall ? 0.42 : 0.1) * Math.abs(Math.sin(A.a)));
-    camera.position.set(garagePos.x + Math.sin(A.a) * dist, B + A.h, garagePos.z + Math.cos(A.a) * dist); camera.lookAt(garagePos.x, B + 0.55, garagePos.z);
+    const dist = (tall ? 8.6 + 5 * Math.max(0, 1 - r.top / H * 2) : 6.9) * (A.d + (tall ? 0.42 : 0.1) * Math.abs(Math.sin(A.a))) * (carSpec.bike ? 0.62 : 1);
+    camera.position.set(garagePos.x + Math.sin(A.a) * dist, B + A.h * (carSpec.bike ? 0.8 : 1), garagePos.z + Math.cos(A.a) * dist); camera.lookAt(garagePos.x, B + 0.55, garagePos.z);
     camera.fov = tall ? 46 : 40; camera.setViewOffset(W, H, dx, dy, W, H); camera.updateProjectionMatrix(); } env.follow(garagePos);
     if (app.view) { const v = app.view; camera.clearViewOffset(); camera.position.set(v[0], v[1], v[2]).add(garagePos); camera.lookAt(_d.set(v[3], v[4], v[5]).add(garagePos)); camera.fov = v[6] || 60; camera.updateProjectionMatrix(); } showroom.update(dt, camera);
   } else if (mode === 'editor') {

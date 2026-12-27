@@ -11,6 +11,7 @@ const V3 = THREE.Vector3, _v = new V3(), _u = new V3(), _m = new THREE.Matrix4()
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), int = (x, a, b) => (Number.isInteger(x) ? clamp(x, a, b) : null);
 export const HEAD = 3.5, BLUE = '#5aa2ff', RED = '#ff5a4a'; // the runners' head start in seconds, and the colours of the two sides on the display
 export const PAINT = { color: '#e9edf2', accent: '#0c1220', rims: '#c9ced6', finish: 'gloss', neonOn: false, spoiler: true };
+export const coat = (c) => (c.bike ? { ...PAINT, color: c.paint } : PAINT); // the police motorcycle stays black
 export const unit = (id) => CARS.find((c) => c.id === (UNITS.includes(id) ? id : UNITS[0]));
 const BLOCK = 1, OIL = 2, WAIT = { [BLOCK]: 20, [OIL]: 13 }, LIFE = 45, STRIP = 3;
 

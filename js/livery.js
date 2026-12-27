@@ -53,6 +53,7 @@ function pill(w, h, d) { // a flat bar with round ends
 function tube(pts, r) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'catmullrom', 0.12), 28, r, 8); }
 // dresses a finished car mesh; returns its lamps: red and blue ones that take turns, and white ones
 export function policeKit(mesh, spec, glowTex) {
+  if (spec.bike) return bikeKit(mesh, spec, glowTex);
   const K = COPS[spec.id] || { bar: [spec.look.roof - spec.look.g, -0.2, 1.1], nose: [spec.dims[2] / 2 - 0.1, 0.5, 0.5] }, g = new THREE.Group(), g0 = spec.look.g, R = lit(), B = lit(), W = lit(), add = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
   if (COPS[spec.id] && mesh.userData.shared) { const art = sheet(spec.id), done = new Set(); mesh.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if ((m.name || '').startsWith('Paint') && !done.has(m)) { done.add(m); wrap(m, art); } }); }
   const [by, bz, bw] = K.bar; add(pill(bw, 0.028, 0.27), DARK, 0, by, bz); add(pill(bw - 0.05, 0.012, 0.23), DARK, 0, by + 0.088, bz); for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.05, 0.2), STEEL, s * (bw / 2 - 0.16), by - 0.03, bz); // foot, body, lid
@@ -62,6 +63,12 @@ export function policeKit(mesh, spec, glowTex) {
   if (K.push) { const [pz, py, pw2] = K.push, w = pw2 / 2; for (const s of [-1, 1]) add(tube([[s * w * 0.62, py - 0.3, pz - 0.1], [s * w * 0.62, py - 0.24, pz + 0.02], [s * w * 0.62, py + 0.2, pz + 0.02], [s * w * 0.6, py + 0.27, pz - 0.05]], 0.032), STEEL); for (const y of [-0.16, 0.05, 0.2]) add(tube([[-w, py + y, pz - 0.1], [-w * 0.86, py + y, pz + 0.03], [w * 0.86, py + y, pz + 0.03], [w, py + y, pz - 0.1]], 0.024), STEEL); }
   const halo = [B, R].map((_, i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(...(i ? [1, 0.06, 0.05] : [0.08, 0.2, 1])).multiplyScalar(1.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); s.position.set((i ? 1 : -1) * bw * 0.32, by + 0.08, bz); s.scale.setScalar(1.9); g.add(s); return s; });
   g.position.y = g0; mesh.add(g); g.traverse((o) => { if (o.isMesh) o.castShadow = false; }); return { lamps: [R, B, W], halo: [halo[1], halo[0]], group: g };
+}
+// the motorcycle has its own livery: a beacon on a stalk behind the rider and two strobes beside the headlamp
+function bikeKit(mesh, spec, glowTex) {
+  const g = new THREE.Group(), R = lit(), B = lit(), W = lit(), host = mesh.userData.tilt || mesh, L = spec.bike.at.lamp, box = new THREE.Box3(), top = new THREE.Vector3(0, 1.25, -1.05); if (mesh.userData.tilt) { host.updateWorldMatrix(true, true); const inv = host.matrixWorld.clone().invert(); host.traverse((o) => { if (o.isMesh && [o.material].flat().some((m) => m.name === 'Beacon')) { o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))); } }); if (!box.isEmpty()) box.getCenter(top); }
+  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); }; add(new THREE.CylinderGeometry(0.043, 0.047, 0.07, 16), R, top.x, top.y, top.z); for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.042, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), s > 0 ? B : R, s * 0.19, L[1] - 0.16, L[2] - 0.04); add(new THREE.SphereGeometry(0.05, 12, 8), W, 0, L[1] - 0.0, L[2] - 0.02);
+  const halo = [[1, 0.06, 0.05, top.x, top.y, top.z], [0.08, 0.2, 1, 0, L[1] - 0.1, L[2] + 0.02]].map((c) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(c[0], c[1], c[2]).multiplyScalar(1.4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); s.position.set(c[3], c[4], c[5]); s.scale.setScalar(1.3); g.add(s); return s; }); host.add(g); return { lamps: [R, B, W], halo, group: g };
 }
 // one beat of the lights: red and blue in turn, each a quick double flash, white in between
 export function flashKit(k, now, on, near) {

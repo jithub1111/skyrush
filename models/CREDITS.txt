@@ -25,6 +25,11 @@ Coaster 65: "1965 Ford Mustang Convertible" by Kristian LaGrange (https://sketch
 Hammer 70: "1970 Dodge Charger R/T" by Emmanual Robinson, Jr. (https://sketchfab.com/3001105), CC BY 4.0, https://sketchfab.com/3d-models/dominic-torettos-1970-dodge-charger-rt-fast-x-0e2c80e2928d4b76b49914db5bbb47ca
 Summit Sport: "Range Rover Sport SVR" by iSteven (https://sketchfab.com/Steven007), CC BY-NC 4.0 (non-commercial use only), https://sketchfab.com/3d-models/range-rover-sport-svr-956ca9d890304450bb8c448557c2c07e
 Bastion V8: "Mercedes Benz G-class W263" by Lexyc16 (https://sketchfab.com/Lexyc16), CC BY 4.0, https://sketchfab.com/3d-models/mercedes-benz-g-class-w263-1a2a52b16cad4e618af347461817895c
+Motorcycles (own names, badges, maker's letters, plates and luggage removed, repainted, made lighter, moving parts split off):
+Ronin 636: "Kawasaki ninja ZX-6R" by valvetin (https://sketchfab.com/valvetin), CC BY 4.0, https://sketchfab.com/3d-models/kawasaki-ninja-zx-6r-4af2b6840b8045a5af5e8df8a85f04fa
+Nomad X: "Honda CB500X" by DevanirGrau (https://sketchfab.com/devanirgrau), CC BY 4.0, https://sketchfab.com/3d-models/honda-cb500x-c2e1bff4afa34fc0b1957a5c418d666a
+Dusty 450: "2022 Yamaha YZ450F" by Res1n (https://sketchfab.com/Res1n), CC BY 4.0, https://sketchfab.com/3d-models/2022-yamaha-yz450f-dfff1637219f44d6bfa3ed3c9708d523
+Sentinel V2: "Harley-Davidson Police" by Comrade1280 (https://sketchfab.com/comrade1280), CC BY 4.0, https://sketchfab.com/3d-models/harley-davidson-police-79dc00298bf449d7bcfdf6eb32bd15ac
 lite.json in each folder: a light copy of the same model under the same licence. Police versions: own livery (js/livery.js) on the same models.
 Changes: converted to glTF JSON, rescaled, reoriented, wheels split into separate parts, brand badges/logos and plates removed, paint textures replaced by plain paint.
 Road surface: "Asphalt Texture 3D scan" by grafi (https://sketchfab.com/zdenkoroman), CC BY 4.0, https://sketchfab.com/3d-models/asphalt-texture-3d-scan-ee52f7306e58449d9ec750d1b8b980f2 (cropped, made tileable, darkened, lane lines painted on).
@@ -35,5 +40,5 @@ textures/asphalt_tile.jpg: cropped from the same "Asphalt Texture 3D scan" by gr
 
 Libraries: three.js r170 (MIT), PeerJS 1.5.5 (MIT), Trystero 0.27 (MIT), bundled in vendor/.
 
-People and motion capture (models/people): Microsoft Rocketbox Avatar Library, https://github.com/microsoft/Microsoft-Rocketbox, Copyright (c) 2020 Microsoft, MIT License (models/people/LICENSE.txt). Made smaller for Skyrush: textures scaled down, face bones joined to the head.
+People and motion capture (models/people, and the body under the rider's own suit and helmet in models/rider): Microsoft Rocketbox Avatar Library, https://github.com/microsoft/Microsoft-Rocketbox, Copyright (c) 2020 Microsoft, MIT License (models/people/LICENSE.txt). Made smaller for Skyrush: textures scaled down, face bones joined to the head.
 House (models/house): modelled and lit for Skyrush. Some furniture, vases, plants and small objects: Poly Haven, https://polyhaven.com, CC0.

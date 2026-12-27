@@ -2,14 +2,14 @@
 import { Bot } from './bots.js';
 import { CARS } from './cars.js';
 import { policeKit, flashKit } from './livery.js';
-export const UNITS = ['tormenta', 'outlaw', 'summit']; // what the police drive
+export const UNITS = ['tormenta', 'outlaw', 'summit', 'sentinel']; // what the police drive
 export class Police {
   constructor(scene, glowTex) { this.scene = scene; this.glowTex = glowTex; this.units = []; this.s = { bust: 0, wrecks: 0 }; }
   static cars() { return UNITS.map((id) => CARS.find((c) => c.id === id)); }
   start({ path, world, n, skill, car, idx }) {
     this.stop(); this.car = car; this.s = { bust: 0, wrecks: 0, t: 0 }; this.t = 0;
-    const all = Police.cars(), swap = Math.random() < 0.5; // two units: the fast one with one of the others
-    for (let i = 0; i < n; i++) { const b = new Bot(all[n === 2 && i && swap ? 2 : i % 3], i, path, world, this.scene, skill, { color: '#e9edf2', accent: '#0c1220' }); b.name = 'Unit ' + (i + 1); b.hunt = car; b.goal = [3, -2, 6][i % 3]; b.levels = { min: 0.8, max: 1.75 }; b.onMesh = (m) => this.bar(b, m); this.bar(b, b.mesh); b.place(Math.max(1, idx - 24 - i * 16), i % 2 ? 3 : -3); this.units.push(b); }
+    const all = Police.cars(), pick = 1 + Math.floor(Math.random() * 3); // the fast one, then one of the others
+    for (let i = 0; i < n; i++) { const b = new Bot(all[i ? [pick, 1, 2, 3][i % 4] : 0], i, path, world, this.scene, skill, { color: '#e9edf2', accent: '#0c1220' }); if (b.spec.bike) { b.custom.color = b.car.paint = b.spec.paint; b.remesh(); } b.name = 'Unit ' + (i + 1); b.hunt = car; b.goal = [3, -2, 6][i % 3]; b.levels = { min: 0.8, max: 1.75 }; b.onMesh = (m) => this.bar(b, m); this.bar(b, b.mesh); b.place(Math.max(1, idx - 24 - i * 16), i % 2 ? 3 : -3); this.units.push(b); }
     const cars = [car, ...this.units.map((b) => b.car)]; for (const b of this.units) b.setRivals(cars.filter((c) => c !== car));
   }
   stop() { this.units.forEach((b) => b.dispose()); this.units = []; }

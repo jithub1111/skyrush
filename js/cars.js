@@ -2,7 +2,7 @@
 // Bodies are lofted from smooth cross-sections (superellipses) with cut wheel arches,
 // a glass greenhouse with body-coloured roof and pillars, detailed wheels and lights.
 import * as THREE from 'three';
-import { model } from './unpack.js'; import { lamps } from './lamps.js';
+import { model } from './unpack.js'; import { lamps } from './lamps.js'; import { BIKES } from './bikes.js'; import { bikeParts, syncBike } from './bike.js'; import { loadRider } from './rider.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const base = { rest: 0.3, sag: 0.45, anchorY: -0.05, steer: 0.62, brake: 1.25, drag: 0.42 };
@@ -92,6 +92,7 @@ export const CARS = [
     model: { url: './models/bastion/model.json', wheelY: 0.409, midZ: 0, roof: 1.99, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Mercedes Benz G-class W263" by Lexyc16 (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('suv', 4.76, 1.95, 1.9) },
 ];
 
+CARS.push(...BIKES);
 // ground height (local y) and derived look values used by physics/effects
 for (const c of CARS) {
   const wcY = c.anchorY - c.rest * (1 - c.sag), g = wcY - c.wheelR, S = c.shape;
@@ -120,7 +121,7 @@ const LITE = {}; const liteUrl = (car) => car.model.url.slice(0, car.model.url.l
 export const liteReady = (car) => !!LITE[car.id]?.scene;
 export function loadLite(car) {
   const m = LITE[car.id] ||= {}; if (m.scene || !car.model) return Promise.resolve(m.scene);
-  return m.promise ||= model(liteUrl(car)).then((g) => (m.scene = shade(levels(g.scene)))).catch((e) => { m.promise = null; throw e; });
+  return m.promise ||= Promise.all([model(liteUrl(car)), car.bike && loadRider().catch(() => {})]).then(([g]) => (m.scene = shade(levels(g.scene)))).catch((e) => { m.promise = null; throw e; });
 }
 // A model file holds every piece at several levels of detail (tools/merge.mjs): 0 as modelled, 1 a few millimetres coarser, 2 and 3 for a
 // car well down the road, where all the small plain pieces of a part are one, with their colours in the corners. Hang them on the piece they stand for.
@@ -215,6 +216,14 @@ function buildModelCar(car, custom, lite) {
     const G = lamps(car.id), U = root.userData; for (const k in G || {}) { const red = k === 'red', old = U.brake, m = red && old && !old.map && !old.emissiveMap ? old : lampMat(new THREE.MeshStandardMaterial({ name: red ? 'Brakelight' : 'Headlight', side: THREE.DoubleSide }), red); m.defines.LOCAL_PROBE = 1; m.side = THREE.DoubleSide; if (red) { if (old && old !== m) U.brake2 = m; else U.brake = m; } else m.emissiveIntensity = 2; const o = new THREE.Mesh(G[k], m); o.name = 'Lamps'; body.add(o); }
   }
   root.userData.shared = true; root.userData.lite = !!lite; { const L = { near: [], far: [] }; body.traverse((o) => { if (o.isMesh && o.geometry.fine) L.near.push(o); else if (o.isMesh && o.geometry.far) L.far.push(o); }); if (L.near.length) { root.userData.levels = L; root.userData.level = 0; } }
+  root.userData.paint = [...mats.values()].find((m) => (m.name || '').startsWith('Paint')); 
+  const underglow = () => {
+    if (custom.neonOn) {
+      const ng = new THREE.Mesh(new THREE.PlaneGeometry(car.shape.w * 1.5, car.shape.l * 1.12), new THREE.MeshBasicMaterial({ map: glowTex(), color: custom.neon, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      ng.rotation.x = -Math.PI / 2; ng.position.y = car.look.g + 0.02; root.add(ng); root.userData.neon = ng;
+    }
+  };
+  if (car.bike) { bikeParts(root, body, car, custom); underglow(); return root; }
   root.updateMatrixWorld(true);
   root.userData.wheels = [];
   const order = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
@@ -234,10 +243,7 @@ function buildModelCar(car, custom, lite) {
     f.w.quaternion.premultiply(d); f.w.position.applyQuaternion(d);
     f.pads.forEach((p) => { p.quaternion.premultiply(d); p.position.applyQuaternion(d); });
   }
-  if (custom.neonOn) {
-    const ng = new THREE.Mesh(new THREE.PlaneGeometry(car.shape.w * 1.5, car.shape.l * 1.12), new THREE.MeshBasicMaterial({ map: glowTex(), color: custom.neon, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    ng.rotation.x = -Math.PI / 2; ng.position.y = car.look.g + 0.02; root.add(ng); root.userData.neon = ng;
-  }
+  underglow();
   root.userData.paint = [...mats.values()].find((m) => (m.name || '').startsWith('Paint'));
   return root;
 }
@@ -320,6 +326,7 @@ function loft(nz, na, fn, { ring = true, caps = ring } = {}) {
 
 export function buildCarMesh(car, custom = DEFAULT_CUSTOM) {
   if (modelReady(car)) return buildModelCar(car, custom); if (liteReady(car)) return buildModelCar(car, custom, LITE[car.id].scene);
+  if (car.bike) { const g = new THREE.Group(); g.userData.wheels = []; return g; } // a motorcycle has no stand-in shape
   const S = car.shape, L = car.look, g = L.g, l2 = S.l / 2, hw0 = S.w / 2;
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const paint = paintMat(custom.color, custom.finish);
@@ -533,7 +540,7 @@ function glowTex() {
 
 // sync mesh with physics state
 export function syncCarMesh(mesh, car) {
-  mesh.position.copy(car.pos); mesh.quaternion.copy(car.q);
+  mesh.position.copy(car.pos); mesh.quaternion.copy(car.q); if (mesh.userData.bike) return syncBike(mesh, car);
   const ws = mesh.userData.wheels;
   car.wheels.forEach((w, i) => {
     const m = ws[i]; if (!m) return; m.piv.position.y = w.local.y - w.len;
