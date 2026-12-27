@@ -29,7 +29,7 @@ export class Roam {
   get best() { return this.x.store.get('roam', {}); }
   // everything for a track in one go, behind the loading picture
   open(id) {
-    this.on = true; this.live = null; this.home = this.away = false; this.asked = null; this.job = null; this.dest = id; this.x.estates.show(true); const R = road(track(id)), p = R.path(); this.road = R; const mats = trackMaterials(R.track.theme); p.stands = this.stands(p, R); const g = this.group(p, mats, false); let c; { const it = this.x.city.steps(p, KEEP); let r; do r = it.next(); while (!r.done); c = r.value; c.go(); }
+    this.on = true; this.live = null; this.home = this.away = false; this.asked = null; this.job = null; this.cp = this.good = null; this.dest = id; this.x.estates.show(true); const R = road(track(id)), p = R.path(); this.road = R; const mats = trackMaterials(R.track.theme); p.stands = this.stands(p, R); const g = this.group(p, mats, false); let c; { const it = this.x.city.steps(p, KEEP); let r; do r = it.next(); while (!r.done); c = r.value; c.go(); }
     this.x.mount({ track: R.track, path: p, group: g, mats, solid: c.solid.concat(this.x.estates.solids) }); this.streets.close(); this.streets.open(this.x.city, p, c.solid); this.gps = null; this.t = 0;
   }
   group(p, mats, later) { const it = trackSteps(p, mats, { later }); let r; do r = it.next(); while (!r.done); return r.value; }
@@ -49,7 +49,7 @@ export class Roam {
     if (!this.ready) { while (performance.now() - t0 < 4) if (this.job.next().done) return; return; }
     const N = this.ready; if (!N.jobs) { // swap only when the player is on the open street, away from the old road and from anything that is about to appear
       if (P.y > 2.2 || this.x.car.contacts < 2 || nearestSample(this.x.path, P) >= 0 || nearestSample(N.p, P) >= 0 || N.c.solid.some((b) => P.x > b.x0 - 5 && P.x < b.x1 + 5 && P.z > b.z0 - 5 && P.z < b.z1 + 5)) return;
-      N.jobs = N.c.jobs.slice(); this.road = N.R; this.x.mount({ track: N.R.track, path: N.p, group: N.group, mats: N.mats, solid: N.c.solid.concat(this.x.estates.solids) }, true); this.streets.reshut(N.p, N.c.solid); this.gps = null; this.gpsT = 0; return; }
+      N.jobs = N.c.jobs.slice(); this.cp = null; this.road = N.R; this.x.mount({ track: N.R.track, path: N.p, group: N.group, mats: N.mats, solid: N.c.solid.concat(this.x.estates.solids) }, true); this.streets.reshut(N.p, N.c.solid); this.gps = null; this.gpsT = 0; return; }
     while (N.jobs.length && performance.now() - t0 < 4) N.jobs.shift()(); if (!N.jobs.length) { this.job = this.ready = null; this.x.shadows(); }
   }
 
@@ -58,6 +58,7 @@ export class Roam {
     const { car, path } = this.x, race = this.x.race, P = car.pos; this.t += dt; this.work(dt); const p = this.x.path; void path;
     // where along the road of the track we are, if we are on it
     const near = nearestSample(p, P); if (near >= 0) race.idx = near; const on = near >= 0 && P.distanceTo(p.samples[near].p) < p.W, S = p.samples; this.onRoad = on; if (near < 0 && car.contacts > 2) car.lastSample = null;
+    this.keep(dt, near, on);
     // through the start gate: the clock runs
     const g = S[p.start], rel = _v.subVectors(P, g.p), al = rel.dot(g.T), la = Math.abs(rel.dot(g.R)), hi = rel.dot(g.U); if (this.was != null && this.was < 0 && al >= 0 && al < 12 && la < p.W / 2 + 3 && hi > -3 && hi < 12 && !this.home && !(this.job && this.dest !== p.track.id)) this.begin(); this.was = la < 40 && Math.abs(al) < 60 ? al : null;
     // the way there
@@ -84,8 +85,16 @@ export class Roam {
   info() {
     const t = track(this.dest), name = this.home ? homeOf(this.home).name : t.name; if (this.lead != null && !this.home) return { name, dist: this.lead, turn: null, gate: true }; const l = this.gps; if (!l) return { name, dist: null, turn: null, here: this.home && this.lot?.id === this.home }; const c = l.src === 'me' ? corner(l, this.at) : null; return { name, dist: l.at(-1).d - l[this.at].d + (this.home ? 0 : Math.max(0, S0(this.road))), turn: c && c.d < 170 ? c : null };
   }
-  rescue() { // onto the nearest street, facing the way to go
-    const { car } = this.x, P = car.pos, race = this.x.race; race.flipT = 0; let best = null; const l = this.gps?.src === 'me' ? this.gps[this.at] : null; if (l && this.off < 60) best = l;
+  // the place to come back to: the last gate passed on the road of a track, also without the clock, or the last good spot on the streets
+  keep(dt, near, on) {
+    const { car, path: p } = this.x, P = car.pos, ok = car.contacts > 2 && car.up(_v).y > 0.9; if (on && car.contacts > 1 && near < p.finish + 40) { let g = p.start; for (const i of [...p.cps, p.finish]) if (i <= near) g = Math.max(g, i); this.cp = near < p.start - 60 && P.y < 3 ? null : { i: g, t: 0 }; return; }
+    if (this.cp && !on) { if (car.contacts > 1) this.cp.t += dt; if (this.cp.t > 45 || near > p.finish || P.distanceTo(p.samples[this.cp.i].p) > 420) this.cp = null; }
+    if (!ok || on || P.y > 1.6 || car.speed < 3) return; const gx = Math.round(P.x / 100) * 100, gz = Math.round(P.z / 100) * 100, dx = Math.abs(P.x - gx), dz = Math.abs(P.z - gz); if (Math.min(dx, dz) > 6) return; car.fw(_v); const ns = dx < dz; if (Math.abs(ns ? _v.z : _v.x) < 0.8) return;
+    this.good = ns ? { x: gx, z: P.z, h: _v.z > 0 ? 0 : Math.PI } : { x: P.x, z: gz, h: _v.x > 0 ? Math.PI / 2 : -Math.PI / 2 };
+  }
+  rescue() { // to the last gate of the track, or onto the street where the car last drove well
+    const { car, path: p } = this.x, P = car.pos, race = this.x.race; race.flipT = 0; let best = null; if (this.cp) { let i = this.cp.i; let back = 0; if (i === p.start) { while (i > 0 && p.samples[p.start].dist - p.samples[i].dist < 14) i--; if (i === p.start) back = 14; } this.x.place(i, 16, back); this.was = null; this.gps = null; this.gpsT = 0; this.cp.t = 0; this.x.flash(this.cp.i === p.start ? 'Back at the start' : 'Back at the last checkpoint', 1); return; }
+    const G = this.good; if (G && Math.hypot(G.x - P.x, G.z - P.z) < 160 && nearestSample(p, _v.set(G.x, 0.5, G.z)) < 0) { this.put(G); this.x.flash('Back on the street', 0.9); return; } const l = this.gps?.src === 'me' ? this.gps[this.at] : null; if (l && this.off < 60) best = l;
     else for (let n = 0; n < 9 && !best; n++) { const i = Math.round(P.x / 100) + [0, 0, 1, -1, 0, 1, -1, 1, -1][n], j = Math.round(P.z / 100) + [0, 1, 0, 0, -1, 1, 1, -1, -1][n]; if (this.streets.free(false, i, j) && nearestSample(this.x.path, _v.set(i * 100, 0.5, j * 100 + 30)) < 0) best = { x: i * 100, z: j * 100 + 30, h: 0 }; }
     best ||= homeOf('vista').street; this.put(best); this.x.flash('Back on the street', 0.9);
   }

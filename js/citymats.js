@@ -25,7 +25,7 @@ export function noiseTex() {
 
 function signTex() { // invented shop names
   const c = document.createElement('canvas'); c.width = 1024; c.height = 1024; const g = c.getContext('2d');
-  const N = [['Corner Bakery', '#7a2f1d', '#ffe9c9'], ['LUMA OPTICS', '#f2f2ee', '#1b1c1e'], ['Harbour Books', '#173a2e', '#f1e3b8'], ['NOODLE BAR 88', '#b3201c', '#fff'], ['Field & Fern', '#e9e4d6', '#2d4a2c'], ['ATLAS GYM', '#111316', '#ffd23b'], ['Quill Stationers', '#22304f', '#e9edf5'], ['Pronto Pizza', '#0f5a35', '#fff4df'],
+  const N = [['Corner Bakery', '#7a2f1d', '#ffe9c9'], ['LUMA OPTICS', '#f2f2ee', '#1b1c1e'], ['Harbour Books', '#173a2e', '#f1e3b8'], ['NOODLE BAR 88', '#b3201c', '#fff'], ['Field & Fern', '#e9e4d6', '#2d4a2c'], ['ATLAS GYM', '#111316', '#ffd23b'], ['THREAD & CO', '#22304f', '#e9edf5'], ['Pronto Pizza', '#0f5a35', '#fff4df'],
     ['VELO WORKS', '#ff6a1f', '#141414'], ['The Copper Pot', '#3a2418', '#f3b27a'], ['Mina Florist', '#f7d9df', '#7d2440'], ['BYTE REPAIR', '#0d2b52', '#7fe3ff'], ['Dry Cleaning', '#dfe8ee', '#1c5f9e'], ['Tandoor House', '#5a1030', '#ffd98a'], ['SUNDAY DINER', '#1d7f8c', '#fff'], ['Oak Pharmacy', '#ffffff', '#118a48']];
   N.forEach(([t, bg, fg], i) => { const x = (i % 2) * 512, y = (i >> 1) * 128; g.fillStyle = bg; g.fillRect(x, y, 512, 128); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x, y + 118, 512, 10); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
     let s = 70; const f = i % 3 === 0 ? 'Georgia, serif' : i % 3 === 1 ? 'Arial, sans-serif' : 'Trebuchet MS, sans-serif'; do { g.font = `bold ${s}px ${f}`; s -= 4; } while (g.measureText(t).width > 460); g.fillText(t, x + 256, y + 64); });
@@ -43,9 +43,9 @@ const BUMP = `
 
 export function facadeMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0 });
-  const sign = signTex(), noise = noiseTex();
+  const sign = signTex(), noise = noiseTex(), rooms = new THREE.TextureLoader().load('./textures/rooms.webp'); rooms.colorSpace = THREE.SRGBColorSpace; rooms.anisotropy = 4;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uNoise = { value: noise }; sh.uniforms.uSign = { value: sign };
+    sh.uniforms.uNoise = { value: noise }; sh.uniforms.uSign = { value: sign }; sh.uniforms.uRoom = { value: rooms };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 aB; attribute vec2 aM; attribute vec4 aS; flat varying vec2 vS; varying float vSu; varying vec3 vLP; flat varying vec3 vDim; varying vec3 vON; flat varying vec4 vB; varying vec3 vWP0;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -55,15 +55,13 @@ export function facadeMaterial() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       flat varying vec2 vS; varying float vSu; varying vec3 vLP; flat varying vec3 vDim; varying vec3 vON; flat varying vec4 vB; varying vec3 vWP0; uniform sampler2D uSign;
       float fGlass, fRough, fMetal, fH; vec4 fRefl; vec3 fEmis, fTilt;${COMMON}${BUMP}
-      // ray into a box-shaped room behind the window: q position on the glass (m), e direction, sz room size
-      vec3 room(vec2 q, vec3 e, vec3 sz, float s, float shop) {
+      // a room behind the window, photographed from outside (tools/rooms): q position on the glass (m), e direction, sz room size, k which room.
+      // The camera stood as far out as the room is deep, so a point at depth z is drawn 1 / (1 + z / depth) as large.
+      uniform sampler2D uRoom; const float SHOP[16] = float[16](0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 3.0, 6.0, 3.0, 4.0, 9.0, 7.0, 3.0, 0.0, 8.0);
+      vec3 room(vec2 q, vec3 e, vec3 sz, float k, vec2 fw) {
         vec3 t = vec3((e.x > 0.0 ? sz.x - q.x : -q.x) / (abs(e.x) < 1e-3 ? 1e-3 * sign(e.x + 1e-6) : e.x), (e.y > 0.0 ? sz.y - q.y : -q.y) / (abs(e.y) < 1e-3 ? 1e-3 * sign(e.y + 1e-6) : e.y), sz.z / max(e.z, 1e-3));
-        float k = min(t.x, min(t.y, t.z)); vec3 h = vec3(q, 0.0) + e * k; vec3 wallc = mix(vec3(0.75, 0.7, 0.62), vec3(0.6, 0.66, 0.72), h11(s * 7.1)); vec3 c;
-        if (k == t.y && e.y > 0.0) { c = vec3(0.7) + 2.2 * step(abs(fract(h.x / 1.8) - 0.5), 0.17) * step(abs(fract(h.z / 2.2) - 0.5), 0.3); }
-        else if (k == t.y) c = mix(vec3(0.2, 0.15, 0.11), vec3(0.24, 0.25, 0.27), h11(s * 3.7));
-        else if (k == t.x) { c = wallc * 0.62; if (shop > 0.5) { float b = h21(floor(vec2(h.z / 0.7, h.y / 0.55)) + s * 17.0); c = mix(c, vec3(b, h11(b * 91.0), h11(b * 47.0)) * 0.7, step(h.y, 2.4) * step(0.12, fract(h.y / 0.55)) * step(0.08, fract(h.z / 0.7)) * 0.75); } }
-        else { c = wallc * 0.85; float b = h21(floor(vec2(h.x / 0.9, h.y / 0.7)) + s * 31.0); c = mix(c, mix(vec3(0.42, 0.36, 0.3), vec3(b, h11(b * 91.0), h11(b * 47.0)), 0.38) * (0.35 + 0.5 * b), (shop > 0.5 ? step(h.y, 2.6) : step(h.y, 1.4) * step(0.45, h11(s * 5.0 + floor(h.x / 1.8))))); }
-        return c * (1.0 - 0.55 * h.z / sz.z) * (0.45 + 0.75 * h.y / sz.y);
+        vec3 h = vec3(q, 0.0) + e * max(0.0, min(t.x, min(t.y, t.z))); vec2 c = clamp(0.5 + (h.xy / sz.xy - 0.5) / (1.0 + h.z / sz.z), 0.006, 0.994);
+        return textureGrad(uRoom, (vec2(mod(k, 4.0), 3.0 - floor(k / 4.0)) + c) * 0.25, vec2(fw.x / sz.x, 0.0) * 0.2, vec2(0.0, fw.y / sz.y) * 0.2).rgb;
       }`)
       .replace('#include <color_fragment>', `
       { fRefl = vec4(0.0); fGlass = 0.0; fRough = 0.88; fMetal = 0.0; fEmis = vec3(0.0); fTilt = vec3(0.0); fH = 0.0;
@@ -89,7 +87,7 @@ export function facadeMaterial() {
             float far = smoothstep(0.35, 1.1, max(fw.x / bw, fw.y / fh)); vec2 cov = (o.zw - o.xy) / vec2(bw, fh);
             float win = mix(bx(p.x, o.x, o.z, fw.x) * bx(p.y, o.y, o.w, fw.y), cov.x * cov.y, far) * inside;
             float gl = mix(win * bx(q.x, o.x, o.z, fw.x) * bx(q.y, o.y, o.w, fw.y), win * 0.9, far);
-            float rh = h21(id + fs * 17.0), r2 = h21(id.yx + fs * 5.3); 
+            bool office = st < 1.5 || rib > 0.5; float nb = max(1.0, floor((office ? 5.6 : 4.4) / bw + 0.5)), gx = floor(id.x / nb), rh = h21(vec2(gx, id.y) + fs * 17.0), r2 = h21(id.yx + fs * 5.3); // nb windows look into one room
             // walls
             if (st < 0.5) { face = mix(vec3(0.33, 0.35, 0.37), face, 0.3); fRough = 0.35; fMetal = 0.7; }
             else if (st > 1.5 && st < 2.5) { vec2 bp = vec2(u / 0.23, y / 0.078); bp.x += 0.5 * mod(floor(bp.y), 2.0); vec2 bf = fract(bp); float bl = clamp(max(fw.x / 0.23, fw.y / 0.078) * 1.4, 0.0, 1.0);
@@ -105,12 +103,11 @@ export function facadeMaterial() {
             // reveals (shaded sides of the opening)
             face = mix(face, face * 0.45, clamp(win - gl, 0.0, 1.0));
             // rooms behind the glass
-            vec3 rm = vec3(0.32, 0.3, 0.28); if (far < 0.98) rm = mix(room(clamp(q, vec2(0.0), vec2(bw, fh)), e, vec3(bw, fh, 4.5), rh * 61.0 + 1.0, 0.0), rm, far);
+            vec3 rm = vec3(0.32, 0.3, 0.28); if (far < 0.98) { float rk = h11(rh * 61.0 + 1.0); rk = office ? (rk < 0.45 ? 11.0 : rk < 0.75 ? 13.0 : 12.0) : (rk < 0.5 ? 14.0 : rk < 0.85 ? 15.0 : 13.0); rm = mix(room(vec2(clamp(q.x, 0.0, bw) + bw * (id.x - gx * nb), clamp(q.y, 0.0, fh)), e, vec3(bw * nb, fh, office ? 6.5 : 5.0), rk, fw), rm, far); }
             float spand = st < 0.5 ? mix(bx(p.y, fh - 0.95, fh, fw.y), 0.24, far) : 0.0; // opaque band at each floor of a glass tower
             float bl = step(mix(0.55, 0.8, night), rh) * (st < 0.5 ? 0.6 : 1.0), drop = o.w - (o.w - o.y) * (0.15 + 0.75 * r2); float blind = mix(bl * step(drop, q.y), bl * 0.45, far); // blinds pulled part-way
-            vec3 inn = mix(rm * 0.16, vec3(0.5, 0.48, 0.44) * 0.42 * (0.8 + 0.2 * step(0.5, fract(q.y / 0.09)) * (1.0 - far)), blind);
+            vec3 inn = mix(rm * 0.30, vec3(0.5, 0.48, 0.44) * 0.42 * (0.8 + 0.2 * step(0.5, fract(q.y / 0.09)) * (1.0 - far)), blind);
             float lit = step(1.0 - mix(0.05, st < 0.5 ? 0.34 : 0.42, night), mix(rh, h21(vec2(id.y, fs)), st < 0.5 ? 0.55 : 0.0)); vec3 lc = mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.93, 1.0), st < 1.5 ? step(0.35, r2) : step(0.85, r2));
-            { float hd = length((q - vec2(bw * (0.25 + 0.5 * r2), 1.42)) * vec2(1.0, 0.85)), bd = max(abs(q.x - bw * (0.25 + 0.5 * r2)) - 0.24, q.y - 1.25); float pers = step(0.80, h11(rh * 33.0)) * (1.0 - far) * night; rm *= 1.0 - 0.85 * pers * max(step(hd, 0.13), step(bd, 0.0)); rm *= 1.0 - 0.75 * step(q.y, 0.78) * step(0.4, h11(r2 * 71.0)) * (1.0 - far) * night; } // someone at the window, desks
             float day = 1.0 - smoothstep(0.3, 1.0, night);
             vec3 em = inn * day * 0.8 * (night > 0.1 ? 0.45 : 1.0) + lit * lc * mix(rm, vec3(0.42) * (0.85 + 0.15 * step(0.5, fract(q.y / 0.09))), blind * 0.8) * mix(0.35, 0.25 + 1.5 * h11(rh * 57.0 + r2) * h11(r2 * 91.0), smoothstep(0.0, 1.0, night));
             fEmis += em * gl * (1.0 - spand) ;
@@ -126,26 +123,26 @@ export function facadeMaterial() {
             { vec2 sb = vec2(u / 1.15, y / 0.58); sb.x += 0.5 * mod(floor(sb.y), 2.0); vec2 sf = fract(sb); float sj = 1.0 - bx(sf.x, 0.012, 0.988, fw.x / 1.15 + 0.004) * bx(sf.y, 0.024, 0.976, fw.y / 0.58 + 0.008); stone *= (1.0 - 0.45 * sj * nearK) * (0.88 + 0.24 * h21(floor(sb) + sd)); fH -= (0.035 * sj + 0.2 * o) * nearK; fH += 0.010 * (nf.r + nf.g - 1.0) * nearK; fRough = 0.70 + 0.25 * nz.g; } // cut stone blocks
             face = stone; face = mix(face, vec3(0.05), clamp(o - gl, 0.0, 1.0) * 0.85);
             if (solid > 0.5) { float dr = bx(px, sw * 0.35, sw * 0.65, fw.x) * bx(y, 0.0, 2.6, fw.y); face = mix(face, vec3(0.12, 0.13, 0.14), dr); }
-            float sg = bx(px, 0.35, sw - 0.35, fw.x) * bx(y, 3.55, 4.45, fw.y) * (1.0 - solid);
-            if (sg > 0.01) { float k = floor(h11(id * 7.7 + fs) * 16.0); vec2 su = vec2((px - 0.35) / (sw - 0.7), (y - 3.55) / 0.9); if (vS.x < 0.5 && (vON.z < -0.5 || vON.x > 0.5)) su.x = 1.0 - su.x; su = clamp(su, 0.01, 0.99);
+            float k = floor(h11(id * 7.7 + fs) * 16.0), sg = bx(px, 0.35, sw - 0.35, fw.x) * bx(y, 3.55, 4.45, fw.y) * (1.0 - solid);
+            if (sg > 0.01) { vec2 su = vec2((px - 0.35) / (sw - 0.7), (y - 3.55) / 0.9); if (vS.x < 0.5 && (vON.z < -0.5 || vON.x > 0.5)) su.x = 1.0 - su.x; su = clamp(su, 0.01, 0.99);
               vec3 sc = texture2D(uSign, vec2((mod(k, 2.0) + su.x) * 0.5, 1.0 - (floor(k / 2.0) + 1.0 - su.y) / 8.0)).rgb; face = mix(face, sc, sg); fEmis += sc * sg * mix(0.02, 0.95, night); }
-            vec3 rm = room(clamp(q, vec2(0.0), vec2(sw, 4.0)), e, vec3(sw, 4.0, 7.0), s1 * 77.0, 1.0); vec3 lc = mix(vec3(1.0, 0.8, 0.58), vec3(0.95, 0.97, 1.0), step(0.5, h11(s1 * 19.0)));
-            float open = step(0.25, h11(s1 * 41.0)); fEmis += rm * lc * gl * mix(0.26, 0.95 * open + 0.03, night);
+            vec3 rm = room(clamp(q, vec2(0.0), vec2(sw, 4.0)), e, vec3(sw, 4.0, 6.5), SHOP[int(k)], fw);
+            float open = step(0.14, h11(s1 * 41.0)); fEmis += rm * gl * mix(0.42, 1.25 * open + 0.05, night);
             face = mix(face, vec3(0.2, 0.21, 0.22), gl); fGlass = gl; fRough = mix(fRough, 0.04, gl); fMetal = mix(fMetal, 1.0, gl); fTilt = gl * vec3(0.0, 0.012, 0.0) * (s1 - 0.5);
           }
           face *= 1.0 - 0.18 * base * (1.0 - fGlass);
           if (uFx.x > 0.01) { float run = smoothstep(0.35, 0.75, texture2D(uNoise, vec2(u / 3.3, y / 60.0)).g); fRough = mix(fRough, fRough * mix(0.72, 0.42, run), uFx.x * (1.0 - fGlass)); face *= 1.0 - 0.16 * uFx.x * run * (1.0 - fGlass); } // rain running down the walls
           if (night > 0.05 && st > 0.5 && st < 5.5 && H > 46.0 && h11(sd * 41.3) < 0.62) { float z0 = H - 24.0; vec3 wc = h11(sd * 13.9) < 0.82 ? vec3(1.0, 0.66, 0.34) : neonHue(h11(sd * 77.0)); float wash = step(z0, y) * exp(-(y - z0) / 10.0) + step(6.0, y) * exp(-(y - 6.0) / 9.0) * 0.55; float ln = 0.55 + 0.45 * cos(u / 4.8 * 6.283); fEmis += diffuseColor.rgb * face * wc * wash * ln * (1.0 - fGlass) * 1.9 * night; } // floodlit stone
           // what the glass sees across the street: the opposite buildings with their lights, moving with the viewer
-          if (fGlass > 0.02) { vec3 N = normalize(vON), rf = reflect(vd, N); float hd = max(dot(rf, N), 0.05); vec3 Q = vWP0 + rf * (30.0 / hd); float a1 = dot(Q, tg), cel = floor(a1 / 31.0), bh = 14.0 + 110.0 * pow(h21(vec2(cel, floor(dot(vWP0, N) / 50.0) + sd)), 1.6); float in1 = smoothstep(bh + 1.5, bh - 1.5, Q.y) * step(-0.95, rf.y); vec2 wq = vec2(a1 / 3.2, Q.y / 3.6), wf = fract(wq); float px2 = max(fw.x, fw.y) * 1.4 + 0.02; float ww = mix(bx(wf.x, 0.2, 0.8, px2) * bx(wf.y, 0.25, 0.8, px2), 0.34, clamp(px2 * 1.6 - 0.2, 0.0, 1.0)); float wl = h21(floor(wq) + cel * 7.0);
-            vec3 bc = mix(vec3(0.33, 0.30, 0.26), vec3(0.22, 0.25, 0.28), h11(cel * 3.7)); vec3 dayc = bc * mix(1.0, 0.42, ww) * (0.55 + 0.45 * smoothstep(0.0, 40.0, Q.y)) * (uHaze * 0.9 + 0.25), nic = bc * 0.03 + ww * step(0.62, wl) * mix(vec3(1.0, 0.7, 0.4), vec3(0.7, 0.85, 1.0), step(0.86, wl)) * 0.55; if (Q.y < 0.5) { dayc = vec3(0.09); nic = vec3(0.10, 0.07, 0.05); in1 = 1.0; }
+          if (fGlass > 0.02) { vec3 N = normalize(vON), rf = reflect(vd, N); float hd = max(dot(rf, N), 0.05); vec3 Q = vWP0 + rf * (30.0 / hd); float a1 = dot(Q, tg), cel = floor(a1 / 31.0), bh = 14.0 + 110.0 * pow(h21(vec2(cel, floor(dot(vWP0, N) / 50.0) + sd)), 1.6); float in1 = smoothstep(bh + 1.5, bh - 1.5, Q.y) * step(-0.95, rf.y); vec2 wq = vec2(a1 / 2.3, Q.y / 3.5) + (nz.rg - 0.5) * 0.35, wf = fract(wq); float px2 = max(fw.x, fw.y) * 1.4 + 0.02; float ww = mix(bx(wf.x, 0.22, 0.78, px2 + 0.12) * bx(wf.y, 0.18, 0.86, px2 + 0.10), 0.34, clamp(px2 * 1.6 - 0.2, 0.0, 1.0)); float wl = h21(floor(wq) + cel * 7.0);
+            vec3 bc = mix(vec3(0.33, 0.30, 0.26), vec3(0.22, 0.25, 0.28), h11(cel * 3.7)); vec3 dayc = bc * mix(1.0, 0.66, ww) * (0.55 + 0.45 * smoothstep(0.0, 40.0, Q.y)) * (uHaze * 0.9 + 0.25), nic = bc * 0.03 + ww * step(0.66, wl) * mix(vec3(1.0, 0.7, 0.4), vec3(0.7, 0.85, 1.0), step(0.9, wl)) * (0.08 + 0.34 * h11(wl * 77.0)); if (Q.y < 0.5) { dayc = vec3(0.09); nic = vec3(0.10, 0.07, 0.05); in1 = 1.0; }
             fRefl = vec4(mix(dayc, nic, smoothstep(0.25, 1.0, night)), in1 * fGlass * 0.9); }
           float nk = h11(sd * 23.7); if (night > 0.05 && H > 34.0 && nk < 0.36) { vec3 nc = neonHue(fract(nk * 7.31)); float w1 = max(fw.x, 0.16), w2 = max(fw.y, 0.2); // light strips up the corners and round the crown
             float ed = (1.0 - bx(u, 0.42, L - 0.42, w1)) * step(5.0, y) * step(nk, 0.2) * clamp(0.35 / fw.x, 0.0, 1.0) + bx(y, H - 1.5, H - 0.8, w2) + bx(y, H - 4.2, H - 3.9, w2) * 0.6; fEmis += nc * clamp(ed, 0.0, 1.0) * 5.0 * night * night; }
         }
         diffuseColor.rgb *= face; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal + (viewMatrix * vec4(fTilt, 0.0)).xyz); normal = bumpH(normal, fH);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal + (viewMatrix * vec4(fTilt, 0.0)).xyz); normal = normalize(mix(bumpH(normal, fH), normal, fGlass));')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += fEmis;')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float fr = 0.35 + 0.65 * pow(1.0 - max(dot(normalize(vViewPosition), normal), 0.0), 3.0); reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, fRefl.rgb * mix(diffuseColor.rgb * 1.6, vec3(1.0), fr), fRefl.a); }');
   };
