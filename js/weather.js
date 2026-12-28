@@ -1,10 +1,7 @@
 // Wet-weather look: screen-space reflections on wet ground, falling rain and halos round lights.
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { U } from './env.js';
-
-// A shader can produce a value that is not a number. Blurred by the glow it would black out the whole picture, so it is dropped first.
-export const SOUND = 'vec3 sound(vec3 c) { c = mix(c, vec3(0.0), equal(floatBitsToUint(c) & uvec3(0x7f800000u), uvec3(0x7f800000u))); return clamp(c, 0.0, 200.0); }';
+import { U, SOUND } from './env.js';
 
 // Reflects what is on screen in every surface that wrote "wetness" to the alpha channel. Rays that leave the screen
 // find nothing and keep the reflection of the sky that the material already has.

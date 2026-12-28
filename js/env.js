@@ -35,11 +35,16 @@ export function setOcclusion(data, n) { // data: per cell RG = sky visibility, l
 }
 for (const k in THREE.ShaderLib) { const u = THREE.ShaderLib[k].uniforms; if (u.fogColor) Object.assign(u, { uSunDir: U.sunDir, uHaze: U.haze, uHazeSun: U.hazeSun, uFogP: U.fogP, uOcc: U.occ, uHead: U.head, uHeadD: U.headDir, uFx: U.fx }); }
 
+// A shader can produce a value that is not a number. Blurred by the glow it would black out the whole picture, so it is dropped first.
+export const SOUND = 'vec3 sound(vec3 c) { c = mix(c, vec3(0.0), equal(floatBitsToUint(c) & uvec3(0x7f800000u), uvec3(0x7f800000u))); return clamp(c, 0.0, 200.0); }';
 const C = THREE.ShaderChunk;
 // three.js draws a see-through surface with two sides twice, and sorts out its program anew each time. Ours glow or let light pass, one go looks the same.
 Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { configurable: true, get() { return true; }, set() { } });
 // Reflection pictures come in two sizes. The shader asks the picture for its size, so both can share one program (see even()).
 C.cube_uv_reflection_fragment = C.cube_uv_reflection_fragment.replace(/CUBEUV_TEXEL_WIDTH/g, '(1.0 / float(textureSize(envMap, 0).x))').replace(/CUBEUV_TEXEL_HEIGHT/g, '(1.0 / float(textureSize(envMap, 0).y))').replace(/CUBEUV_MAX_MIP/g, '(floor(log2(float(textureSize(envMap, 0).y)) + 0.5) - 2.0)');
+// One broken dot (not a number) in a photograph would spread over the whole reflection and turn every car black. They are taken out before the picture is blurred.
+export function clean(pmrem) { pmrem.compileCubemapShader(); const m = pmrem._cubemapMaterial, a = 'gl_FragColor = textureCube( envMap, vec3( flipEnvMap * vOutputDirection.x, vOutputDirection.yz ) );'; if (!m.fragmentShader.includes(a)) console.warn('reflections are not cleaned');
+  m.fragmentShader = m.fragmentShader.replace('precision mediump float;', 'precision highp float;').replace('void main()', SOUND + '\nvoid main()').replace(a, a + ' gl_FragColor.rgb = sound(gl_FragColor.rgb);'); m.needsUpdate = true; return pmrem; }
 export function even(rt) { rt.texture.image = { width: 768, height: 1024, depth: 1 }; return rt; } // three.js makes one program per height it reads here
 C.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogW;\n #ifdef LOCAL_PROBE\n varying vec3 vDropP;\n #endif\n#endif';
 C.fog_vertex = '#ifdef USE_FOG\n vFogW = mvPosition.xyz * mat3(viewMatrix);\n #ifdef LOCAL_PROBE\n vDropP = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));\n #endif\n#endif';
@@ -180,7 +185,7 @@ export class Environment {
     scene.fog = new THREE.Fog('#9fbbe0', 1, 10000); // switches the haze chunks on; its own numbers are unused
     this.dome = skyMesh(false); scene.add(this.dome);
     this.envScene = new THREE.Scene(); this.envDome = skyMesh(true); this.envScene.add(this.envDome);
-    this.pmrem = new THREE.PMREMGenerator(renderer); this.blank = even(this.pmrem.fromScene(new THREE.Scene(), 0, 1, 10)).texture; scene.environment = this.blank; // a black stand-in until the sky has loaded, so no surface is prepared twice
+    this.pmrem = clean(new THREE.PMREMGenerator(renderer)); this.blank = even(this.pmrem.fromScene(new THREE.Scene(), 0, 1, 10)).texture; scene.environment = this.blank; // a black stand-in until the sky has loaded, so no surface is prepared twice
     const near = this.near = new THREE.DirectionalLight('#fff', 4); near.castShadow = true; scene.add(near, near.target);
     const far = this.far = new THREE.DirectionalLight('#000', 1); far.castShadow = true; far.shadow.autoUpdate = false; scene.add(far, far.target);
     near.shadow.bias = -0.0004; near.shadow.normalBias = 0.05; far.shadow.bias = -0.0012; far.shadow.normalBias = 1.2;

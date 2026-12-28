@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { Environment, SKIES, U, even } from './env.js'; // first: it patches the shared shader code
+import { Environment, SKIES, U, even, SOUND } from './env.js'; // first: it patches the shared shader code
 import { useLanes, buildPath, buildTrackMeshes, trackMaterials, setGateMat } from './track.js';
 import { World, Car, DEFAULT_TUNE } from './physics.js';
 import { rideGhost } from './bike.js'; import { Mount } from './mount.js';
@@ -41,7 +41,7 @@ import { TYPES, icon, renderCareer, renderTracks, renderParts, renderResults, ba
 import { Effects, Streaks } from './effects.js';
 import { Rings } from './rings.js';
 import { Takedowns } from './takedown.js';
-import { WetPass, Rain, Storm, SOUND } from './weather.js';
+import { WetPass, Rain, Storm } from './weather.js';
 import { Show, planStands } from './show.js';
 import { Roam, TOUR, useLife } from './roam.js';
 import { Estates, homeOf } from './estate.js';
@@ -161,13 +161,14 @@ trackMaterials();
 // ---------- reflections ----------
 // Photographs of the real surroundings taken along the track (one per frame until done); the cars reflect the nearest one.
 const probes = {
-  list: [], cam: null, cur: null,
-  reset() { this.list.forEach((p) => p.rt?.dispose()); this.list = []; this.cur = this.job = null; if (!path) return; const S = path.samples, n = PHONE ? 8 : 12; for (let i = 0; i < n; i++) { const s = S[Math.min(S.length - 1, Math.floor((i + 0.12) * S.length / n))]; this.list.push({ p: s.p.clone().addScaledVector(s.U, 1.6), rt: null }); } },
+  list: [], old: [], cam: null, cur: null, on: null,
+  // the cars keep the last picture until a new one is there: one that has been thrown away reads as black
+  reset() { for (const p of this.list) if (p.rt) { if (p === this.on) this.old.push(p.rt); else p.rt.dispose(); } this.list = []; this.cur = this.on = this.job = null; if (!path) return; const S = path.samples, n = PHONE ? 8 : 12; for (let i = 0; i < n; i++) { const s = S[Math.min(S.length - 1, Math.floor((i + 0.12) * S.length / n))]; this.list.push({ p: s.p.clone().addScaledVector(s.U, 1.6), rt: null }); } },
   update() {
     const pose = mode === 'menu' && carMesh?.visible; if ((mode !== 'race' && !pose) || !env.lit || app.skip) return;
     let best = null, bd = 1e12; for (const p of this.list) { const d = p.p.distanceToSquared(car.pos); if (d < bd) { bd = d; best = p; } }
     const todo = this.job || (best && !best.rt ? best : pose ? null : this.list.find((p) => !p.rt)); if (todo) this.shoot(todo);
-    if (best?.rt && this.cur !== best) { this.cur = best; for (const m of [carMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh)]) this.apply(m); }
+    if (best?.rt && this.cur !== best) { this.cur = this.on = best; for (const m of [carMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh), ...life.actors.filter((a) => !a.plain).map((a) => a.mesh)]) this.apply(m); for (const rt of this.old) rt.dispose(); this.old.length = 0; }
   },
   apply(mesh) { if (!mesh || !this.cur) return; mesh.traverse((o) => { if (!o.isMesh) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) { if (!m.defines.LOCAL_PROBE) { m.defines.LOCAL_PROBE = 1; m.needsUpdate = true; } m.envMap = this.cur.rt.texture; } }); },
   shoot(p) {
@@ -175,7 +176,7 @@ const probes = {
     // one side of the cube per frame, so taking the pictures never holds up the race
     if (this.job !== p) { this.job = p; this.face = 0; this.cam.position.copy(p.p); this.cam.updateMatrixWorld(); if (this.cam.coordinateSystem !== renderer.coordinateSystem) { this.cam.coordinateSystem = renderer.coordinateSystem; this.cam.updateCoordinateSystem(); } this.cam.updateMatrixWorld(true); }
     if (this.face < 6) {
-      const hide = [carMesh, ghostMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh), ...traffic.mesh, traffic.glow, guide.o, ...folk.mesh || [], ...city.small()].filter((m) => m?.visible); hide.forEach((m) => (m.visible = false)); const au = env.near.shadow.autoUpdate; env.near.shadow.autoUpdate = false;
+      const hide = [carMesh, ghostMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh), ...traffic.mesh, traffic.glow, guide.o, ...(folk.mesh || []).flat(), ...city.small()].filter((m) => m?.visible); hide.forEach((m) => (m.visible = false)); const au = env.near.shadow.autoUpdate; env.near.shadow.autoUpdate = false;
       renderer.setRenderTarget(this.crt, this.face); renderer.clear(); renderer.render(scene, this.cam.children[this.face]); renderer.setRenderTarget(null); this.face++; env.near.shadow.autoUpdate = au; hide.forEach((m) => (m.visible = true)); return;
     }
     this.job = null;
