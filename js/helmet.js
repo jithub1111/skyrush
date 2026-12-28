@@ -28,9 +28,9 @@ void main() { // the opening of a full-face helmet: flat along the brow, deeper 
 }` }));
     const m = this.edge.material; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; this.edge.frustumCulled = false; this.edge.renderOrder = 900; this.edge.visible = false; this.edge.name = 'Helmet'; scene.add(this.edge);
   }
-  hide() { this.shine(0); this.on = false; this.edge.visible = false; if (this.dial) this.dial.visible = false; }
+  hide() { this.shine(0); if (this.bike) this.bike.eyes = false; if (this.cam) { this.cam.near = 0.3; this.cam.updateProjectionMatrix(); } this.on = false; this.edge.visible = false; if (this.dial) this.dial.visible = false; }
   // so close to the eye, bright metal must not mirror the whole glow of the night
-  shine(n) { if (this.sh === n && this.shB === this.bike && !(n && this.tick % 60 === 0)) return; this.sh = n; this.shB = this.bike; this.bike?.inn.traverse((o) => { const m = o.material; if (!m || m.envMapIntensity === undefined) return; const f = m.metalness > 0.7 || m.name === 'Lens' ? 0.76 : m.name === 'Leather' ? 0.55 : 0; if (f) m.envMapIntensity = (m.userData.env0 ??= m.envMapIntensity) * (1 - f * n); }); }
+  shine(n) { if (this.sh === n && this.shB === this.bike && !(n && this.tick % 60 === 0)) return; this.sh = n; this.shB = this.bike; this.bike?.inn.traverse((o) => { const m = o.material; if (!m?.color || m.name === 'Paint' || !(m.metalness > 0.7 || m.name === 'Lens')) return; const c = (m.userData.c0 ||= m.color.clone()); m.color.copy(c).multiplyScalar(1 - 0.74 * n); if (m.name === 'Lens' && m.transparent) m.opacity = (m.userData.o0 ??= m.opacity) * (1 - 0.6 * n); }); }
   // hangs the instruments on a bike, once
   fit(mesh) {
     const b = mesh.userData.bike, D = DIALS[mesh.userData.id] || null; if (this.bike === b) return; if (this.bike) this.shine(0); this.dial?.removeFromParent(); this.bike = b; this.dial = null; const id = this.id, K = DIALS[id] || D; if (!K) return; this.K = K; this.led = K.led || '#ff5a3a';
@@ -41,7 +41,7 @@ void main() { // the opening of a full-face helmet: flat along the brow, deeper 
     g.name = 'Dial'; b.inn.add(g); if (K.on === 'fork') { const q = b.fork.quaternion.clone(); b.fork.quaternion.copy(b.f0); mesh.updateMatrixWorld(true); b.fork.attach(g); b.fork.quaternion.copy(q); }
   }
   frame(dt, { car, mesh, camera, env, id, info, boost }) {
-    this.id = id; this.fit(mesh); this.on = true; const b = mesh.userData.bike, g = b.S.at.grip, L = this.look, k = (r) => 1 - Math.exp(-dt * r), bk = car.bk || {}, vf = car.vf || 0, tall = camera.aspect < 0.8; if (this.dial) this.dial.visible = true;
+    this.id = id; this.cam = camera; this.fit(mesh); this.on = true; const b = mesh.userData.bike, g = b.S.at.grip, L = this.look, k = (r) => 1 - Math.exp(-dt * r), bk = car.bk || {}, vf = car.vf || 0, tall = camera.aspect < 0.8; if (this.dial) this.dial.visible = true;
     const K = this.K || {}, ey = K.eye || [0, 0], acc = clamp((vf - L.v) / Math.max(dt, 0.004), -22, 16), sp = car.speed; L.v = vf; L.a += (acc - L.a) * k(6); L.t += dt * (3 + sp * 0.35); const gust = Math.min(1, sp / 75) ** 2, lean = bk.lean || 0;
     // the head stays upright longer than the bike, looks into the bend, dips under the brakes and is shaken by the wind
     L.yaw += (clamp(lean * 0.34 + car.steer * 0.10, -0.42, 0.42) - L.yaw) * k(5); mesh.updateMatrixWorld(true); const M = b.inn.matrixWorld, low = 0.05 * Math.min(1, sp / 60) + (boost ? 0.02 : 0);
