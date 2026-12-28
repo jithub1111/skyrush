@@ -1,64 +1,76 @@
 // Engine voices. Each car's sound is built from its own firing pattern: every cylinder fires a pressure pulse into an
-// exhaust made of resonant pipes, at several engine speeds, on and off the throttle. The game blends between those loops.
+// recorded exhaust system (engine-sim by Ange Yaghi, MIT), at several engine speeds, on and off the throttle. The game blends between those loops.
+// Every car has its own engine here, laid out like the real one: how many cylinders fire and in which order, which of the two exhausts each of them
+// blows into, how long the pipes are, how open the silencers, and what else can be heard: intake, supercharger, valve gear.
+//   beat: the firing order as exhausts, L and R; at: when each cylinder fires if not evenly (share of two crank turns)
+//   pipe: which exhaust system (models/sound/pipes.json); two: how much later (ms) and quieter the far exhaust arrives; uneven: how much the cylinders of one bank differ
+//   pulse: length of one blow (ms); air: hiss of the gas; low, high: where the sound begins and ends (Hz); eq: [Hz, dB, width]; dirt: distortion; lope: how uneven it idles
+//   horn: the intake, [Hz, loudness]; gear: a whine locked to the crank, [times per turn, loudness]
 export const VOICES = {
-  // fire: when each cylinder fires (fraction of two crank turns) and how hard; pipe: exhaust lengths (s); body: resonances [Hz, gain, width]
-  comet: { name: 'Flat six', idle: 1000, max: 9200, fire: even(6, [1, 0.9, 0.97, 0.92, 1, 0.88]), pipe: [0.0041, 0.0029], fb: 0.62, body: [[330, 1.0, 2.2], [980, 0.9, 3], [2300, 0.45, 3]], bite: 0.9, rasp: 0.32, growl: 0.35, pops: 0.7, level: 1 },
-  brute: { name: 'Cross-plane V8', idle: 780, max: 7400, fire: [[0, 1], [0.125, 0.62], [0.25, 0.95], [0.375, 0.7], [0.5, 0.58], [0.625, 1], [0.75, 0.66], [0.875, 0.9]], pipe: [0.0078, 0.0061], fb: 0.7, body: [[118, 1.5, 1.6], [270, 1.1, 2], [720, 0.55, 2.5]], bite: 0.6, rasp: 0.2, growl: 0.85, pops: 1, level: 1.1 },
-  wasp: { name: 'Small flat-plane V8', idle: 1100, max: 10000, fire: even(8, [1, 0.8, 0.95, 0.85, 1, 0.8, 0.9, 0.85]), pipe: [0.0034, 0.0025], fb: 0.58, body: [[420, 1.1, 2], [1250, 1.0, 3], [2900, 0.4, 3]], bite: 1, rasp: 0.42, growl: 0.25, pops: 0.6, level: 0.9 },
-  vortex: { name: 'Hybrid turbo V6', idle: 1300, max: 11000, fire: [[0, 1], [0.13, 0.9], [0.333, 0.96], [0.463, 0.88], [0.667, 1], [0.797, 0.9]], pipe: [0.0052, 0.0036], fb: 0.55, body: [[240, 1.1, 1.8], [760, 0.9, 2.5], [1900, 0.6, 3]], bite: 0.8, rasp: 0.26, growl: 0.5, pops: 0.8, turbo: 1, whine: 0.35, level: 1 },
-  ridge: { name: 'Turbo five', idle: 900, max: 7800, fire: even(5, [1, 0.72, 0.94, 0.8, 0.9]), pipe: [0.0066, 0.0047], fb: 0.68, body: [[165, 1.3, 1.8], [430, 1.1, 2.2], [1150, 0.6, 3]], bite: 0.75, rasp: 0.28, growl: 0.65, pops: 1.2, turbo: 1.3, level: 1.05 },
+  comet: { name: 'Flat six', idle: 950, max: 9000, beat: 'LRLRLR', pipe: 'sharp', two: [0.4, 0.95], uneven: 0.34, pulse: 1.5, air: 0.30, low: 150, high: 9500, eq: [[620, 9, 1.4], [1500, 5, 2], [240, -4, 1]], dirt: 1.5, lope: 0.10, horn: [820, 0.55], pops: 0.7, level: 1 }, // metallic howl from behind the rear axle
+  brute: { name: 'Cross-plane V8', idle: 780, max: 7400, beat: 'LRRLRLLR', pipe: 'deep', two: [2.2, 0.55], uneven: 0.45, pulse: 3.2, air: 0.14, low: 45, high: 7000, eq: [[130, 5, 1.2], [420, 4, 1.4], [1050, 9, 1.3]], dirt: 2.4, lope: 0.22, pops: 1, level: 1.08 },
+  wasp: { name: 'Small four with twin carburettors', idle: 1000, max: 8200, beat: 'LLLL', pipe: 'street', two: [0, 0], uneven: 0.25, pulse: 2.0, air: 0.22, low: 120, high: 8000, eq: [[480, 6, 1.5], [1150, 6, 2]], dirt: 1.6, lope: 0.18, horn: [1150, 0.9], pops: 0.9, level: 0.94 }, // buzzy, most of it is the open intake
+  vortex: { name: 'Hybrid turbo V6', idle: 1300, max: 11000, beat: 'LRLRLR', at: [0, 0.125, 0.3333, 0.4583, 0.6667, 0.7917], pipe: 'open', two: [0.3, 0.9], uneven: 0.12, pulse: 1.7, air: 0.34, low: 130, high: 6800, eq: [[300, 5, 1.5], [880, 3, 2]], dirt: 1.8, lope: 0.05, gear: [7.5, 0.10], pops: 0.8, turbo: 1, whine: 0.35, level: 1 },
+  ridge: { name: 'Turbo five', idle: 900, max: 7800, beat: 'LLLLL', pipe: 'long', two: [0, 0], uneven: 0.40, pulse: 2.6, air: 0.26, low: 85, high: 5600, eq: [[210, 6, 1.4], [560, 6, 1.6]], dirt: 2.1, lope: 0.14, pops: 1.2, turbo: 1.3, level: 1.05 }, // the warble of five in a row
   aurora: { name: 'Twin electric motors', idle: 0, max: 16000, ev: true, level: 1 },
-  // the Italian family: a V10 with its uneven edge, three V12s from smooth to savage, and a flat-plane V8 that revs like nothing else
-  fiamma: { name: 'Flat-plane V8', idle: 1000, max: 9100, fire: even(8, [1, 0.78, 0.97, 0.82, 1, 0.76, 0.95, 0.84]), pipe: [0.0038, 0.0029], fb: 0.62, body: [[360, 1.2, 2], [1080, 1.05, 3], [2600, 0.5, 3]], bite: 1, rasp: 0.36, growl: 0.35, pops: 0.9, level: 1 },
-  brio: { name: 'V10', idle: 950, max: 8600, fire: even(10, [1, 0.74, 0.96, 0.8, 0.92, 0.7, 1, 0.78, 0.94, 0.72]), pipe: [0.0046, 0.0035], fb: 0.64, body: [[250, 1.25, 1.8], [810, 1.0, 2.6], [2050, 0.5, 3]], bite: 0.95, rasp: 0.34, growl: 0.5, pops: 1, level: 1.02 },
-  notte: { name: 'V12', idle: 900, max: 7800, fire: even(12, [1, 0.88, 0.96, 0.84, 1, 0.9, 0.94, 0.86, 1, 0.85, 0.95, 0.89]), pipe: [0.0056, 0.0043], fb: 0.66, body: [[190, 1.35, 1.7], [560, 1.0, 2.4], [1500, 0.5, 3]], bite: 0.8, rasp: 0.24, growl: 0.6, pops: 0.8, level: 1.02 },
-  toro: { name: 'V12', idle: 950, max: 8600, fire: even(12, [1, 0.78, 0.95, 0.74, 1, 0.82, 0.92, 0.76, 1, 0.75, 0.96, 0.8]), pipe: [0.0050, 0.0037], fb: 0.66, body: [[215, 1.3, 1.8], [690, 1.1, 2.5], [1850, 0.55, 3]], bite: 0.95, rasp: 0.32, growl: 0.6, pops: 1.2, level: 1.05 },
-  tormenta: { name: 'Hybrid V12', idle: 1000, max: 9500, fire: even(12, [1, 0.82, 0.96, 0.8, 1, 0.84, 0.95, 0.8, 1, 0.82, 0.96, 0.83]), pipe: [0.0044, 0.0032], fb: 0.62, body: [[240, 1.2, 1.8], [830, 1.1, 2.6], [2200, 0.55, 3]], bite: 1, rasp: 0.3, growl: 0.5, pops: 1, whine: 0.3, level: 1.03 },
-  monarch: { name: 'W16 with four turbos', idle: 750, max: 6700, fire: even(16, [1, 0.9, 0.82, 0.94, 0.86, 1, 0.8, 0.92, 0.98, 0.85, 0.9, 0.8, 1, 0.88, 0.84, 0.95]), pipe: [0.0083, 0.0064], fb: 0.7, body: [[96, 1.6, 1.5], [230, 1.2, 1.9], [640, 0.55, 2.6]], bite: 0.55, rasp: 0.18, growl: 0.9, pops: 0.6, turbo: 1.6, level: 1.08 },
+  // the Italian family: a flat-plane V8 that screams, a V10 with its hard edge, and three V12s from smooth to savage
+  fiamma: { name: 'Flat-plane V8', idle: 1000, max: 9100, beat: 'LRLRLRLR', pipe: 'sharp', two: [0.15, 1], uneven: 0.05, pulse: 1.1, air: 0.16, low: 260, high: 12000, eq: [[1250, 8, 1.6], [2600, 6, 2], [400, -3, 1.2]], dirt: 1.25, lope: 0.06, horn: [1700, 0.6], pops: 0.9, level: 0.98 }, // one clean, high note
+  brio: { name: 'V10', idle: 950, max: 8600, beat: 'LRLRLRLRLR', pipe: 'open', two: [1.3, 0.7], uneven: 0.18, pulse: 1.5, air: 0.24, low: 140, high: 9000, eq: [[430, 7, 1.5], [1000, 6, 1.8], [2100, 3, 2]], dirt: 2.0, lope: 0.10, horn: [950, 0.35], pops: 1, level: 1.02 }, // two fives a beat apart
+  notte: { name: 'V12', idle: 900, max: 7800, beat: 'LRLRLRLRLRLR', pipe: 'round', two: [0.8, 0.85], uneven: 0.10, pulse: 1.9, air: 0.12, low: 90, high: 7000, eq: [[270, 5, 1.3], [640, 5, 1.6], [1500, 6, 1.6]], dirt: 1.4, lope: 0.06, horn: [600, 0.4], pops: 0.8, level: 1.02 }, // smooth and dark
+  toro: { name: 'V12', idle: 950, max: 8600, beat: 'LRLRLRLRLRLR', pipe: 'street', two: [1.6, 0.75], uneven: 0.24, pulse: 1.4, air: 0.30, low: 110, high: 10500, eq: [[330, 5, 1.4], [820, 7, 1.6], [2900, 5, 2]], dirt: 2.6, lope: 0.12, pops: 1.5, level: 1.05 }, // the same twelve with hardly a silencer
+  tormenta: { name: 'Hybrid V12', idle: 1000, max: 9500, beat: 'LRLRLRLRLRLR', pipe: 'sharp', two: [0.6, 0.9], uneven: 0.12, pulse: 1.0, air: 0.20, low: 190, high: 12500, eq: [[560, 5, 1.5], [1750, 8, 1.8], [3600, 4, 2]], dirt: 1.8, lope: 0.08, gear: [9.5, 0.07], pops: 1, whine: 0.3, level: 1.03 },
+  monarch: { name: 'W16 with four turbos', idle: 750, max: 6700, beat: 'LRLRRLRLLRLRRLRL', pipe: 'mild', two: [1.1, 0.8], uneven: 0.30, pulse: 3.6, air: 0.42, low: 38, high: 5200, eq: [[95, 5, 1.1], [260, 3, 1.3], [1000, 8, 1.2]], dirt: 1.9, lope: 0.05, pops: 0.6, turbo: 1.6, level: 1.1 }, // a deep rush of air
   // big eights and what goes with them
-  outlaw: { name: 'Flat-plane V8', idle: 950, max: 8250, fire: [[0, 1], [0.125, 0.8], [0.25, 0.9], [0.375, 0.76], [0.5, 1], [0.625, 0.78], [0.75, 0.94], [0.875, 0.72]], pipe: [0.0064, 0.0049], fb: 0.68, body: [[150, 1.4, 1.7], [390, 1.15, 2.1], [1050, 0.6, 2.8]], bite: 0.8, rasp: 0.3, growl: 0.75, pops: 1.1, level: 1.06 },
-  coaster: { name: 'Small-block V8', idle: 720, max: 6300, fire: [[0, 1], [0.125, 0.56], [0.25, 0.9], [0.375, 0.74], [0.5, 0.5], [0.625, 1], [0.75, 0.62], [0.875, 0.86]], pipe: [0.0088, 0.0071], fb: 0.72, body: [[105, 1.6, 1.5], [240, 1.15, 1.9], [600, 0.5, 2.4]], bite: 0.55, rasp: 0.22, growl: 0.95, pops: 0.8, level: 1.08 },
-  hammer: { name: 'Blown big-block V8', idle: 780, max: 6000, fire: [[0, 1], [0.125, 0.5], [0.25, 0.96], [0.375, 0.66], [0.5, 0.46], [0.625, 1], [0.75, 0.56], [0.875, 0.9]], pipe: [0.0094, 0.0078], fb: 0.74, body: [[88, 1.8, 1.4], [205, 1.3, 1.8], [540, 0.6, 2.4]], bite: 0.6, rasp: 0.28, growl: 1, pops: 1.4, whine: 0.75, level: 1.14 },
-  lynx: { name: 'Supercharged V8', idle: 820, max: 6800, fire: [[0, 1], [0.125, 0.66], [0.25, 0.94], [0.375, 0.72], [0.5, 0.6], [0.625, 1], [0.75, 0.7], [0.875, 0.88]], pipe: [0.0070, 0.0054], fb: 0.7, body: [[135, 1.45, 1.6], [330, 1.2, 2], [900, 0.65, 2.6]], bite: 0.78, rasp: 0.32, growl: 0.8, pops: 1.7, whine: 0.4, level: 1.08 },
-  summit: { name: 'Supercharged V8', idle: 760, max: 6500, fire: [[0, 1], [0.125, 0.6], [0.25, 0.95], [0.375, 0.68], [0.5, 0.56], [0.625, 1], [0.75, 0.66], [0.875, 0.9]], pipe: [0.0080, 0.0062], fb: 0.7, body: [[112, 1.5, 1.6], [275, 1.15, 2], [760, 0.55, 2.5]], bite: 0.62, rasp: 0.24, growl: 0.88, pops: 1.2, whine: 0.35, level: 1.06 },
-  bastion: { name: 'Twin-turbo V8', idle: 700, max: 6900, fire: [[0, 1], [0.125, 0.54], [0.25, 0.92], [0.375, 0.7], [0.5, 0.52], [0.625, 1], [0.75, 0.6], [0.875, 0.94]], pipe: [0.0086, 0.0066], fb: 0.72, body: [[102, 1.65, 1.5], [250, 1.2, 1.9], [690, 0.55, 2.5]], bite: 0.6, rasp: 0.24, growl: 0.95, pops: 1.5, turbo: 0.8, level: 1.08 },
-  regent: { name: 'W12 with two turbos', idle: 650, max: 6300, fire: even(12, [1, 0.92, 0.96, 0.9, 1, 0.93, 0.95, 0.9, 1, 0.91, 0.96, 0.92]), pipe: [0.0079, 0.0060], fb: 0.66, body: [[110, 1.4, 1.6], [280, 1.0, 2], [760, 0.45, 2.6]], bite: 0.45, rasp: 0.14, growl: 0.75, pops: 0.5, turbo: 1.1, level: 0.98 },
+  outlaw: { name: 'Flat-plane V8', idle: 950, max: 8250, beat: 'LRLRLRLR', pipe: 'long', two: [1.9, 0.7], uneven: 0.30, pulse: 2.0, air: 0.22, low: 95, high: 7800, eq: [[300, 6, 1.4], [760, 5, 1.6]], dirt: 2.6, lope: 0.14, pops: 1.1, level: 1.06 }, // the Ferrari layout with American pipes
+  coaster: { name: 'Small-block V8', idle: 720, max: 6300, beat: 'LRRLRLLR', pipe: 'round', two: [2.8, 0.5], uneven: 0.55, pulse: 3.8, air: 0.10, low: 48, high: 5600, eq: [[115, 4, 1.2], [330, 3, 1.5], [900, 8, 1.4]], dirt: 1.7, lope: 0.32, pops: 0.8, level: 1.08 },
+  hammer: { name: 'Blown big-block V8', idle: 780, max: 6000, beat: 'LRRLRLLR', pipe: 'open', two: [3.4, 0.6], uneven: 0.70, pulse: 4.2, air: 0.22, low: 36, high: 6200, eq: [[80, 6, 1.1], [230, 5, 1.3], [1500, 3, 2]], dirt: 3.6, lope: 0.55, gear: [6, 0.20], pops: 1.4, whine: 0.75, level: 1.14 }, // lumpy cam, open headers, blower
+  lynx: { name: 'Supercharged V8', idle: 820, max: 6800, beat: 'LRRLRLLR', pipe: 'street', two: [2.0, 0.65], uneven: 0.50, pulse: 2.6, air: 0.20, low: 70, high: 7600, eq: [[190, 5, 1.3], [560, 5, 1.6], [1900, 5, 2]], dirt: 3.0, lope: 0.20, gear: [10, 0.12], pops: 1.9, whine: 0.4, level: 1.08 },
+  summit: { name: 'Supercharged V8', idle: 700, max: 6500, beat: 'LRRLRLLR', pipe: 'street', two: [2.4, 0.6], uneven: 0.60, pulse: 3.4, air: 0.12, low: 42, high: 5600, eq: [[120, 5, 1.1], [290, 5, 1.2], [780, 8, 1.3]], dirt: 2.8, lope: 0.26, gear: [10, 0.08], pops: 1.6, whine: 0.3, level: 1.1 }, // a big, soft thunder with the whistle of the blower on top
+  bastion: { name: 'Twin-turbo V8', idle: 650, max: 6900, beat: 'LRRLRLLR', pipe: 'long', two: [3.6, 0.45], uneven: 0.75, pulse: 4.0, air: 0.26, low: 40, high: 5200, eq: [[100, 6, 1.1], [330, 6, 1.3], [700, 6, 1.5]], dirt: 3.4, lope: 0.34, pops: 1.7, turbo: 0.8, level: 1.1 }, // side pipes: every beat for itself
+  regent: { name: 'W12 with two turbos', idle: 620, max: 6300, beat: 'LRLRLRLRLRLR', pipe: 'mild', two: [0.9, 0.9], uneven: 0.08, pulse: 3.0, air: 0.16, low: 55, high: 3000, eq: [[140, 4, 1.2], [420, 4, 1.4]], dirt: 1.1, lope: 0.03, pops: 0.4, turbo: 1.1, level: 0.96 }, // quiet power
   // motorcycles: a screaming four, a twin with an uneven beat, one big cylinder, and a slow V-twin
-  ronin: { name: 'Inline four', idle: 1400, max: 14500, fire: even(4, [1, 0.86, 0.95, 0.82]), pipe: [0.0031, 0.0023], fb: 0.6, body: [[470, 1.15, 2], [1350, 1.1, 2.8], [3200, 0.5, 3]], bite: 1, rasp: 0.38, growl: 0.25, pops: 0.9, level: 0.98 },
-  shiden: { name: 'Inline four', idle: 1250, max: 13600, fire: even(4, [1, 0.72, 0.94, 0.68]), pipe: [0.0037, 0.0027], fb: 0.64, body: [[380, 1.25, 1.9], [1080, 1.05, 2.6], [2700, 0.5, 3]], bite: 0.95, rasp: 0.34, growl: 0.4, pops: 1.1, level: 1.02 },
-  nomad: { name: 'Big twin', idle: 1150, max: 8900, fire: [[0, 1], [0.375, 0.92]], pipe: [0.0066, 0.0051], fb: 0.66, body: [[150, 1.45, 1.7], [410, 1.15, 2.1], [1150, 0.55, 2.8]], bite: 0.75, rasp: 0.28, growl: 0.75, pops: 0.8, level: 1.04 },
-  dusty: { name: 'One big cylinder', idle: 1700, max: 11400, fire: [[0, 1]], pipe: [0.0049, 0.0038], fb: 0.6, body: [[230, 1.5, 1.7], [640, 1.25, 2.2], [1700, 0.6, 2.8]], bite: 1, rasp: 0.45, growl: 0.6, pops: 1.6, level: 1.06 },
-  sentinel: { name: 'V-twin', idle: 820, max: 5700, fire: [[0, 1], [0.4375, 0.94]], pipe: [0.0098, 0.0081], fb: 0.74, body: [[84, 1.9, 1.4], [190, 1.4, 1.8], [500, 0.6, 2.4]], bite: 0.6, rasp: 0.26, growl: 1, pops: 1, level: 1.12 },
+  ronin: { name: 'Inline four', idle: 1400, max: 14500, beat: 'LLLL', pipe: 'sharp', two: [0, 0], uneven: 0.10, pulse: 0.9, air: 0.24, low: 220, high: 12500, eq: [[900, 5, 1.6], [2300, 6, 2]], dirt: 1.5, lope: 0.05, horn: [1300, 0.5], pops: 0.9, level: 0.98 },
+  shiden: { name: 'Inline four', idle: 1250, max: 13600, beat: 'LLLL', pipe: 'open', two: [0, 0], uneven: 0.32, pulse: 1.2, air: 0.28, low: 150, high: 9800, eq: [[520, 6, 1.5], [1400, 4, 2]], dirt: 2.0, lope: 0.08, horn: [900, 0.5], pops: 1.1, level: 1.02 },
+  nomad: { name: 'Big twin', idle: 1150, max: 8900, beat: 'LL', at: [0, 0.375], pipe: 'street', two: [0, 0], uneven: 0.15, pulse: 2.4, air: 0.20, low: 80, high: 5200, eq: [[180, 5, 1.3], [620, 4, 1.6]], dirt: 2.0, lope: 0.14, pops: 0.8, level: 1.04 },
+  dusty: { name: 'One big cylinder', idle: 1700, max: 11400, beat: 'L', pipe: 'open', two: [0, 0], uneven: 0, pulse: 2.2, air: 0.34, low: 110, high: 8200, eq: [[340, 6, 1.4], [1100, 5, 1.8]], dirt: 2.8, lope: 0.22, pops: 1.6, level: 1.06 },
+  sentinel: { name: 'V-twin', idle: 820, max: 5700, beat: 'LR', at: [0, 0.4375], pipe: 'deep', two: [2.0, 0.85], uneven: 0.25, pulse: 4.6, air: 0.12, low: 36, high: 5400, eq: [[85, 6, 1.1], [260, 3, 1.4], [800, 9, 1.3]], dirt: 2.6, lope: 0.20, pops: 1, level: 1.12 },
 };
-function even(n, amp) { return amp.map((a, i) => [i / n, a]); }
 
 // the engine speeds the loops are made at, closer together low down where the ear notices more
 export const steps = (v) => { const out = []; let r = v.idle; while (r < v.max * 0.92) { out.push(Math.round(r)); r *= 1.42; } out.push(v.max); return out; };
 
-let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), N = 32768;
+const COS = new Float64Array(N / 2), SIN = new Float64Array(N / 2); for (let i = 0; i < N / 2; i++) { COS[i] = Math.cos(2 * Math.PI * i / N); SIN[i] = Math.sin(2 * Math.PI * i / N); }
+function fft(re, im, back) { // in place; back: from the spectrum to the sound
+  for (let i = 1, j = 0; i < N; i++) { let b = N >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let s = 2; s <= N; s <<= 1) { const h = s >> 1, k = N / s; for (let i = 0; i < N; i += s) for (let j = 0, q = 0; j < h; j++, q += k) { const c = COS[q], d = back ? SIN[q] : -SIN[q], a = i + j, b = a + h, x = re[b] * c - im[b] * d, y = re[b] * d + im[b] * c; re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y; } }
+}
+let PIPES = null; const SPEC = {};
+export function usePipes(j) { PIPES = {}; for (const k in j) { const s = atob(j[k]), n = s.length >> 1, x = new Float32Array(n); for (let i = 0; i < n; i++) { let v = s.charCodeAt(2 * i) | s.charCodeAt(2 * i + 1) << 8; if (v > 32767) v -= 65536; x[i] = v / 32768; } PIPES[k] = x; } }
+const pipes = () => (pipes.job ||= fetch('./models/sound/pipes.json').then((r) => { if (!r.ok) throw new Error('pipes'); return r.json(); }).then(usePipes).catch(() => { pipes.job = null; })); // without them every car has a plain short pipe
+function system(k) { if (SPEC[k]) return SPEC[k]; const re = new Float64Array(N), im = new Float64Array(N), x = PIPES?.[k]; if (x) for (let i = 0; i < x.length; i++) re[i] = x[i]; else for (let i = 0; i < 1600; i++) re[i] = (i % 170 === 0 ? (i / 170 % 2 ? -1 : 1) : 0) * Math.exp(-i / 420); fft(re, im); const S = { re, im }; if (x) SPEC[k] = S; return S; }
 
-// one seamless loop at a fixed engine speed. load: 1 = foot down, 0 = lifted off
-export function renderLoop(v, rpm, load, sr) {
-  const cyc = 120 / rpm, turns = Math.max(4, Math.round(0.55 / cyc)), n = Math.round(turns * cyc * sr), x = new Float32Array(n), out = new Float32Array(n);
-  seed = 11 + rpm + load * 5;
-  // combustion pulses: a sharp rise, a fast fall, then the suction behind it, with a little unevenness from cycle to cycle
-  const len = Math.floor(sr * Math.min(0.0075, cyc * 0.3)), hard = 0.35 + 0.65 * load;
-  for (let k = 0; k < turns; k++) for (const [at, amp] of v.fire) {
-    const jit = (rnd() - 0.5) * cyc * (load ? 0.004 : 0.012), s0 = (k + at) * cyc + jit, a = amp * hard * (1 + (rnd() - 0.5) * (load ? 0.12 : 0.35)) * (load || rnd() > 0.12 ? 1 : 0.2), rise = 0.05 + 0.1 * (1 - v.bite * load);
-    for (let i = 0; i < len; i++) { const u = i / len, p = (u < rise ? u / rise : Math.exp(-(u - rise) * 7)) - 0.32 * Math.exp(-((u - 0.55) ** 2) * 30); x[(Math.floor(s0 * sr) + i + n) % n] += a * (p + (rnd() - 0.5) * v.rasp * (0.4 + load) * Math.exp(-u * 5)); }
+// One seamless loop of about a second at one engine speed. load: 1 = foot down, 0 = lifted off. Returns { x, rpm } with the exact speed it stands for
+export function renderLoop(v, want, load, sr) {
+  const turns = Math.max(4, Math.round(want * N / sr / 120)), rpm = turns * 120 * sr / N, cyc = N / turns, re = new Float64Array(N), im = new Float64Array(N), n = v.beat.length, half = {}, ms = sr / 1000; seed = 11 + Math.round(rpm) + load * 5;
+  const mate = []; for (let c = 0; c < n; c++) { const b = v.beat[c], q = (half[b] = (half[b] ?? -1) + 1); mate.push({ at: v.at ? v.at[c] : c / n, far: b === 'R', amp: 1 - v.uneven * 0.55 * ((q * 0.62 + (b === 'R' ? 0.31 : 0)) % 1), late: v.uneven * 1.3 * ((q * 0.38 + (b === 'R' ? 0.5 : 0)) % 1) * ms }); }
+  // each cylinder blows: the hard first burst as the valve opens, then the rest pushed out by the piston. Its hiss goes along
+  const slow = Math.max(0, 1 - (rpm - v.idle) / (v.max * 0.45)), lope = v.lope * slow, burst = Math.min(v.pulse * ms, cyc * 0.17), hump = cyc * 0.2, hard = 0.30 + 0.70 * load; let lp = 0;
+  for (let k = 0; k < turns; k++) for (const c of mate) {
+    const miss = load ? 1 - lope * rnd() : rnd() < 0.10 + lope * 0.5 ? 0.15 : 1 - (0.35 + lope) * rnd(), a = c.amp * hard * miss * (1 + (rnd() - 0.5) * 0.10) * (c.far ? v.two[1] : 1), s0 = (k + c.at) * cyc + c.late + (c.far ? v.two[0] * ms : 0) + (rnd() - 0.5) * cyc * (0.002 + lope * 0.02), L = Math.ceil(hump), up = burst * (0.32 - 0.16 * load);
+    for (let i = 0; i < L; i++) { const p = (i < up ? i / up : Math.exp(-(i - up) / burst * 2.6)) + 0.16 * Math.sin(Math.PI * i / L); lp += ((rnd() * 2 - 1) - lp) * 0.55; re[(Math.floor(s0) + i + N) % N] += a * p * (1 + lp * v.air * (0.7 + 1.1 * load)); }
+    if (v.horn) { const g = v.horn[1] * (0.12 + 0.88 * load) * 0.5 * a, w = 2 * Math.PI * v.horn[0] / sr, o = Math.floor(s0 + cyc * 0.52); for (let i = 0; i < Math.min(cyc, 9 * ms); i++) im[(o + i + N) % N] += g * Math.sin(w * i) * Math.exp(-i / (2.1 * ms)); } // the intake sings after the exhaust has blown; it goes past the pipes
   }
-  // pipes (a delay that sings at its own length, inverted at the open end), then the resonances of the body; twice round so the loop joins up
-  const d = v.pipe.map((t) => ({ b: new Float32Array(Math.max(2, Math.round(t * sr))), i: 0, lp: 0 })), bq = v.body.map(([f, g, q]) => { const w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * q), a0 = 1 + al; return { g, b0: al / a0, a1: -2 * Math.cos(w) / a0, a2: (1 - al) / a0, x1: 0, x2: 0, y1: 0, y2: 0 }; });
-  let dc = 0, sum = 0, was = 0;
-  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i++) {
-    let s = x[i], p = 0;
-    for (const l of d) { const y = l.b[l.i]; l.lp += (y - l.lp) * 0.55; const o = s - l.lp * v.fb; l.b[l.i] = o; l.i = (l.i + 1) % l.b.length; p += o; }
-    p /= d.length; let y = p * 0.5 + s * v.growl * 0.4;
-    for (const q of bq) { const o = q.b0 * (p - q.x2) - q.a1 * q.y1 - q.a2 * q.y2; q.x2 = q.x1; q.x1 = p; q.y2 = q.y1; q.y1 = o; y += o * q.g * 2.2; }
-    dc += (y - dc) * 0.002; { const e = y - was; was = y; y += e * (2.5 + 3 * v.bite) * sr / 32000; } /* brings the bark forward, so it carries on a phone speaker */ y = Math.tanh((y - dc) * (1.1 + load * 0.9)); if (pass) { out[i] = y; sum += y * y; }
-  }
-  const k = 0.24 / Math.sqrt(sum / n + 1e-9); for (let i = 0; i < n; i++) out[i] = Math.max(-0.98, Math.min(0.98, out[i] * k)); // same loudness at every speed; the mixer decides how loud
-  return out;
+  if (v.gear) { const h = Math.round(v.gear[0] * 2 * turns), g = v.gear[1] * (0.25 + 0.75 * load) * Math.min(1, rpm / v.max * 1.6); for (let i = 0; i < N; i++) im[i] += g * (Math.sin(2 * Math.PI * h * i / N) + 0.5 * Math.sin(4 * Math.PI * h * i / N + 1)); }
+  // through the exhaust system and the shape of this car's voice, all at once as spectra. The two inputs share one transform: re is the exhaust, im what goes past it
+  fft(re, im); const S = system(v.pipe), P = new Float64Array(N), Q = new Float64Array(N), top = v.high * (0.42 + 0.58 * load) * (0.72 + 0.28 * Math.min(1, rpm / v.max * 1.4)); let e1 = 0, e2 = 0; const A = [], B = [];
+  for (let i = 0; i <= N / 2; i++) { const j = (N - i) % N, ar = (re[i] + re[j]) / 2, ai = (im[i] - im[j]) / 2, br = (im[i] + im[j]) / 2, bi = (re[j] - re[i]) / 2, f = i * sr / N, tilt = f / 260 / Math.sqrt(1 + (f / 260) ** 2); /* the pressure outside follows the change of flow */ const xr = (ar * S.re[i] - ai * S.im[i]) * tilt, xi = (ar * S.im[i] + ai * S.re[i]) * tilt; e1 += xr * xr + xi * xi; e2 += br * br + bi * bi; A.push(xr, xi); B.push(br, bi); }
+  const mix = v.horn || v.gear ? 0.9 * (v.horn?.[1] || 0) * (0.3 + 0.7 * load) + 2.2 * (v.gear?.[1] || 0) * (0.35 + 0.65 * load) : 0, k2 = e2 > 0 ? mix * Math.sqrt(e1 / e2) : 0;
+  for (let i = 1; i < N / 2; i++) { const f = i * sr / N; let g = 1 / Math.sqrt(1 + (v.low / f) ** 4) / Math.sqrt(1 + (f / top) ** 4); for (const [c, dB, q] of v.eq) { const u = Math.log2(f / c) * q; g *= 10 ** (dB / 20 * Math.exp(-u * u * 1.4)); } const x = (A[2 * i] + B[2 * i] * k2) * g, y = (A[2 * i + 1] + B[2 * i + 1] * k2) * g; P[i] = P[N - i] = x; Q[i] = y; Q[N - i] = -y; }
+  fft(P, Q, true); let sum = 0; for (let i = 0; i < N; i++) sum += P[i] * P[i]; const d = v.dirt * (0.45 + 0.55 * load) / Math.sqrt(sum / N + 1e-12) * 0.27, out = new Float32Array(N); let r2 = 0, hp = 0, was = 0, bk = 0;
+  for (let i = -2000; i < N; i++) { const y = Math.tanh(P[(i + N) % N] * d + 0.12) ; hp = 0.985 * (hp + y - was); was = y; const z = hp + 5 * (hp - bk); /* brings the bark forward, so that deep engines carry on a phone speaker too */ bk = hp; if (i >= 0) { out[i] = z; r2 += z * z; } }
+  const k = 0.24 / Math.sqrt(r2 / N + 1e-9); for (let i = 0; i < N; i++) out[i] = Math.max(-0.98, Math.min(0.98, out[i] * k)); // same loudness at every speed; the mixer decides how loud
+  return { x: out, rpm };
 }
 
 // electric motors: a stack of gear and magnet tones that climb with speed, with a faint shimmer from the inverter
@@ -75,7 +87,7 @@ export function engineLoops(ctx, id) {
   return (cache[id] ||= (async () => {
     const v = VOICES[id] || VOICES.comet, out = [], buf = (d) => { const b = ctx.createBuffer(1, d.length, SR); b.copyToChannel(d, 0); return b; }, rest = () => new Promise((r) => setTimeout(r, 12));
     if (v.ev) { const on = buf(renderMotor(1, SR)); await rest(); out.push({ rpm: 5000, on, off: buf(renderMotor(0, SR)) }); }
-    else for (const rpm of steps(v)) { const on = buf(renderLoop(v, rpm, 1, SR)); await rest(); out.push({ rpm, on, off: buf(renderLoop(v, rpm, 0, SR)) }); await rest(); }
+    else { await pipes(); for (const w of steps(v)) { const on = renderLoop(v, w, 1, SR); await rest(); const off = renderLoop(v, w, 0, SR); out.push({ rpm: on.rpm, on: buf(on.x), off: buf(off.x) }); await rest(); } }
     return out;
   })());
 }

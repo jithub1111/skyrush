@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { KINDS } from './fleet.js';
 import { touch } from './collide.js';
+import { depth } from './skyline.js';
 import * as Land from './land.js';
 const V3 = THREE.Vector3, Q = THREE.Quaternion, UP = new V3(0, 1, 0), ONE = new V3(1, 1, 1), CELL = 20, SIT = 0.6, BASE = 0.55, MASS = 1500;
 const T = { n: new V3(), depth: 0, i: 0, j: 0 }, _a = new V3(), _b = new V3(), _r = new V3(), _v = new V3(), _n = new V3(), _g = new V3(), _q = new Q(), _iq = new Q(), _m = new THREE.Matrix4(), EM = { x: 0.92, y: BASE, top: 0.85 };
@@ -67,7 +68,7 @@ export class Parked {
     const hills = !!Land.at(c.pos.x, c.pos.z), L = KINDS[c.k].h - 0.12; _iq.copy(c.q).invert(); let deep = 0, px = 0, pz = 0;
     for (let i = 0; i < 8; i++) { _r.set(i & 1 ? EM.x : -EM.x, i & 2 ? EM.top : -EM.y, i & 4 ? L : -L).applyQuaternion(c.q); const x = c.pos.x + _r.x, y = c.pos.y + _r.y, z = c.pos.z + _r.z, g = hills ? Land.height(x, z, _g) : (_g.set(0, 1, 0), 0);
       if (y < g) { deep = Math.max(deep, g - y); this.push(c, _g, i & 2 ? 0.5 : 0.75, 0.12, h); }
-      if (y < 0.3 + g || c.pos.y > 1.5) for (const b of this.near(_a.set(x, y, z))) { if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1 || y > b.h) continue; const a = x - b.x0, d = b.x1 - x, e = z - b.z0, f = b.z1 - z, m = Math.min(a, d, e, f); if (m > 1.6) continue; _n.set(m === a ? -1 : m === d ? 1 : 0, 0, m === e ? -1 : m === f && m !== a && m !== d ? 1 : 0); if (_n.x) _n.z = 0; if (Math.abs(_n.x) * m > Math.abs(px)) px = _n.x * m; if (Math.abs(_n.z) * m > Math.abs(pz)) pz = _n.z * m; const J = this.push(c, _n, 0.35, 0.3, h); if (J > 3) { c.at = 0; struck(c, _n, J); } } }
+      if (y < 0.3 + g || c.pos.y > 1.5) for (const b of this.near(_a.set(x, y, z))) { _n.y = 0; const m = depth(b, x, y, z, _n); if (m < 0 || m > 1.6) continue; if (Math.abs(_n.x) * m > Math.abs(px)) px = _n.x * m; if (Math.abs(_n.z) * m > Math.abs(pz)) pz = _n.z * m; const J = this.push(c, _n, 0.35, 0.3, h); if (J > 3) { c.at = 0; struck(c, _n, J); } } }
     c.pos.y += deep * 0.6; c.pos.x += px; c.pos.z += pz; c.w.multiplyScalar(1 - 0.35 * h);
   }
   // the ground or a wall answers at corner _r: bounce e, friction mu. Returns the speed it was met with
@@ -77,7 +78,7 @@ export class Parked {
   give(c, n) { _a.crossVectors(_r, n).applyQuaternion(_iq); return 1 / (1 + _a.x * _a.x / 2.3 + _a.y * _a.y / 2.5 + _a.z * _a.z / 0.55); } // how much of a push goes into speed there, for a car's shape
   kick(c, n, j) { c.vel.addScaledVector(n, j); _a.crossVectors(_r, n).applyQuaternion(_iq).multiplyScalar(j); _a.x /= 2.3; _a.y /= 2.5; _a.z /= 0.55; c.w.add(_a.applyQuaternion(c.q)); }
   // keeps a car of the moving traffic out of the buildings after a crash
-  wall(c) { for (const e of [1.6, -1.6]) { const x = c.pos.x + c.f.x * e, z = c.pos.z + c.f.z * e, y = c.pos.y; for (const b of this.near(_a.set(x, y, z))) if (x > b.x0 - 0.7 && x < b.x1 + 0.7 && z > b.z0 - 0.7 && z < b.z1 + 0.7 && y < b.h) { const a = x - b.x0, d = b.x1 - x, f = z - b.z0, g = b.z1 - z, m = Math.min(a, d, f, g), nx = m === a ? -1 : m === d ? 1 : 0, nz = nx ? 0 : m === f ? -1 : 1, vn = c.vel.x * nx + c.vel.z * nz; c.x += nx * (m + 0.7); c.z += nz * (m + 0.7); if (vn < 0) { c.vel.x -= nx * vn * 1.3; c.vel.z -= nz * vn * 1.3; } return true; } } return false; }
+  wall(c) { for (const e of [2.2, -2.2]) { const x = c.pos.x + c.f.x * e, z = c.pos.z + c.f.z * e, y = Math.max(0.1, c.pos.y); for (const b of this.near(_a.set(x, y, z))) { const m = depth(b, x, y, z, _n); if (m < 0) continue; const vn = c.vel.x * _n.x + c.vel.z * _n.z; c.x += _n.x * m; c.z += _n.z * m; if (vn < 0) { c.vel.x -= _n.x * vn * 1.3; c.vel.z -= _n.z * vn * 1.3; } return true; } } return false; }
   // for the rewind and the replay: what lies about at this moment
   save() { const l = this.loose.map((c) => ({ c, p: c.pos.toArray(), q: c.q.toArray(), v: c.vel.toArray(), w: c.w.toArray(), d: c.dent, r: c.rest, a: c.alarm, t: c.t })); l.toJSON = () => []; /* not kept when the app is closed */ return l; }
   load(l) { if (!l || !l.length && !this.loose.length) return; const has = new Set(l.map((o) => o.c)); for (const c of this.loose) if (!has.has(c)) this.home(c); this.loose = this.loose.filter((c) => c.loose);

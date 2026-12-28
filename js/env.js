@@ -7,15 +7,15 @@ import * as THREE from 'three';
 const dirOf = (el, az) => { el *= Math.PI / 180; az *= Math.PI / 180; return new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); };
 // sky: file, HDR range it was encoded with, tint. sun: elevation, azimuth (+z = 0, +x = 90), colour, strength.
 export const SKIES = {
-  day: { name: 'Day', file: 'day', range: 3, tint: [1, 1, 1], el: 45, az: 205, sun: '#ffecd0', sunI: 5.4, env: 1.0, ground: [0.23, 0.22, 0.2],
+  day: { name: 'Day', file: 'day', range: 4.2, tint: [1, 1, 1], el: 47.86, az: 205, sun: '#ffecd0', sunI: 5.4, env: 1.0, ground: [0.23, 0.22, 0.2],
     haze: [0.42, 0.56, 0.74], hazeSun: [0.75, 0.74, 0.68], density: 0.00006, night: 0, exposure: 0.84, disk: 60, wet: 0, rain: 0, bloom: 0.16, shafts: 0.25, lift: [0.0, 0.0, 0.004], gain: [1.02, 1.0, 0.97] },
-  dawn: { name: 'Dawn', file: 'set', range: 4.2, tint: [1.06, 0.88, 1.12], el: 9, az: 20, sun: '#ffc2a0', sunI: 4.6, env: 1.35, ground: [0.1, 0.1, 0.12],
-    haze: [0.46, 0.49, 0.62], hazeSun: [1.55, 1.02, 0.80], density: 0.00034, night: 0.42, exposure: 0.96, disk: 16, wet: 0.45, rain: 0, bloom: 0.24, shafts: 0.3, sat: 1.22, con: 0.44, lift: [0.0, 0.004, 0.016], gain: [1.0, 0.99, 1.0] },
-  sunset: { name: 'Sunset', file: 'set', range: 5, tint: [1.0, 0.98, 1.06], el: 9, az: 20, sun: '#ffa65c', sunI: 6.4, env: 1.3, ground: [0.12, 0.1, 0.1],
-    haze: [0.44, 0.4, 0.42], hazeSun: [2.0, 1.02, 0.42], density: 0.00008, night: 0.3, exposure: 0.92, disk: 22, wet: 0.7, rain: 0, bloom: 0.20, shafts: 0.28, sat: 1.3, con: 0.5, lift: [0.0, 0.0, 0.012], gain: [1.05, 0.99, 0.93] },
-  night: { name: 'Night', file: 'nt', range: 0.8, tint: [0.75, 0.95, 1.5], el: 32, az: 20, sun: '#9fbcff', sunI: 0.34, env: 3.2, ground: [0.02, 0.018, 0.018],
+  dawn: { name: 'Dawn', file: 'dawn', range: 3, tint: [1.1, 1.1, 1.1], el: 9, az: 20, sun: '#ffc2a0', sunI: 4.6, env: 1.35, ground: [0.1, 0.1, 0.12],
+    haze: [0.46, 0.49, 0.62], hazeSun: [1.55, 1.02, 0.80], density: 0.00034, night: 0.42, exposure: 0.96, disk: 0, wet: 0.45, rain: 0, bloom: 0.24, shafts: 0.3, sat: 1.22, con: 0.44, lift: [0.0, 0.004, 0.016], gain: [1.0, 0.99, 1.0] },
+  sunset: { name: 'Sunset', file: 'set', range: 5, tint: [1, 1, 1], el: 9, az: 20, sun: '#ffa65c', sunI: 6.4, env: 1.3, ground: [0.12, 0.1, 0.1],
+    haze: [0.44, 0.4, 0.42], hazeSun: [2.0, 1.02, 0.42], density: 0.00008, night: 0.3, exposure: 0.92, disk: 0, wet: 0.7, rain: 0, bloom: 0.20, shafts: 0.28, sat: 1.3, con: 0.5, lift: [0.0, 0.0, 0.012], gain: [1.05, 0.99, 0.93] },
+  night: { name: 'Night', file: 'nt', range: 0.7, gam: 3, tint: [1, 1, 1], el: 47.86, az: 20, sun: '#9fbcff', sunI: 0.34, env: 3.2, ground: [0.02, 0.018, 0.018],
     haze: [0.052, 0.046, 0.092], hazeSun: [0.085, 0.055, 0.11], density: 0.00026, night: 1, exposure: 1.32, disk: 0, glow: [0.105, 0.060, 0.115], wet: 1, rain: 1, bloom: 0.34, shafts: 0, sat: 1.16, con: 0.36, lift: [0.0, 0.004, 0.014], gain: [1.03, 0.99, 1.0] },
-  storm: { name: 'Storm', file: 'nt', range: 1.0, tint: [0.62, 0.98, 1.30], el: 48, az: 20, sun: '#a9c4ff', sunI: 0.30, env: 3.0, ground: [0.016, 0.02, 0.022],
+  storm: { name: 'Storm', file: 'storm', range: 0.35, gam: 3, tint: [1, 1, 1], el: 48, az: 20, sun: '#a9c4ff', sunI: 0.30, env: 3.0, ground: [0.016, 0.02, 0.022],
     haze: [0.034, 0.050, 0.066], hazeSun: [0.045, 0.062, 0.080], density: 0.00072, night: 1, exposure: 1.34, disk: 0, glow: [0.050, 0.085, 0.105], wet: 1, rain: 2, storm: 1, bloom: 0.36, shafts: 0, sat: 1.12, con: 0.40, lift: [0.0, 0.006, 0.012], gain: [0.98, 1.0, 1.03] },
 };
 
@@ -155,19 +155,20 @@ C.lights_fragment_begin = C.lights_fragment_begin.replace('IncidentLight directL
 		#endif`);
 
 // ---------- sky dome ----------
-const skyFrag = `uniform sampler2D map; uniform float range, disk, ground; uniform vec3 tint, uSunDir, uHaze, uHazeSun, gcol, suncol, glow; varying vec3 vD;
+const skyFrag = `uniform sampler2D map; uniform float range, disk, ground, gam; uniform vec3 tint, uSunDir, uHaze, uHazeSun, gcol, suncol, glow; varying vec3 vD;
   void main() { vec3 d = normalize(vD); float el = asin(clamp(d.y, -1.0, 1.0)); float s = max(dot(d, uSunDir), 0.0);
     vec2 uv = vec2(atan(d.x, d.z) / 6.2831853 + 0.5, sqrt(max(el, 0.0) / 1.5707963)); uv.y = clamp(uv.y, 0.002, 0.998);
-    vec3 c = pow(texture2D(map, uv).rgb, vec3(2.2)) * range * tint;
+    vec3 c = pow(texture2D(map, uv).rgb, vec3(gam)) * range * tint;
     vec3 hz = mix(uHaze, uHazeSun, pow(s, 6.0) * 0.8 + pow(s, 48.0) * 0.2);
     c = mix(c, hz, smoothstep(0.045, 0.0, el) * 0.92);
     if (ground > 0.5) { c = mix(c, vec3(dot(c, vec3(0.25, 0.6, 0.15))), 0.42) * vec3(1.03, 1.0, 0.96); c = mix(c, gcol, smoothstep(0.0, -0.08, el)); }
     c += glow * (exp(-max(el, 0.0) * 8.0) * (0.65 + 0.35 * sin(atan(d.x, d.z) * 3.0 + 1.0)) + 0.05) * step(0.0, el + 0.02); // city light on the low cloud
     if (disk > 0.0 && ground < 0.5) c += suncol * (disk * smoothstep(0.99990, 0.99996, dot(d, uSunDir)) + 0.9 * pow(s, 900.0) + 0.22 * pow(s, 90.0));
+    c += c * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) * 0.02; // no steps in clear air
     gl_FragColor = vec4(c, 1.0); }`;
 function skyMesh(ground) {
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: !ground, fog: false, toneMapped: false,
-    uniforms: { map: { value: null }, range: { value: 1 }, disk: { value: 0 }, ground: { value: ground ? 1 : 0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, gcol: { value: new THREE.Vector3() }, suncol: { value: new THREE.Color() }, glow: { value: new THREE.Vector3() }, uSunDir: U.sunDir, uHaze: U.haze, uHazeSun: U.hazeSun },
+    uniforms: { map: { value: null }, range: { value: 1 }, gam: { value: 2.2 }, disk: { value: 0 }, ground: { value: ground ? 1 : 0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, gcol: { value: new THREE.Vector3() }, suncol: { value: new THREE.Color() }, glow: { value: new THREE.Vector3() }, uSunDir: U.sunDir, uHaze: U.haze, uHazeSun: U.hazeSun },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.0); gl_Position = p.xyww; gl_Position.z = p.w * 0.999999; }', fragmentShader: skyFrag });
   const me = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 32), m); me.frustumCulled = false; me.renderOrder = ground ? 0 : 1; return me;
 }
@@ -208,11 +209,13 @@ export class Environment {
     this.sun.copy(dirOf(p.el, p.az)); U.sunDir.value.set(this.sun.toArray()); U.haze.value.set(p.haze); U.hazeSun.value.set(p.hazeSun);
     U.fogP.value[0] = p.density; U.fogP.value[2] = p.night; U.fx.value[0] = p.wet; U.fx.value[1] = p.rain; this.exposure = p.exposure;
     this.near.color.set(p.sun); this.near.intensity = p.sunI; this.scene.environmentIntensity = p.env;
-    for (const m of [this.dome, this.envDome]) { const u = m.material.uniforms; u.range.value = p.range; u.disk.value = p.disk; u.tint.value.fromArray(p.tint); u.gcol.value.fromArray(p.ground); u.glow.value.fromArray(p.glow || [0, 0, 0]).multiplyScalar(m === this.dome ? 1 : 0.12); u.suncol.value.set(p.sun); } this.flash = 0;
+    for (const m of [this.dome, this.envDome]) { const u = m.material.uniforms; u.range.value = p.range; u.gam.value = p.gam || 2.2; u.disk.value = p.disk; u.tint.value.fromArray(p.tint); u.gcol.value.fromArray(p.ground); u.glow.value.fromArray(p.glow || [0, 0, 0]).multiplyScalar(m === this.dome ? 1 : 0.12); u.suncol.value.set(p.sun); } this.flash = 0;
     this.aimFar();
     const apply = (t) => { if (this.key !== key) return; this.dome.material.uniforms.map.value = this.envDome.material.uniforms.map.value = t; this.buildEnv(key); this.onReady?.(); };
-    if (this.tex[key]) apply(this.tex[key]);
-    else new THREE.TextureLoader().load(`./textures/sky/${p.file}.jpg`, (t) => { t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; this.tex[key] = t; apply(t); });
+    if (this.tex[key]) return apply(this.tex[key]);
+    // 8192 dots all round where the graphics chip can take it, fewer on phones; only the sky in use and the one before stay in memory
+    const max = this.renderer.capabilities.maxTextureSize, W = matchMedia('(pointer:coarse)').matches ? Math.min(6144, max) : Math.min(8192, max); fetch(`./textures/sky/${p.file}.webp`).then((r) => { if (!r.ok) throw new Error('sky ' + r.status); return r.blob(); }).then((b) => window.createImageBitmap(b, { imageOrientation: 'flipY', colorSpaceConversion: 'none', ...(W < 8192 ? { resizeWidth: W, resizeHeight: W / 4, resizeQuality: 'high' } : {}) })).then((i) => {
+      const t = new THREE.Texture(i); t.flipY = false; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; t.onUpdate = () => { i.close(); t.onUpdate = null; }; for (const k in this.tex) if (this.tex[k] !== this.dome.material.uniforms.map.value) { this.tex[k].dispose(); delete this.tex[k]; } this.tex[key] = t; apply(t); }).catch((e) => console.warn('sky', e.message));
   }
   buildEnv(key) {
     if (!this.envs[key]) this.envs[key] = even(this.pmrem.fromScene(this.envScene, 0, 0.1, 1000)).texture;
