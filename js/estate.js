@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { model } from './unpack.js';
 import { noiseTex } from './citymats.js';
+import { Garden } from './garden.js';
 
 const DIR = './models/homes/', PHONE = matchMedia('(pointer:coarse)').matches;
 // at: the block of the city, side: which way the gate looks (quarter turns, 0 is z up), look: how it is furnished until you change it
@@ -27,7 +28,7 @@ const MATS = { // colour, roughness, metalness, picture, metres it spans, bumps
   claytile: ['#ffffff', 0.82, 0, 'claytile', 3.0, 1], shingle: ['#ffffff', 0.9, 0, 'shingle', 2.0, 1], thatch: ['#ffffff', 0.98, 0, 'thatch', 2.4, 1], herring: ['#ffffff', 0.7, 0, 'herring', 2.2, 1], cobble: ['#ffffff', 0.72, 0, 'cobble', 1.9, 1],
   flag: ['#ffffff', 0.75, 0, 'flag', 3.2, 1], terra: ['#ffffff', 0.6, 0, 'terra', 2.4, 1], gravel: ['#ffffff', 0.95, 0, 'gravel', 1.7, 1], sand: ['#ffffff', 1, 0, 'sand', 4, 1], grass: ['#ffffff', 1, 0, 'grass', 3, 1],
   boards: ['#ffffff', 0.75, 0, 'boards', 1.5, 1], siding: ['#ffffff', 0.7, 0, 'siding', 1.6, 1], deck: ['#ffffff', 0.75, 0, 'deck', 1.1, 1], bamboo: ['#ffffff', 0.6, 0, 'bamboo', 1.2, 1], ivy: ['#ffffff', 0.55, 0, 'ivy', 1.6, 1],
-  hedge: ['#ffffff', 0.6, 0, '../../house/tex/leaves', 1.5, 1], pool: ['#ffffff', 0.4, 0, '../../house/tex/mosaic', 1.6, 0], pale: ['#ffffff', 0.6, 0, 'pale', 1.6, 1], pavers: ['#ffffff', 0.5, 0, '../../house/tex/pavers', 4.8, 1], setts: ['#ffffff', 0.55, 0, '../../house/tex/setts', 2.4, 1],
+  hedge: ['#d8e8c8', 0.6, 0, '../../house/tex/leaves', 1.5, 1], pool: ['#ffffff', 0.4, 0, '../../house/tex/mosaic', 1.6, 0], pale: ['#ffffff', 0.6, 0, 'pale', 1.6, 1], pavers: ['#ffffff', 0.5, 0, '../../house/tex/pavers', 4.8, 1], setts: ['#ffffff', 0.55, 0, '../../house/tex/setts', 2.4, 1],
   oak: ['#ffffff', 0.5, 0, '../../house/tex/oak', 1.6, 0], walnut: ['#ffffff', 0.45, 0, '../../house/tex/walnut', 1.8, 0], travertine: ['#ffffff', 0.5, 0, '../../house/tex/travertine', 2.4, 0], white: ['#efece4', 0.5, 0], trim: ['#d3c8b2', 0.85, 0],
   stucco: ['#e8e2d6', 0.95, 0], cream: ['#e3cfa6', 0.95, 0], dark: ['#1c1d20', 0.45, 0.5], iron: ['#101012', 0.42, 0.7], brass: ['#d8ab66', 0.28, 1],
   door: ['#18342c', 0.35, 0], red: ['#7c1f1c', 0.4, 0], sea: ['#5c8c9c', 0.55, 0], bark: ['#ffffff', 1, 0, 'trunk', 1.0, 1], moss: ['#ffffff', 1, 0, 'moss', 3.5, 1],
@@ -36,6 +37,7 @@ const MATS = { // colour, roughness, metalness, picture, metres it spans, bumps
   fall: ['#dff2f6', 0.2, 0], glass: ['#ffffff', 0.02, 0], water: ['#ffffff', 0.02, 0], pane: ['#ffcf98', 0.05, 0], lamp: ['#fff0dd', 0.5, 0],
   lampwarm: ['#ffc78a', 0.5, 0], shade: ['#ffdcae', 0.5, 0], fire: ['#ff8a30', 0.5, 0],
 };const LEAF = /^(leaf|fern|bloom\d|canvas|island_tree_01_leaves)$/, WET = /^(herring|cobble|flag|terra|pavers|setts|deck|travertine)$/, DAMP = /^(sand|gravel|soil|moss|conc|shingle|slate|pantile|claytile)$/, THIN = /^(bloom\d|cushion|brass|lamp|lampwarm|shade|fern|glass|water|fall|fire|soil|pane|canvas)$/, LAMPS = { lamp: ['#fff0dd', 6], lampwarm: ['#ffc78a', 3.4], shade: ['#ffdcae', 1.6], fire: ['#ff8a30', 5] };
+const PLASTER = /^(stucco|cream|white|trim|conc)$/, _p = new THREE.Vector3();
 const lin = (c, k = 1) => new THREE.Color(c).multiplyScalar(k);
 const COMMON = /* glsl */`uniform sampler2D uSky, uW; uniform float uLamp; uniform float uT;
 float hh(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
@@ -48,7 +50,7 @@ vec3 room(vec2 q, vec3 d, float lit, float px) {
   vec3 wall = h1 < 0.3 ? vec3(0.36, 0.42, 0.40) : h1 < 0.65 ? vec3(0.70, 0.64, 0.55) : vec3(0.52, 0.38, 0.28), c; float tx = (d.x > 0.0 ? W + mx - q.x : -mx - q.x) / d.x, ty = (d.y > 0.0 ? ce - q.y : fl - q.y) / d.y, tz = D / d.z, t = min(min(tx, ty), tz); vec3 p = vec3(q, 0.0) + d * t;
   float lx = W * (0.15 + 0.7 * h3), zf = D * 0.62; vec3 L = vec3(lx, fl + 1.55, zf); float fine = clamp(0.03 / px, 0.0, 1.0);
   float up = 0.0; for (int i = 0; i < 2; i++) { vec3 l = vec3(W * (0.25 + 0.5 * float(i)), ce - 0.25, D * 0.5) - p; up += 1.6 / (1.4 + dot(l, l)); }
-  if (t == tz) { c = wall; vec2 a = p.xy - vec2(W * (0.35 + 0.3 * h2), fl + 1.62), b = vec2(0.55 + 0.5 * h3, 0.42); float e = rbox(a, b, 0.0); if (e < 0.0) c = e > -0.05 ? vec3(0.08, 0.06, 0.05) : mix(mix(vec3(0.75, 0.70, 0.62), 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.6) + h3 + a.x * 0.4)), 0.55), vec3(0.12, 0.16, 0.2), smoothstep(-0.05, 0.05, a.y + 0.15 * sin(a.x * 5.0 + s))); c = mix(c, vec3(0.75), step(p.y - fl, 0.12)); }
+  if (t == tz) { c = wall; vec2 a = p.xy - vec2(W * (0.35 + 0.3 * h2), fl + 1.62), b = vec2(0.55 + 0.5 * h3, 0.42); float e = rbox(a, b, 0.0); if (e < 0.0) c = e > -0.05 ? vec3(0.08, 0.06, 0.05) : mix(mix(vec3(0.75, 0.70, 0.62), 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.6) + h3 + a.x * 0.4)), 0.55), vec3(0.12, 0.16, 0.2), smoothstep(-0.05, 0.05, a.y + 0.15 * sin(a.x * 5.0 + s))) * 0.45; c = mix(c, vec3(0.75), step(p.y - fl, 0.12)); }
   else if (t == ty) { if (d.y < 0.0) { float b = floor(p.x / 0.18); c = vec3(0.32, 0.19, 0.10) * (0.75 + 0.5 * hh(b + 17.0 * floor(p.z / 1.6 + hh(b)))); c = mix(c, vec3(0.45, 0.40, 0.36) * (0.8 + 0.2 * h1), 1.0 - smoothstep(0.0, 0.02, rbox(p.xz - vec2(W * 0.5, D * 0.5), vec2(1.3, 0.9), 0.05))); } else c = vec3(0.78, 0.74, 0.68) + 2.2 * smoothstep(0.09, 0.07, min(length(p.xz - vec2(W * 0.25, D * 0.5)), length(p.xz - vec2(W * 0.75, D * 0.5)))); }
   else { c = wall * 0.86; if (abs(p.z - D * 0.55) < 0.45 && p.y - fl < 2.1) c = vec3(0.24, 0.15, 0.09); }
   float dl = dot(L - p, L - p); vec3 lum = vec3(1.0, 0.86, 0.68) * (0.16 + up + 0.75 / (0.5 + dl)); c *= lum;
@@ -69,7 +71,7 @@ const FIRE = { vs: 'attribute vec4 i; varying vec2 u; varying float s; void main
 export class Estates {
   // x: { scene, renderer, camera, city, owned(id), homeId(), shadows() }
   constructor(x) {
-    this.x = x; this.on = false; this.t = 0; this.live = {}; this.pics = {}; this.queue = []; this.uT = { value: 0 }; this.uLamp = { value: 1 }; this.uK = { value: 1 }; this.plans = null; this.solids = []; this.lots = {};
+    this.x = x; this.on = false; this.t = 0; this.live = {}; this.pics = {}; this.queue = []; this.uT = { value: 0 }; this.uLamp = { value: 1 }; this.uK = { value: 1 }; this.plans = null; this.solids = []; this.lots = {}; this.garden = new Garden({ renderer: x.renderer, uT: this.uT, uLamp: this.uLamp });
     for (const h of HOMES) { const g = new THREE.Group(); g.position.set(h.cx, -0.025, h.cz); g.rotation.y = h.yaw; g.visible = false; g.updateMatrixWorld(); x.scene.add(g); this.lots[h.id] = { h, g, state: 0, open: 0, door: 0, wall: { x0: 0, x1: 0, z0: 0, z1: 0, h: 3 } }; }
   }
   prepare() { return (this.job ||= fetch(DIR + 'plans.json').then((r) => { if (!r.ok) throw new Error('plans ' + r.status); return r.json(); }).then((p) => { this.plans = p; this.makeSolids(); return p; }).catch((e) => { this.job = null; console.warn('houses', e.message); })); }
@@ -93,11 +95,11 @@ export class Estates {
     Promise.all([this.prepare(), model(`${DIR}${l.h.id}.json`), this.light(l, 'lamp'), this.light(l, 'sky')]).then(([plans, g, lamp, sky]) => {
       if (old()) { lamp.dispose(); sky.dispose(); g.scene.traverse((o) => o.geometry?.dispose()); return; } l.lamp = lamp; l.sky = sky; l.plan = plans[l.h.id]; l.mats = {}; const list = []; g.scene.traverse((o) => { if (o.isMesh) list.push(o); });
       l.nodes = {}; const [a, b] = l.plan.marks.gate, piv = { gateL: a, gateR: b }; const ready = []; for (const o of list) this.queue.push(() => { if (old()) return; const [node, name] = (o.userData.name || o.name).split('|'); const n = (l.nodes[node] ||= new THREE.Group()), q = piv[node]; if (!n.parent) { l.g.add(n); if (q) n.position.set(...q); } if (q) o.position.set(-q[0], -q[1], -q[2]); else o.position.set(0, 0, 0); if (name === 'pane') this.windows(o.geometry); o.material = this.surface(l, name); o.castShadow = !THIN.test(name); o.receiveShadow = !o.material.transparent; if (o.material.transparent) o.renderOrder = name === 'water' ? 3 : 4; o.visible = false; ready.push(o); n.add(o); });
-      this.queue.push(() => { if (old()) return; this.extras(l); l.g.traverse((o) => { o.updateMatrix(); }); l.g.updateMatrixWorld(true); l.state = 2; const go = () => { if (old()) return; l.state = 3; for (const o of ready) this.queue.push(() => { o.visible = true; }); this.queue.push(() => { if (!old()) this.x.shadows(); }); }; const R = this.x.renderer; for (const o of ready) o.visible = true; const vis = l.g.visible; l.g.visible = true; const p = R.compileAsync ? R.compileAsync(l.g, this.x.camera, this.x.scene) : Promise.resolve(R.compile(l.g, this.x.camera, this.x.scene)); l.g.visible = vis; for (const o of ready) o.visible = false; Promise.all([p, ...Object.values(this.pics).map((q) => q.job)]).then(go, go); });
+      this.queue.push(() => { if (old()) return; this.extras(l); l.g.traverse((o) => { o.updateMatrix(); }); l.g.updateMatrixWorld(true); l.state = 2; const go = () => { if (old()) return; l.state = 3; for (const o of ready) this.queue.push(() => { o.visible = true; }); this.queue.push(() => { if (!old()) this.x.shadows(); }); }; const R = this.x.renderer; for (const o of ready) o.visible = true; const vis = l.g.visible; l.g.visible = true; const p = R.compileAsync ? R.compileAsync(l.g, this.x.camera, this.x.scene) : Promise.resolve(R.compile(l.g, this.x.camera, this.x.scene)); l.g.visible = vis; for (const o of ready) o.visible = false; this.queue.push(() => { if (!old()) this.garden.plant(l); }); Promise.all([p, ...Object.values(this.pics).map((q) => q.job)]).then(go, go); });
     }).catch((e) => { if (!old()) { l.state = -1; l.wait = this.t + 12; } console.warn('house', e.message); });
   }
   drop(l) {
-    l.key = null; if (!l.state) return; l.state = 0; l.g.traverse((o) => { if (o !== l.g) { o.geometry?.dispose(); if (o.userData.own) o.material.dispose(); } }); l.g.clear(); for (const m of Object.values(l.mats || {})) m.dispose(); l.lamp?.dispose(); l.sky?.dispose(); l.lamp = l.sky = l.mats = l.nodes = null; l.sign = null;
+    l.key = null; if (!l.state) return; l.state = 0; this.garden.drop(l); l.g.traverse((o) => { if (o !== l.g) { o.geometry?.dispose(); if (o.userData.own) o.material.dispose(); } }); l.g.clear(); for (const m of Object.values(l.mats || {})) m.dispose(); l.lamp?.dispose(); l.sky?.dispose(); l.lamp = l.sky = l.mats = l.nodes = null; l.sign = null;
     if (!Object.values(this.lots).some((q) => q.state)) { for (const p of Object.values(this.pics)) { p.t.image?.close?.(); p.t.dispose(); } this.pics = {}; }
   }
 
@@ -113,7 +115,7 @@ export class Estates {
     const tree = /^island_tree/.test(name), [col, rough, metal, pic, span, bump] = MATS[name] || ['#ffffff', 0.8, 0]; const m = new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: metal, vertexColors: true }); m.name = name; if (name === 'darkstone') m.color.setScalar(1.45); m.lightMap = l.lamp; m.lightMapIntensity = 0;
    
     if (tree) { m.map = this.pic('../../house/tex/' + name + '_d'); if (name === 'island_tree_01') m.normalMap = this.pic('../../house/tex/island_tree_01_n', { linear: 1 }); m.roughness = 0.75; } else if (pic) { m.map = this.pic(pic); if (bump) m.normalMap = this.pic(pic + '_n', { linear: 1 }); }
-    if (LEAF.test(name)) m.side = THREE.DoubleSide; const water = name === 'water', glass = name === 'glass', pane = name === 'pane', pool = name === 'pool', wet = WET.test(name) ? 2 : DAMP.test(name) ? 1 : 0, leaf = LEAF.test(name) || name === 'hedge' || name === 'ivy';
+    if (LEAF.test(name) || name === 'rock') m.side = THREE.DoubleSide; const water = name === 'water', glass = name === 'glass', pane = name === 'pane', pool = name === 'pool', wet = WET.test(name) ? 2 : DAMP.test(name) ? 1 : 0, leaf = LEAF.test(name) || name === 'hedge' || name === 'ivy';
     if (water || glass) { m.blending = THREE.AdditiveBlending; m.transparent = true; m.depthWrite = false; m.color.set('#000'); m.roughness = water ? 0.05 : 0.02; m.side = THREE.DoubleSide; } if (pane) { m.color.set('#050608'); m.roughness = 0.03; }
     const R = l.plan.light.lamp, K = pic && !tree ? 1 / span : 1;
     m.onBeforeCompile = (sh) => {
@@ -123,10 +125,16 @@ export class Estates {
       let F = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uR;\n' + COMMON + (pane ? ROOM : ''));
       F = F.replace('#include <color_fragment>', `diffuseColor.rgb *= ${pane ? '1.0' : 'vColor.r'}; float eSky = texture2D(uSky, vLightMapUv).r; eSky *= eSky; vec3 eW = vFogW + cameraPosition; float eWet = 0.0;
         ${name === 'fern' ? '{ float a = texture2D(uW, eW.xz * 0.9 + eW.y * 0.7).g, b = texture2D(uW, eW.xz * 0.11 + eW.y * 0.2).r; diffuseColor.rgb *= mix(vec3(0.62, 0.70, 0.7), vec3(1.45, 1.22, 0.9), a * 0.6 + b * 0.4); }' : ''}
+        ${name === 'leaf' ? '{ float a = texture2D(uW, eW.xz * 0.55 + eW.y * 0.4).g, b = texture2D(uW, eW.xz * 0.07 + eW.y * 0.11).r; diffuseColor.rgb *= mix(vec3(0.60, 0.72, 0.62), vec3(1.5, 1.28, 0.8), a * 0.45 + b * 0.55); }' : ''}
         ${pic && !leaf ? `{ float a = texture2D(uW, eW.xz * 0.061 + eW.y * 0.047).g, b = texture2D(uW, eW.xz * 0.0137 + eW.yy * 0.021).r; diffuseColor.rgb *= 0.80 + 0.26 * a + 0.16 * b; }` : ''}
+        ${name === 'grass' ? '{ float a = texture2D(uW, eW.xz * 0.021 + 0.3).r, b = texture2D(uW, eW.xz * 0.35).g, d = length(vFogW); diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.80) * vec3(1.10, 0.98, 0.95); diffuseColor.rgb *= 0.74 + 0.52 * b; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.55, 1.22, 0.85), smoothstep(0.55, 0.85, a * 0.75 + b * 0.35) * 0.6); }' : ''}
+        ${name === 'terra' ? 'diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.62) * vec3(1.02, 1.05, 1.05);' : ''}
+        ${PLASTER.test(name) ? `vec3 pN = inverseTransformDirection(normalize(vNormal), viewMatrix); vec2 pU = abs(pN.y) > 0.7 ? eW.xz : vec2(abs(pN.x) > abs(pN.z) ? eW.z : eW.x, eW.y); float pH = 0.0; if (abs(pN.y) < 0.7) { float s = texture2D(uW, vec2(pU.x * 0.31, pU.y * 0.035)).g, s2 = texture2D(uW, vec2(pU.x * 1.1 + 0.4, pU.y * 0.06)).r, m = texture2D(uW, pU * 0.12).b; diffuseColor.rgb *= 1.0 - ${name === 'trim' || name === 'white' ? '0.16' : '0.24'} * smoothstep(0.52, 0.80, s * 0.65 + s2 * 0.4) - 0.10 * (m - 0.4); float base = smoothstep(0.75, 0.0, eW.y + 0.5 * (s2 - 0.5)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.54, 0.44), base * 0.6); }
+          { float fine = 1.0 - smoothstep(0.004, 0.022, length(fwidth(pU))); pH = (texture2D(uW, pU * 0.55).g * 0.7 + texture2D(uW, pU * 1.9).r * 0.35 + texture2D(uW, pU * 5.3).g * 0.16 * fine) * ${name === 'white' ? '0.35' : '1.0'}; diffuseColor.rgb *= 0.93 + 0.14 * (pH - 0.1) ; }` : ''}
         ${wet ? `if (uFx.x > 0.01) { float up = smoothstep(0.35, 0.95, abs(inverseTransformDirection(normalize(vNormal), viewMatrix).y)) * smoothstep(0.18, 0.5, eSky), pud = smoothstep(0.42, 0.62, texture2D(uW, eW.xz / 23.0).b * 0.7 + texture2D(uW, eW.xz / 5.1).g * 0.35); eWet = uFx.x * up * ${wet === 2 ? 'mix(0.55, 1.0, pud)' : '0.4'}; diffuseColor.rgb *= 1.0 - 0.42 * eWet; }` : ''}`)
         .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(roughness, ${wet === 2 ? '0.16' : '0.5'}, eWet);`);
       if (water) F = F.replace('#include <normal_fragment_maps>', '{ vec2 q = eW.xz; vec2 g = vec2(0.0); for (int i = 0; i < 5; i++) { float a = float(i) * 2.4 + 0.4, f = 2.6 + float(i) * 2.3; vec2 d = vec2(cos(a), sin(a)); g += d * cos(dot(q, d) * f * 2.0 + uT * (0.8 + f * 0.35) + a) * 0.0085; } normal = normalize((viewMatrix * vec4(-g.x, 1.0, -g.y, 0.0)).xyz); }');
+      else if (PLASTER.test(name)) F = F.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), a = cross(sy, normal), b = cross(normal, sx); float det = dot(sx, a) * faceDirection, k = 0.011 * (1.0 - smoothstep(0.01, 0.06, length(fwidth(pU)))); vec3 g = sign(det) * (dFdx(pH) * a + dFdy(pH) * b); normal = normalize(abs(det) * normal - k * g); }');
       else if (wet === 2) F = F.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(mix(normal, normalize(vNormal), 0.6 * eWet));');
       F = F.replace('#include <aomap_fragment>', `${water || glass ? '' : `{ float o = min(1.0, eSky * mix(1.0, 0.9, vColor.g) / (0.52 + 0.48 * max(0.0, inverseTransformDirection(normalize(vNormal) * faceDirection, viewMatrix).y))); reflectedLight.indirectDiffuse *= 0.16 + 0.84 * o; reflectedLight.indirectSpecular *= 0.08 + 0.92 * smoothstep(0.05, 0.7, o); }`}
         ${leaf && !/hedge|ivy/.test(name) ? '#if NUM_DIR_LIGHTS > 0\n reflectedLight.directDiffuse += sunLit * diffuseColor.rgb * vec3(1.15, 1.2, 0.42) * 0.20 * (0.25 + max(0.0, -dot(normal, directionalLights[0].direction)));\n#endif' : ''}
@@ -136,12 +144,13 @@ export class Estates {
           else { float q = dot(e, vec3(0.333)); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), a = cross(sy, gn), b = cross(gn, sx); float det = dot(sx, a); vec3 g = sign(det) * (dFdx(q) * a + dFdy(q) * b) / max(abs(det), 1e-7) / (q + 0.02); float m = length(g); g *= min(1.6, m * 1.5) / max(m, 1e-5); vec3 L = normalize(gn + g); e *= clamp(dot(wn, L) / max(0.35, dot(gn, L)), 0.0, 1.9); }
           ${pool ? '{ vec2 q = eW.xz * 3.4; q += 0.75 * sin(q.yx * 0.83 + uT * vec2(0.7, -0.6)); q += 0.45 * sin(q.yx * 1.9 + uT * vec2(-0.9, 0.8) + 1.7); vec2 r = mat2(0.8, 0.6, -0.6, 0.8) * q * 1.37 + uT * 0.12; float a = 1.0 - abs(sin(q.x) * sin(q.y)), b = 1.0 - abs(sin(r.x) * sin(r.y)), c = pow(a * b, 5.0) * 1.7; e *= 0.8 + 1.5 * c; }' : ''}
           e *= uLamp / (1.0 + 0.5 * max(e.r, e.g)); reflectedLight.indirectDiffuse += e * diffuseColor.rgb * (1.0 - metalnessFactor); reflectedLight.indirectSpecular += e * material.specularColor * 0.6 * (1.0 - roughnessFactor); }`}
-        ${pool ? 'reflectedLight.indirectDiffuse *= exp(-max(-0.14 - eW.y, 0.0) * vec3(0.55, 0.10, 0.06)); reflectedLight.directDiffuse *= exp(-max(-0.14 - eW.y, 0.0) * vec3(0.55, 0.10, 0.06));' : ''}`);
+        ${pool ? 'reflectedLight.indirectDiffuse *= exp(-max(-0.14 - eW.y, 0.0) * vec3(0.55, 0.10, 0.06)); reflectedLight.directDiffuse *= exp(-max(-0.14 - eW.y, 0.0) * vec3(0.55, 0.10, 0.06));' : ''}
+        ${name === 'rock' ? '{ float d = max(-0.02 - eW.y, 0.0); if (d > 0.0) { vec3 t = exp(-d * vec3(2.3, 0.55, 0.42)); vec3 lit = reflectedLight.indirectDiffuse + reflectedLight.directDiffuse; reflectedLight.indirectDiffuse *= t; reflectedLight.directDiffuse *= t; reflectedLight.indirectSpecular *= t; reflectedLight.indirectDiffuse += dot(lit, vec3(0.33)) * (1.0 - exp(-d * 1.6)) * vec3(0.10, 0.62, 0.60); } }' : ''}`);
       if (pane) F = F.replace('#include <emissivemap_fragment>', '{ vec3 n = inverseTransformDirection(normalize(vNormal), viewMatrix), r = normalize(cross(vec3(0.0, 1.0, 0.0), n)), v = normalize(vFogW); vec3 d = vec3(dot(v, r), v.y, max(0.04, -dot(v, n))); float fr = pow(1.0 - clamp(d.z, 0.0, 1.0), 4.0); totalEmissiveRadiance += room(vPos, d + vec3(1e-4), vColor.r, length(fwidth(vPos))) * (1.0 - 0.8 * fr) * mix(0.20, 0.95, smoothstep(0.0, 0.8, uFogP.z)); }');
       if (wet === 2) F = F.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a = 1.0 - 0.8 * eWet;');
       sh.fragmentShader = F;
     };
-    m.customProgramCacheKey = () => ['estate', water, glass, pane, pool, wet, leaf, !!pic, tree, name === 'fern'].join(); return m;
+    m.customProgramCacheKey = () => ['estate', water, glass, pane, pool, wet, leaf, !!pic, tree, name === 'fern', name === 'leaf', name === 'grass', name === 'terra', name === 'rock', PLASTER.test(name) && name].join(); return m;
   }
   fallMat() { return (this.fallM ||= new THREE.ShaderMaterial({ uniforms: { t: this.uT, k: this.uK, w: { value: noiseTex() } }, vertexShader: FALL.vs, fragmentShader: FALL.fs, transparent: true, depthWrite: false, side: THREE.DoubleSide })); }
   extras(l) { // moving water, flames and the board at the gate
@@ -162,6 +171,7 @@ export class Estates {
       const mine = this.x.owned(h.id), [a, b] = into(h, P.x, P.z), near = mine && Math.abs(a) < 45 && b > 8 && b < 68; l.open += ((near ? 1 : 0) - l.open) * Math.min(1, dt * 1.9); l.wall.h = l.open > 0.62 ? -9 : 3; const R = this.plans[h.id].marks.ring; const at = mine && Math.hypot(a - R[0], b - R[1]) < 13; l.door += ((at ? 1 : 0) - l.door) * Math.min(1, dt * 1.6);
       if (!see) continue; const N = l.nodes, w = l.open * l.open * (3 - 2 * l.open) * 1.5; if (N.gateL) N.gateL.rotation.y = w; if (N.gateR) N.gateR.rotation.y = -w; if (N.garage) N.garage.position.y = l.door * 2.75; if (l.sign) l.sign.visible = !mine; for (const m of Object.values(l.mats)) if (m.userData.glow) m.color.copy(m.userData.glow).multiplyScalar(0.18 + 0.82 * K);
     }
+    { const c = this.x.camera.position; let best = null; for (const l of Object.values(this.lots)) if (l.g.visible && l.garden) { const [x, z] = into(l.h, c.x, c.z); if (Math.abs(x) < 46 && Math.abs(z) < 50) { best = l; _p.set(x, c.y, z); } } this.garden.frame(best, _p); }
     if (shown !== this.shown) { this.shown = shown; this.x.city.holes(Object.values(this.lots).filter((l) => l.g.visible).map((l) => [l.h.cx, l.h.cz, 39.4])); }
   }
 }
