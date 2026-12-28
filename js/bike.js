@@ -18,6 +18,4 @@ export function syncBike(mesh, car) { // called for every picture
   if (!b.rider && riderReady()) mount(mesh);
   if (b.rider) { b.rider.root.visible = true; const now = performance.now(), dt = Math.min(0.05, Math.max(0.001, (now - (b.t || now)) / 1000)); b.t = now; b.rider.level(mesh.userData.level || 0, b.eyes); b.rider.pose({ ...k, eyes: b.eyes, steer: st, tuck: b.eyes ? k.tuck * 0.3 : k.tuck }, dt); }
 }
-const _i = new THREE.Vector3(); // where the rider looks from: always with the bars and dials in view, whatever the bike. up: which way is up in the helmet, half way between the leaning bike and level
-export function eyeOf(mesh, at, up, hang = 0) { const b = mesh.userData.bike, g = b.S.at.grip; mesh.updateMatrixWorld(true); at.set(hang * 0.07, g[1] + 0.43, g[2] - 0.50).applyMatrix4(b.inn.matrixWorld); _i.set(0, 1, 0).applyQuaternion(mesh.quaternion); up.set(0, 1, 0).transformDirection(b.inn.matrixWorld).multiplyScalar(0.45).add(_i).normalize(); }
 export function rideGhost(mesh, lean) { const b = mesh.userData.bike; mesh.userData.lean = lean; b.lay.rotation.set(0, 0, -lean); b.stand.visible = false; b.fork.quaternion.copy(b.f0); if (!b.rider) return; b.rider.root.visible = true; b.rider.level(2); b.rider.pose({ lean, whl: 0, tuck: 0.4, foot: 0, hang: Math.max(-1, Math.min(1, lean / 0.75)), steer: 0 }); } // the ghost of a best time

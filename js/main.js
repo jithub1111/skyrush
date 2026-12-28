@@ -6,7 +6,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Environment, SKIES, U, even } from './env.js'; // first: it patches the shared shader code
 import { useLanes, buildPath, buildTrackMeshes, trackMaterials, setGateMat } from './track.js';
 import { World, Car, DEFAULT_TUNE } from './physics.js';
-import { eyeOf, rideGhost } from './bike.js'; import { Mount } from './mount.js';
+import { rideGhost } from './bike.js'; import { Mount } from './mount.js';
 import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel, loadLite, liteReady, modelReady, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
 import * as Land from './land.js';
@@ -62,7 +62,7 @@ import { Closet } from './closet.js';
 import { Depart } from './depart.js';
 import { Enter } from './enter.js';
 import { Ride } from './lift.js';
-import { Cabin } from './cabin.js';
+import { Cabin } from './cabin.js'; import { Helmet } from './helmet.js';
 import { bays } from './bays.js';
 
 const $ = (id) => document.getElementById(id);
@@ -560,13 +560,13 @@ let race = null, camMode = 0, acc = 0;
 // cameras: 0 chase, 1 hood (looking over the bonnet), 2 far chase, 3 bumper
 const CAM_NAMES = ['Chase camera', 'Hood camera', 'Far chase camera', 'Bumper camera', 'Inside the car'], CAM_ORDER = [0, 4, 1, 2, 3];
 // ---------- the view from the driver's seat ----------
-const cabin = (app.cabin = new Cabin({ scene })); let inCab = false, cabWas = false;
+const cabin = (app.cabin = new Cabin({ scene })); const helmet = (app.helmet = new Helmet({ scene })); let inCab = false, cabWas = false; const inHelmet = () => carSpec.bike && camMode > 2 && !!carMesh.userData.bike;
 const cabReady = () => camMode === 4 && !carSpec.bike && cabin.prepare(duty ? 'toro' : carSpec.id, custom().color);
 function cabInfo() { // what the gauges and the screen show
   const st = race.test ? null : race.roam ? roamStatus() : events.status(race, X), pos = !race.chase && !race.crew && bots.length ? race.place || racePosition() : 0, mph = profile.units === 'mph', b = car.bonus; return { v: Math.round(Math.abs(car.vf || 0) * (mph ? 2.237 : 3.6)), mph, rpm: Math.min(1, car.rpm), gear: car.vf < -0.5 ? 'R' : car.gear, boost: [car.boost > 0 ? 1 : car.nitro, Math.min(1, b), Math.max(0, b - 1)], map: mini, round: race.roam,
     head: race.roam && !race.live ? 'Free roam' : 'Time', time: race.roam && !race.live ? new Date().toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' }) : fmt(race.t), a: st ? [st.label, String(st.value || '')] : race.best && race.type === 'time' ? ['Best', fmt(race.best)] : null, b: pos ? ['Position', `${pos} of ${bots.length + 1}`] : race.laps > 1 ? ['Lap', `${race.lap} of ${race.laps}`] : null };
 }
-function cycleCam() { camMode = CAM_ORDER[(CAM_ORDER.indexOf(camMode) + 1) % CAM_ORDER.length]; if (camMode === 4 && carSpec.bike) camMode = 1; snapCam = true; flash(camMode === 3 && carSpec.bike ? 'Helmet camera' : CAM_NAMES[camMode], 0.9); }
+function cycleCam() { camMode = CAM_ORDER[(CAM_ORDER.indexOf(camMode) + 1) % CAM_ORDER.length]; if (camMode === 3 && carSpec.bike) camMode = 0; snapCam = true; flash(camMode === 4 && carSpec.bike ? 'Helmet view' : CAM_NAMES[camMode], 0.9); }
 const DT = 1 / 240;
 function sampleFrameQuat(s) { const left = s.R.clone().negate(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(left, s.U, s.T)); }
 const gridLat = (side) => (path.two && path.W > 24 ? 4.3 + side * 2.15 : side * 3.3); // on a road with two-way traffic everyone starts on their own side
@@ -1118,10 +1118,10 @@ function chaseCam0(dt) {
   const tallScreen = camera.aspect < 0.8, [dist, hgt] = camMode === 2 ? [13, 4.5] : carSpec.bike ? (tallScreen ? [6.2, 2.1] : [3.9 + Math.min(0.7, car.speed * 0.01), 1.4]) : tallScreen ? [8.6, 2.5] : [5.5 + Math.min(0.7, car.speed * 0.01), 1.55];
   camera.near = 0.3;
   if (camMode === 4 && !carSpec.bike && revCam < 0.5 && cabReady()) { inCab = true; const wy = carSpec.model?.wheelY || 0.34, roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2; camF.copy(_fw); camU.copy(_up); cabin.frame(dt, { car, mesh: carMesh, camera, env, high: roof - wy - 0.2, info: cabInfo(), boost: car.boost > 0 || car.nitroOn }); return; }
+  if (inHelmet()) { inCab = true; camF.copy(_fw); camU.copy(_up); helmet.frame(dt, { car, mesh: carMesh, camera, env, id: carSpec.id, info: cabInfo(), boost: car.boost > 0 || car.nitroOn }); return; } // out of the helmet, over the bars
   if (camMode === 1 || camMode === 3 || camMode === 4) {
     camF.lerp(_fw, ease(18, dt)).normalize(); camU.lerp(_up, ease(12, dt)).normalize(); const rev = revCam > 0.5 ? -1 : 1, hood = camMode === 1 || camMode === 4;
     const roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2, wy = carSpec.model?.wheelY || 0.34;
-    if (!hood && carMesh.userData.bike) { eyeOf(carMesh, camera.position, camera.up, car.bk?.hang); camera.lookAt(camLook.copy(camera.position).addScaledVector(camF, 25 * rev).addScaledVector(camU, -3.7)); camera.near = 0.2; camera.fov = THREE.MathUtils.lerp(camera.fov, 72 + Math.min(14, car.speed * 0.15) + (car.boost > 0 || car.nitroOn ? 5 : 0), 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix(); return; } // out of the helmet, over the bars
     if (hood) camera.position.copy(car.pos).addScaledVector(camU, roof - wy + 0.05).addScaledVector(camF, rev > 0 ? 0.75 : -0.6);
     else camera.position.copy(car.pos).addScaledVector(camU, 0.85).addScaledVector(camF, 0.3 * rev);
     camera.up.copy(camU); camera.lookAt(camLook.copy(camera.position).addScaledVector(camF, 25 * rev).addScaledVector(camU, hood ? -1.6 : -0.25));
@@ -1234,7 +1234,7 @@ function frame(now) {
     guide.update(path, race.plan, race.idx, car.speed, race.done || race.intro > 0 || race.roam && !race.live || path.samples[race.idx].pipe ? 0 : profile.line, env.p.night, camMode === 1 || camMode > 2 ? 2 : 9);
     if (race.roam) roam.line.frame(dt, roam.gps ? roam.gps[roam.at].d : 0, env.p.night);
     drawHud(dt); updateAudio(race.done ? lastInp : inp, dt); effects(dt * race.rate); ghostUpdate();
-    { const out = stroll.on || camMode !== 3 && !inCab || revCam > 0.5 || race.done || race.intro > 0, B = carMesh.userData.bike; carMesh.visible = out || !!B; if (B) B.eyes = !out; }
+    { const B = carMesh.userData.bike, out = stroll.on || camMode !== 3 && !inCab || !inCab && revCam > 0.5 || race.done || race.intro > 0; carMesh.visible = out || !!B; if (B) B.eyes = !out; }
     if (stroll.on) env.follow(stroll.pos || car.pos); else env.follow(car.pos, car.speed > 3 ? _d.copy(car.vel).normalize() : car.fw(_d));
     if (curMats) { const pz = 0.5 + 0.5 * Math.sin(now / 160); curMats.cpNext.emissiveIntensity = 1.6 + pz * 1.2; curMats.lbeam.uniforms.k.value = 0.1 + pz * 0.06; }
   } else if (mode === 'replay') { replayFrame(dt); replayBar();
@@ -1271,7 +1271,7 @@ function frame(now) {
       camera.lookAt(c); env.follow(c);
     }
   }
-  if (cabin.on && !inCab) cabin.hide(); if (inCab !== cabWas) { cabWas = inCab; $('hud').classList.toggle('cab', inCab); }
+  const cabNow = inCab && !carSpec.bike; if (cabin.on && !cabNow) cabin.hide(); if (helmet.on && !(inCab && carSpec.bike)) helmet.hide(); if (inCab !== cabWas) { cabWas = inCab; $('hud').classList.toggle('cab', inCab); }
   tags(); if (mode !== 'race') { streaks.set(car.vel, 0); if ($('dmeter').className) $('dmeter').className = ''; }
   mpFrame(dt); if (mode !== 'race') updateAudio(mode === 'replay' ? lastInp : { throttle: leave.on ? leave.th : 0 }, dt);
   estates.frame(dt, race?.roam && mode !== 'garage' ? car.pos : null, env.p.night); city.wide = mode === 'race' && probes.list.some((q) => !q.rt); city.sight.light(env.sun, env.near.target.position, env.span); city.update(dt, camera.position, camera); outland.update(camera.position, camera); streetLife(dt); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];

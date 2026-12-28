@@ -2,7 +2,7 @@
 // Nothing here is recorded: the hips sit on the seat, the back leans as the bike asks, and arms and legs are led to the grips and pegs of whichever bike it is.
 import * as THREE from 'three'; import { raw, picture } from './body.js';
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion; let D = null, job = null;
-export const riderReady = () => !!D;
+export const riderReady = () => !!D, riderParts = () => D;
 export function loadRider() {
   return (job ||= fetch('./models/rider/rider.json').then((r) => { if (!r.ok) throw new Error('rider'); return r.json(); }).then(async (d) => {
     const geo = (p, skin) => { const n = p.n, P = raw(p.pos, Uint16Array), U = raw(p.uv, Uint16Array), pos = new Float32Array(n * 3), uv = new Float32Array(n * 2); for (let i = 0; i < n * 3; i++) pos[i] = (p.lo[i % 3] + P[i] / 65535 * p.sz[i % 3]) * 0.01; for (let i = 0; i < n * 2; i++) uv[i] = U[i] / 65535; const A = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(raw(p.nor, Int8Array), 3, true), uv: new THREE.BufferAttribute(uv, 2), ...(skin ? { skinIndex: new THREE.BufferAttribute(raw(p.ji, Uint8Array), 4), skinWeight: new THREE.BufferAttribute(raw(p.jw, Uint8Array), 4, true) } : {}) };
