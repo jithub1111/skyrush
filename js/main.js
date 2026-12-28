@@ -1061,10 +1061,10 @@ let chainT = 0, miniN = false;
 const metres = (d) => (profile.units === 'mph' ? (d < 160 ? Math.round(d * 3.28 / 10) * 10 + ' ft' : (d / 1609).toFixed(1) + ' mi') : d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m');
 function roamStatus() { const Z = drifts.status(); if (Z) return Z; if (race.live) { const r = crew.on && crew.rival(); return r ? { label: r.b.name, value: `${Math.abs(Math.round(r.g))} m`, sub: r.g > 0 ? 'ahead of you' : 'behind you', bar: 0 } : null; } const I = roam.info(), d = I.dist; return { label: I.gate ? `${I.name}: start ahead` : I.name, value: d == null ? '' : profile.units === 'mph' ? (d / 1609).toFixed(1) + ' mi' : d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m', bar: 0, sub: '' }; }
 // in the air the pedals turn the car over, so the buttons say so
-const airBtns = [['tGas', 'GAS', 'BACK<br>FLIP'], ['tBrake', 'BRAKE', 'FRONT<br>FLIP'], ['tDrift', 'DRIFT', 'SPIN']]; let airUi = false;
+const airBtns = [['tGas', 'GAS', 'BACK<br>FLIP'], ['tBrake', 'BRAKE', 'FRONT<br>FLIP'], ['tDrift', 'HAND<br>BRAKE', 'SPIN']]; let airUi = false;
 let slideUi = 0, tipTill = 0;
 function airHints() {
-  if (!car.dd) slideUi = tipTill = 0; else if (!slideUi && mode === 'race' && !race.done && car.driftT > 0.35) { slideUi = 1; if ((profile.slideTips || 0) < 4 && !race.test) { tipTill = car.driftT + 2; profile.slideTips = (profile.slideTips || 0) + 1; saveProfile(); flash('Drifting', 1.9, 'Steer in for more angle. Hold the handbrake to turn in harder, but not too long'); } }
+  if (!car.dd) slideUi = tipTill = 0; else if (!slideUi && mode === 'race' && !race.done && car.driftT > 0.35) { slideUi = 1; if ((profile.slideTips || 0) < 4 && !race.test) { tipTill = car.driftT + 2; profile.slideTips = (profile.slideTips || 0) + 1; saveProfile(); flash('Drifting', 1.9, 'Let go of the arrows to drive straight on. Hold the handbrake to turn in harder, but not too long'); } }
   const on = mode === 'race' && !race.done && car.contacts === 0 && car.airTime > 0.16 && car.airTime + car.landT > 0.9; if (on === airUi) return; airUi = on;
   for (const [id, a, b] of airBtns) $(id).innerHTML = on ? b : a; $('touch').classList.toggle('air', on);
   if (on && (profile.airTips || 0) < 4 && !race.test) { profile.airTips = (profile.airTips || 0) + 1; saveProfile(); flash('Trick time', 1.9, PHONE ? 'Press again in the air: GAS or BRAKE flips, arrows roll, SPIN spins' : 'Press again in the air: up or down flips, left or right rolls, Space spins'); }

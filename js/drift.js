@@ -26,7 +26,7 @@ export function lineOf(z) {
   if (z.road) { const L = Land.canyon(z.road); l = []; for (let i = z.from - LEAD; i <= z.to; i += 2) l.push({ x: L[i].x, z: L[i].z, h: L[i].h }); } else if (z.marks) l = Land.course(z.marks, { R: 18 }).filter((_, i) => i % 2 === 0); else l = Land.wayTo({ x: z.a[0], z: z.a[1], h: z.a[2] }, { x: z.b[0], z: z.b[1], h: null });
   let d = 0; l = l.map((p, i) => { if (i) d += Math.hypot(p.x - l[i - 1].x, p.z - l[i - 1].z); return { x: p.x, z: p.z, h: p.h, d }; }); l.g0 = l.findIndex((p) => p.d >= LEAD); l.g1 = l.findLastIndex((p) => p.d <= d - 14); l.len = l[l.g1].d - l[l.g0].d; return (lines[z.id] = l);
 }
-export const goals = (z) => [1.4, 3.4, 7].map((k) => Math.round(lineOf(z).len * k * (z.marks ? 0.7 : 1) / 50) * 50);
+export const goals = (z) => [1.1, 2.6, 5.4].map((k) => Math.round(lineOf(z).len * k * (z.marks ? 0.7 : 1) / 50) * 50);
 // as a place in the city, named '%' and the zone
 export const driftSpot = (id) => { const z = ZONES.find((q) => '%' + q.id === id); if (!z) return null; const p = lineOf(z)[0]; return { id, z, name: z.name, street: { x: p.x, z: p.z, h: p.h } }; };
 export const driftSpots = () => ZONES.map((z) => driftSpot('%' + z.id));

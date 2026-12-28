@@ -122,7 +122,7 @@ section{margin-top:16px}
 #tGas.down{background:rgba(61,245,154,.6)!important}
 #tBrake{right:14px;bottom:198px;width:116px;height:104px;border-color:rgba(255,92,100,.75)!important;background:repeating-linear-gradient(0deg,rgba(255,92,100,.13) 0 5px,transparent 5px 15px),linear-gradient(170deg,rgba(255,70,80,.34),rgba(60,8,16,.55))!important}
 #tBrake.down{background:rgba(255,60,70,.65)!important}
-#tDrift{right:14px;bottom:318px;width:116px;height:56px}
+#tDrift{right:14px;bottom:318px;width:116px;height:56px;line-height:1.1}
 #tNitro{left:14px;bottom:172px;width:min(calc(100vw - 170px),300px);height:62px;border-radius:22px!important;background:linear-gradient(to top,rgba(0,229,255,.55) var(--fill,100%),rgba(10,16,32,.45) var(--fill,100%))!important}
 #touch.air #tGas,#touch.air #tBrake,#touch.air #tDrift{border-color:var(--cy);background:rgba(0,150,190,.5)!important;line-height:1.15}
 #tNitro.down{border-color:#7ff9ff;box-shadow:0 0 18px #00e5ff}#tNitro.empty{opacity:.5}#tNitro .xb{position:absolute;left:12px;right:12px;top:7px;display:flex;gap:5px;justify-content:center;pointer-events:none}.xb i{--c:#ff9a2e;flex:1;max-width:110px;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--c) var(--f,0%),rgba(6,10,22,.6) var(--f,0%));box-shadow:0 0 0 1px rgba(255,255,255,.3)}.xb i+i{--c:#ff4fc0}.xb i.full{box-shadow:0 0 0 1px #fff,0 0 10px var(--c)}#tNitro.won{animation:kick2 .5s}
@@ -351,7 +351,7 @@ section{margin-top:16px}
   <div id="hint"></div>
   <div id="touch">
     <div id="steerPad" aria-label="Steer left or right"><span id="tL"><svg viewBox="0 0 40 40"><path d="M24 8 12 20l12 12"/></svg></span><span id="tR"><svg viewBox="0 0 40 40"><path d="M16 8l12 12-12 12"/></svg></span></div>
-    <button data-k="hb" id="tDrift">DRIFT</button>
+    <button data-k="hb" id="tDrift">HAND<br>BRAKE</button>
     <button data-k="brake" id="tBrake">BRAKE</button>
     <button data-k="gas" id="tGas">GAS</button>
     <button data-k="reset" id="tReset" aria-label="Respawn">↺</button>
