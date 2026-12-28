@@ -29,7 +29,7 @@ export function road(t) {
   // out: straight on when the road already runs along a street, otherwise to the first street that can be reached
   const along = Math.abs(turnTo(a.psi / D2R / 90 * 360) / 4) < 4 && (Math.abs(Math.sin(a.psi)) < 0.1 ? street(a.p.x) : street(a.p.z)); let pts;
   if (along) { pts = []; for (let k = 0; k <= 70; k++) pts.push({ x: a.p.x + Math.sin(a.psi) * k, z: a.p.z + Math.cos(a.psi) * k, h: a.psi }); }
-  else { const r = plan({ x: a.p.x, z: a.p.z, h: a.psi }, null, low), l = trace(r.pts), k = l.findIndex((q) => q.open); pts = l.slice(0, (k < 0 ? l.length : k + 24)); }
-  const e = pts.at(-1), track = { ...T, pieces: [...T.pieces, { type: 'route', pts, y1: 0.06 }] };
+  else { const r = plan({ x: a.p.x, z: a.p.z, h: a.psi }, null, low), l = trace(r.pts, 58), k = l.findIndex((q) => q.open); pts = l.slice(0, (k < 0 ? l.length : k + 24)); }
+  const e = pts.at(-1), track = { ...T, pieces: [...T.pieces, { type: 'route', pts, y1: 0.06, sweep: true }] };
   const R = { id: t.id, track, lead: lead.length, own: lead.length + own.length, in: way, out: { x: e.x, z: e.z, h: e.h }, path: () => buildPath(track, { lead: lead.length, own: lead.length + own.length }) }; cache.set(t.id, R); return R;
 }

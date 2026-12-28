@@ -31,11 +31,11 @@ export function plan(a, b, low = []) {
   return { cost: best.c, pts: [[a.x, a.z], ...pts.reverse(), [best.q.x, best.q.z], [b.x, b.z]] };
 }
 // the corner points become a line with round corners, one sample a metre: [{ x, z, h, open }]. Corners between two streets are tight, those onto or off a built road wide
-export function trace(pts) {
+export function trace(pts, wide0 = 32) { // wide0: how wide the first corner may be
   const P = pts.filter((p, i) => !i || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.5), n = P.length, out = [], add = (x, z, h, open) => out.push({ x, z, h, open }); let [x, z] = P[0];
   const seg = (i) => { const dx = P[i + 1][0] - P[i][0], dz = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dz); return [dx / l, dz / l, l]; }; let used = 0;
   for (let i = 0; i < n - 1; i++) {
-    const [dx, dz, l] = seg(i), h = Math.atan2(dx, dz), street = i > 0 && i < n - 2, city = (u, v) => Math.max(Math.abs(u), Math.abs(v)) < 1590; let t = 0, R = 0, a = 0; if (i < n - 2) { const [ex, ez, l2] = seg(i + 1); a = wrap(Math.atan2(ex, ez) - h); if (Math.abs(a) > 0.01) { R = i === 0 || i === n - 3 || !city(...P[i + 1]) ? 32 : 15; const tn = Math.tan(Math.abs(a) / 2); R = Math.min(R, (l - used) * 0.92 / tn, l2 * 0.46 / tn); t = R * tn; } else a = 0; }
+    const [dx, dz, l] = seg(i), h = Math.atan2(dx, dz), street = i > 0 && i < n - 2, city = (u, v) => Math.max(Math.abs(u), Math.abs(v)) < 1590; let t = 0, R = 0, a = 0; if (i < n - 2) { const [ex, ez, l2] = seg(i + 1); a = wrap(Math.atan2(ex, ez) - h); if (Math.abs(a) > 0.01) { R = i === 0 || i === n - 3 || !city(...P[i + 1]) ? (i === 0 ? wide0 : 32) : 15; const tn = Math.tan(Math.abs(a) / 2); R = Math.min(R, (l - used) * 0.92 / tn, l2 * 0.46 / tn); t = R * tn; } else a = 0; }
     const go = l - used - t, m = Math.max(1, Math.round(go)); for (let k = out.length ? 1 : 0; k <= m; k++) add(x + dx * go * k / m, z + dz * go * k / m, h, street && city(x + dx * go * k / m, z + dz * go * k / m)); x += dx * go; z += dz * go;
     if (a) { const L = Math.abs(a) * R, m2 = Math.max(2, Math.round(L)), s = Math.sign(a), cx = x + Math.cos(h) * R * s, cz = z - Math.sin(h) * R * s, wide = i === 0 || i === n - 3 || !city(...P[i + 1]); for (let k = 1; k <= m2; k++) { const q = h + a * k / m2; add(cx - Math.cos(q) * R * s, cz + Math.sin(q) * R * s, q, !wide && city(x, z)); } const e = out.at(-1); x = e.x; z = e.z; } used = t;
   }
