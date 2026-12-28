@@ -32,6 +32,14 @@ function signTex() { // invented shop names
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
+// ---------- the lawn on the ground. Two layers of the scan, one of them turned, take turns so nothing repeats; then paler, drier and darker places ----------
+export const lawnGLSL = `
+  vec3 lawn(sampler2D t, vec2 p, float px, vec4 n0, vec4 n1, vec4 n2, out float h) {
+    vec3 a = texture2D(t, p / 2.1).rgb, b = texture2D(t, mat2(0.80, 0.60, -0.60, 0.80) * p / 2.7 + 0.31).rgb; vec3 c = mix(a, b, smoothstep(0.42, 0.58, n1.b * 0.7 + n0.g * 0.3)); float l = dot(c, vec3(0.3, 0.6, 0.1)); h = l * 0.07;
+    c *= mix(0.55 + 3.2 * l, 1.0, clamp(px * 14.0, 0.0, 1.0)) * vec3(0.72, 0.84, 0.86); // the gaps between the blades are dark
+    c = mix(c, c * vec3(1.55, 1.12, 1.0), smoothstep(0.50, 0.72, n1.g * 0.55 + n2.b * 0.5) * 0.75); c = mix(c, c * vec3(0.62, 0.80, 0.72), smoothstep(0.52, 0.70, n1.r * 0.6 + n0.b * 0.4) * 0.6);
+    return c * (0.74 + 0.42 * n1.g + 0.14 * n0.r); }`;
+
 export const COMMON = `
   uniform sampler2D uNoise;
   float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
@@ -163,7 +171,7 @@ export function groundMaterial(half, asph, lots) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNoise = { value: noise }; sh.uniforms.uGrass = { value: grass }; sh.uniforms.uAsph = { value: asph }; sh.uniforms.uLots = { value: lots };
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COMMON}${BUMP}
-      uniform sampler2D uGrass, uAsph, uLots; float gR, gW, gH; vec2 gN;
+      uniform sampler2D uGrass, uAsph, uLots; float gR, gW, gH; vec2 gN;${lawnGLSL}
       // painted line at distance d (half width hw), softened by the pixel size
       float ln(float d, float hw, float w) { return clamp((hw - abs(d)) / w + 0.5, 0.0, 1.0) * clamp(2.0 * hw / w, 0.0, 1.0); }`)
       .replace('#include <color_fragment>', `
@@ -193,7 +201,7 @@ export function groundMaterial(half, asph, lots) {
 
           } else if (lt < 0.5 && hb < 0.8) { vec2 t = p / vec2(1.2, 0.6); t.x += 0.5 * mod(floor(t.y), 2.0); vec2 f = abs(fract(t) - 0.5); float j = step(0.47, max(f.x, f.y)) * clamp(0.06 / px, 0.0, 1.0); c = mix(vec3(0.33, 0.29, 0.25), vec3(0.3, 0.31, 0.32), h11(hb * 91.0)) * (0.82 + 0.3 * h21(floor(t))) * (0.7 + 0.5 * n1.g); c *= 1.0 - 0.4 * j; gR = 0.72 + 0.22 * h21(floor(t) + 9.0); gH = (-0.010 * j + 0.004 * h21(floor(t) + 2.0)) * nk; }
           else if (lt < 0.5) { c = vec3(0.14, 0.122, 0.125) * (0.7 + 0.6 * n1.g) * (0.8 + 0.4 * n0.r); gR = 0.9; }
-          else { c = mix(texture2D(uGrass, p / 4.0).rgb, vec3(0.10, 0.115, 0.045), 0.5) * vec3(1.35, 1.05, 0.95) * (0.7 + 0.5 * n1.g); gR = 1.0; }
+          else { float lh; c = lawn(uGrass, p, px, n0, n1, n2, lh); c = mix(c, vec3(0.11, 0.085, 0.055) * (0.6 + 0.8 * n0.r), (1.0 - smoothstep(0.0, 0.22, d - 13.4 + (n0.g - 0.5) * 0.3)) * 0.8); gH = lh * nk; gR = 1.0; }
         } else { // outside the city: fields, woodland and, to the west, the sea
           float shore = p.x + 1900.0 + (n2.b - 0.5) * 380.0; vec4 n3 = texture2D(uNoise, p / 5200.0 + 0.11);
           vec2 fc = p / vec2(330.0, 260.0); fc.x += 0.4 * floor(fc.y); vec2 fi = floor(fc); float fhh = h21(fi); vec2 fe = min(fract(fc), 1.0 - fract(fc)) * vec2(330.0, 260.0);

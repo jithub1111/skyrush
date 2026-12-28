@@ -30,7 +30,7 @@ const WAIT = new Int32Array(24000); // things in the picture without a sharp sha
 export class City {
   constructor(scene) {
     this.scene = scene; this.group = new THREE.Group(); scene.add(this.group); this.near = 900; this.fine = 130; this.sharp = 32; // props are drawn out to `near`, in full detail out to `fine`
-    this.lots = new Uint8Array(4 * N * N * 4); const lt = new THREE.DataTexture(this.lots, 2 * N, 2 * N); this.plan(); lt.needsUpdate = true;
+    this.lotN = N; this.lots = new Uint8Array(4 * N * N * 4); const lt = new THREE.DataTexture(this.lots, 2 * N, 2 * N); this.plan(); lt.needsUpdate = true;
     const G = 26000, ground = new THREE.Mesh(new THREE.PlaneGeometry(G, G, 64, 64), groundMaterial(HALF, asphaltTex(), lt));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; ground.receiveShadow = true; this.group.add(ground); this.ground = ground; // just under street-level tracks so they always draw on top
     this.hillA = this.hills();

@@ -13,6 +13,7 @@ import * as Land from './land.js';
 import { Turf, GANGS, allRaces as turfRaces, trackOf, turfSpot } from './turf.js';
 import { renderTurf } from './turfmap.js';
 import { Outlands } from './outland.js';
+import { Lawn } from './green.js';
 import { PRESETS } from './tracks.js';
 import { Editor } from './editor.js';
 import { Bot } from './bots.js';
@@ -185,7 +186,7 @@ const probes = {
 };
 
 // ---------- track handling ----------
-const outland = new Outlands(scene, city, PHONE), west = (on) => { outland.show(on); world.land = on ? Land : null; }; // the hills beyond the old city: free roam and the gangs' races
+const outland = new Outlands(scene, city, PHONE), lawn = new Lawn(scene, city, PHONE), _look = new THREE.Vector3(), west = (on) => { outland.show(on); world.land = on ? Land : null; }; // the hills beyond the old city: free roam and the gangs' races
 const app = { outland, west, scene, camera, renderer, world, city, store, $, esc, fmt, profile };
 let path = null, trackGroup = null, curTrack = null, curMats = null;
 function disposeGroup(g) { if (!g) return; scene.remove(g); g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
@@ -1284,7 +1285,7 @@ function frame(now) {
   const cabNow = inCab && !carSpec.bike; if (cabin.on && !cabNow) cabin.hide(); if (helmet.on && !(inCab && carSpec.bike)) helmet.hide(); if (inCab !== cabWas) { cabWas = inCab; $('hud').classList.toggle('cab', inCab); }
   tags(); if (mode !== 'race') { streaks.set(car.vel, 0); if ($('dmeter').className) $('dmeter').className = ''; }
   mpFrame(dt); if (mode !== 'race') updateAudio(mode === 'replay' ? lastInp : { throttle: leave.on ? leave.th : 0 }, dt);
-  estates.frame(dt, race?.roam && mode !== 'garage' ? car.pos : null, env.p.night); city.wide = mode === 'race' && probes.list.some((q) => !q.rt); city.sight.light(env.sun, env.near.target.position, env.span); city.update(dt, camera.position, camera); outland.update(camera.position, camera); streetLife(dt); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
+  estates.frame(dt, race?.roam && mode !== 'garage' ? car.pos : null, env.p.night); city.wide = mode === 'race' && probes.list.some((q) => !q.rt); city.sight.light(env.sun, env.near.target.position, env.span); city.update(dt, camera.position, camera); outland.update(camera.position, camera); lawn.frame(camera.position, camera.getWorldDirection(_look), !!world.land && mode !== 'garage'); streetLife(dt); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
   const gar = mode === 'garage' && (showroom.ready || leave.on); U.fogP.value[2] = leave.on && leave.t > 0.4 ? 0.9 : gar ? 0 : env.p.night; U.fx.value[0] = gar ? 0 : env.p.wet; U.fx.value[1] = gar ? 0 : env.p.rain; // the hall is indoors
   wetPass.enabled = profile.quality === 'high' && !lite && !gar; show3d.update(dt, camera.position, gar ? null : camera.getWorldDirection(_v), renderer.domElement.height); bloom.strength = gar ? 0.26 : env.p.bloom * 1.15; rain.update(dt, camera.position, mode === 'race' ? car.vel : _d.set(0, 0, 0), !gar && camera.position.y > 0);
   const fu = finalPass.uniforms; fu.lift.value.fromArray(gar ? [0, 0, 0] : env.p.lift); fu.gain.value.fromArray(gar ? [1, 1, 1] : env.p.gain); fu.wetLens.value = env.p.rain && mode === 'race' ? 0.85 : 0; fu.sat.value = gar ? 1.14 : env.p.sat || 1.14; fu.con.value = gar ? 0.22 : env.p.con ?? 0.26; fu.px.value.set(0.75 / (innerWidth * renderer.getPixelRatio()), 0.75 / (innerHeight * renderer.getPixelRatio()));
@@ -1323,4 +1324,4 @@ app.pickCar = (id) => pickCar(CARS.find((c) => c.id === id)); app.debug = (j) =>
   if (j.idx != null) { placeAt(j.idx, j.speed || 0, j.lat || 0); car.lastSample = path.samples[j.idx]; race.idx = j.idx; }
   if (j.gas) keys.KeyW = true; if (j.hideHud) $('hud').style.display = 'none';
 };
-app.freeCam = (f) => { camera.position.set(...f.p); camera.up.set(0, 1, 0); camera.lookAt(...f.l); camera.fov = f.fov || 60; camera.updateProjectionMatrix(); env.follow(new THREE.Vector3(...(f.s || f.l))); city.update(0, camera.position); outland.update(camera.position, null, 1e9); streetLife(0); composer.render(0.01); };
+app.freeCam = (f) => { camera.position.set(...f.p); camera.up.set(0, 1, 0); camera.lookAt(...f.l); camera.fov = f.fov || 60; camera.updateProjectionMatrix(); env.follow(new THREE.Vector3(...(f.s || f.l))); city.update(0, camera.position); outland.update(camera.position, null, 1e9); lawn.frame(camera.position, camera.getWorldDirection(_look), !!world.land); streetLife(0); composer.render(0.01); };
