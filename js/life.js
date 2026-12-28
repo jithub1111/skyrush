@@ -11,7 +11,6 @@ import { standIn, dress } from './fleet.js';
 import { CAR_COLORS } from './props.js';
 import { rng } from './citymats.js';
 import { Puffs, softTex } from './effects.js';
-import { U } from './env.js';
 import { HOMES } from './estate.js';
 import { turfSpots, zones, outline, GANGS } from './turf.js';
 import { ZONES, lineOf } from './drift.js';
@@ -28,7 +27,7 @@ export const KIND = {
 };
 // where scenes stand: seven places in the city and one in each district, each with its own rhythm
 const STATIONS = [['meet', 0], ['works', 0], ['crash', 0], ['meet', 0], ['works', 0], ['crash', 0], ['meet', 0], ['works', 1], ['crash', 1], ['works', 1]], SLOT = 420;
-const SHOW = ['toro', 'fiamma', 'ronin', 'lynx', 'shiden', 'vortex', 'wasp', 'comet', 'brio', 'notte', 'aurora', 'brute'], PAINTS = ['#e01f2d', '#ff7a00', '#ffd000', '#12b76a', '#0a84ff', '#6d3bff', '#ff2f92', '#f4f4f2', '#1a1c20', '#00b8c4'], COPS = ['summit', 'outlaw', 'tormenta'];
+const SHOW = ['toro', 'fiamma', 'ronin', 'lynx', 'shiden', 'vortex', 'wasp', 'comet', 'brio', 'notte', 'aurora', 'brute'], PAINTS = ['#e01f2d', '#ff7a00', '#ffd000', '#12b76a', '#0a84ff', '#6d3bff', '#ff2f92', '#f4f4f2', '#1a1c20', '#00b8c4'], RUNAWAY = ['toro', 'fiamma', 'lynx', 'vortex', 'wasp', 'comet', 'brute'], COPS = ['summit', 'outlaw', 'tormenta'];
 
 // a place beside the middle of a street: o metres along it, lat metres to the right of dir
 function at(ax, line, o, lat = 0, dir = 1) {
@@ -43,7 +42,7 @@ const SHAPES = {
   fence: () => join([...[-0.85, 0.85].flatMap((x) => [box(0.07, 1.0, 0.07, x, 0.5, 0, '#c9ced4'), box(0.12, 0.07, 0.6, x, 0.035, 0, '#23262a')]), ...[0.88, 0.5].flatMap((y) => Array.from({ length: 6 }, (_, i) => box(0.335, 0.22, 0.045, -0.84 + i * 0.335, y, 0.02, i % 2 ? '#f6f7f8' : '#e3261b'))), cyl(0.075, 0.075, 0.16, 12, -0.85, 1.08, 0, '#ffa51f', 1)]),
   sign: () => join([box(0.07, 1.7, 0.07, 0, 0.85, 0, '#aeb4bb'), box(0.9, 0.06, 0.5, 0, 0.03, 0, '#23262a'), tint(new THREE.CylinderGeometry(0.62, 0.62, 0.03, 3).rotateX(Math.PI / 2).translate(0, 1.75, 0.05), '#e3261b'), tint(new THREE.CylinderGeometry(0.44, 0.44, 0.03, 3).rotateX(Math.PI / 2).translate(0, 1.75, 0.062), '#ffd21c'), box(0.07, 0.26, 0.02, 0, 1.8, 0.085, '#111'), box(0.07, 0.07, 0.02, 0, 1.6, 0.085, '#111')]),
   mast: () => join([box(1.5, 0.75, 1.1, 0, 0.62, 0, '#f0b323'), ...[-0.72, 0.72].map((x) => tint(new THREE.CylinderGeometry(0.3, 0.3, 0.16, 14).rotateZ(Math.PI / 2).translate(x, 0.3, 0), '#15171a')), box(0.14, 5.2, 0.14, 0, 3.4, 0, '#8d949c'), box(1.9, 0.1, 0.1, 0, 5.95, 0, '#8d949c'), ...[-0.72, -0.24, 0.24, 0.72].map((x) => box(0.42, 0.34, 0.1, x, 5.78, 0.14, '#fff6df', 2))]),
-  heap: () => { const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, r = rng(5); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + 0.13 * Math.sin(x * 9 + z * 7) * Math.sin(y * 8 + x * 4); p.setXYZ(i, x * 1.9 * k, Math.max(0, y * 0.95 * k), z * 1.5 * k); } g.computeVertexNormals(); const t = tint(g, '#6d5b48'), a = t.attributes.color.array; for (let i = 0; i < a.length; i += 9) { const k = 0.75 + r() * 0.5; for (let q = 0; q < 9; q++) a[i + q] *= k; } return t; },
+  heap: () => { const g = new THREE.IcosahedronGeometry(1, 9), p = g.attributes.position, r = rng(5); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + 0.13 * Math.sin(x * 9 + z * 7) * Math.sin(y * 8 + x * 4) + (r() - 0.5) * 0.035; p.setXYZ(i, x * 1.9 * k, Math.max(0, y * 0.95 * k), z * 1.5 * k); } g.computeVertexNormals(); const t = tint(g, '#6d5b48'), a = t.attributes.color.array; for (let i = 0; i < a.length; i += 9) { const k = 0.75 + r() * 0.5; for (let q = 0; q < 9; q++) a[i + q] *= k; } return t; },
   pit: () => join([box(3.1, 0.02, 8.4, 0, 0.07, 0, '#3b342d'), box(2.6, 0.02, 7.9, 0, 0.082, 0, '#241f1b'), ...[-1, 1].map((s) => box(0.09, 0.12, 8.4, s * 1.55, 0.12, 0, '#c9a14a')), tint(new THREE.CylinderGeometry(0.2, 0.2, 5.4, 14).rotateX(Math.PI / 2).translate(0.35, 0.24, 0.6), '#3f6f9e')]),
   shard: () => tint(new THREE.TetrahedronGeometry(0.1).scale(1, 0.18, 1), '#cfe2ea'),
   hydrant: () => join([cyl(0.17, 0.19, 0.08, 14, 0, 0.04, 0, '#8f1410'), cyl(0.115, 0.125, 0.5, 14, 0, 0.33, 0, '#d8261c'), cyl(0.15, 0.15, 0.05, 14, 0, 0.58, 0, '#b81d15'), tint(new THREE.SphereGeometry(0.125, 14, 8, 0, 6.283, 0, 1.57).translate(0, 0.6, 0), '#d8261c'), cyl(0.035, 0.035, 0.07, 6, 0, 0.75, 0, '#d9dde2'), tint(new THREE.CylinderGeometry(0.055, 0.055, 0.42, 10).rotateZ(Math.PI / 2).translate(0, 0.43, 0), '#d9dde2'), tint(new THREE.CylinderGeometry(0.075, 0.075, 0.2, 10).rotateX(Math.PI / 2).translate(0, 0.36, 0.13), '#d9dde2')]),
@@ -56,12 +55,13 @@ function bird() { // body, head and tail, and two wings that beat in the shader 
 }
 
 // ---------- cars that stand about or drive by themselves ----------
+let wall = null; // is a car inside a building? (main.js)
 class Body {
   constructor(o) { Object.assign(this, { x: 0, z: 0, h: 0, g: 0, roll: 0, pitch: 0, pos: new V3(), vel: new V3(), f: new V3(0, 0, 1), wy: 0, mass: 1500, hit: 0, rest: true, spin: 0 }, o); this.put(); }
   put() { this.g = floor(this.x, this.z); this.f.set(Math.sin(this.h), 0, Math.cos(this.h)); this.pos.set(this.x, this.g + 0.55, this.z); }
   fw() { return this.f; }
   slide(dt) { // after a knock: it slides, turns and comes to rest
-    if (this.rest) return; const v = this.vel; v.multiplyScalar(Math.max(0, 1 - 1.5 * dt)); const l = v.length(), k = Math.max(0, l - 3 * dt); if (l > 0) v.multiplyScalar(k / l); this.wy *= Math.max(0, 1 - 2.2 * dt); this.x += v.x * dt; this.z += v.z * dt; this.h += this.wy * dt; this.put(); if (k < 0.05 && Math.abs(this.wy) < 0.03) this.rest = true;
+    if (this.rest) return; const v = this.vel; v.multiplyScalar(Math.max(0, 1 - 1.5 * dt)); const l = v.length(), k = Math.max(0, l - 3 * dt); if (l > 0) v.multiplyScalar(k / l); this.wy *= Math.max(0, 1 - 2.2 * dt); this.x += v.x * dt; this.z += v.z * dt; this.h += this.wy * dt; this.put(); if (wall?.(this)) { v.multiplyScalar(-0.3); this.x += v.x * 0.1; this.z += v.z * 0.1; } if (k < 0.05 && Math.abs(this.wy) < 0.03) this.rest = true;
   }
   knock(n, dv, j = 0) { this.rest = false; this.hit ||= 0.001; this.vel.addScaledVector(n, dv); this.vel.y = 0; this.wy += _a.crossVectors(this.f, n).y * (j || 1) * Math.min(3, dv * 0.35); }
   against(car, onHit) { // the player's car, or a friend's
@@ -88,10 +88,10 @@ class Runner extends Body {
 export class Life {
   // x: { scene, car, city, streets, folk, skills, fx, glow, kerb, prepare(mesh), get roam, get race, get crew, time(), pay(n), flash, pop, cue, buzz, fade(fn), hit(car, body, v, n), party() }
   constructor(x) {
-    this.x = x; this.on = false; this.t = 0; this.live = new Map(); this.stars = []; this.actors = []; this.loose = []; this.duel = null; this.chase = null; this.racers = []; this.broken = new Set(); this.jets = []; this.flocks = []; this.n = 0; this.seed = Math.floor(Math.random() * 1e6);
+    this.x = x; wall = (c) => x.streets.wall?.(c); this.on = false; this.t = 0; this.live = new Map(); this.stars = []; this.actors = []; this.loose = []; this.duel = null; this.chase = null; this.racers = []; this.broken = new Set(); this.jets = []; this.flocks = []; this.n = 0; this.seed = Math.floor(Math.random() * 1e6);
   }
   build() { // made when the city is driven for the first time
-    if (this.mesh) return; const S = this.x.scene, mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05 }); mat.onBeforeCompile = (sh) => { sh.uniforms.uFogP = U.fogP; sh.uniforms.uBlink = this.blink = { value: 0 }; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float lit; varying float vLit; varying float vPh;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = lit; vPh = fract(instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23);'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLit; varying float vPh; uniform float uBlink;' + (sh.fragmentShader.includes('uFogP') ? '' : ' uniform vec4 uFogP;')).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vLit > 1.5 ? 7.0 * uFogP.z : vLit * (0.2 + 7.0 * step(0.55, fract(uBlink + vPh))));'); }; mat.customProgramCacheKey = () => 'life';
+    if (this.mesh) return; const S = this.x.scene, mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05 }); mat.onBeforeCompile = (sh) => { sh.uniforms.uBlink = this.blink = { value: 0 }; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float lit; varying float vLit; varying float vPh;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = lit; vPh = fract(instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23);'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLit; varying float vPh; uniform float uBlink;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vLit > 1.5 ? 1.6 * uFogP.z : vLit * (0.2 + 7.0 * step(0.55, fract(uBlink + vPh))));'); }; mat.customProgramCacheKey = () => 'life';
     this.mesh = {}; const cap = { cone: 60, fence: 24, sign: 6, mast: 3, heap: 3, pit: 3, shard: 60, hydrant: 26, grate: 14 }; for (const k in SHAPES) { const m = (this.mesh[k] = new THREE.InstancedMesh(SHAPES[k](), mat, cap[k])); m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = !['pit', 'shard', 'grate'].includes(k); m.receiveShadow = true; S.add(m); }
     const bm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }); bm.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float flap; attribute vec2 beat;').replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float o = abs(flap); transformed.x *= mix(o > 0.0 ? 0.42 : 1.0, 1.0, beat.y); transformed.z -= o * 0.55 * (1.0 - beat.y); transformed.y += o * beat.y * (sin(beat.x) * 0.95 + 0.15) - o * (1.0 - beat.y) * 0.18; }'); }; bm.customProgramCacheKey = () => 'bird';
     const n = PHONE ? 34 : 60, g = bird(); this.beat = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage); g.setAttribute('beat', this.beat); this.birds = new THREE.InstancedMesh(g, bm, n); this.birds.frustumCulled = false; this.birds.count = 0; this.birds.visible = false; S.add(this.birds);
@@ -146,7 +146,7 @@ export class Life {
     Object.assign(e, { things: [], cars: [], folk: [], far: !!Land.at(e.x, e.z), score: 0, was: null }); this.live.set(e.id, e); this.hold(e, true); const r = rng(e.seed), car = (a, s, lat, turn, o = {}) => { const p = this.spot(e, s, lat); const b = new Body({ a, x: p.x, z: p.z, h: p.h + turn, spec: a.spec, ...o }); e.cars.push(b); return b; };
     const ends = (side) => { for (const s of [-1, 1]) for (const l of side) this.thing(e, 'fence', s * 40, l * s, s > 0 ? 0 : Math.PI); };
     if (e.kind === 'meet') { // two rows of cars, noses to the middle, and people between them
-      const n = PHONE ? 5 : 8, ids = SHOW.slice().sort(() => r() - 0.5); for (let i = 0; i < n; i++) { const side = i % 2 ? 1 : -1, s = -24 + Math.floor(i / 2) * (PHONE ? 15 : 13) + (i % 2) * 5, k = side * 7.2; const b = car(this.actor(ids[i % ids.length], PAINTS[Math.floor(r() * PAINTS.length)]), s, k, side > 0 ? Math.PI / 2 - 0.55 + Math.PI * 0 : -Math.PI / 2 + 0.55); b.glow = PAINTS[Math.floor(r() * PAINTS.length)]; }
+      const n = PHONE ? 7 : 9, ids = SHOW.slice().sort(() => r() - 0.5); for (let i = 0; i < n; i++) { const side = i % 2 ? 1 : -1, s = -24 + Math.floor(i / 2) * (PHONE ? 13 : 12) + (i % 2) * 5, k = side * 7.2; const b = car(this.actor(ids[i % ids.length], PAINTS[Math.floor(r() * PAINTS.length)]), s, k, side > 0 ? Math.PI / 2 - 0.55 + Math.PI * 0 : -Math.PI / 2 + 0.55); b.glow = PAINTS[Math.floor(r() * PAINTS.length)]; }
       for (let i = 0; i < (PHONE ? 18 : 30); i++) { const side = r() < 0.5 ? 1 : -1; this.person(e, -32 + r() * 64, side * (10.4 + r() * 2.2), side * -Math.PI / 2 + (r() - 0.5) * 0.9 + Math.PI, r, r() < 0.4 ? 'look' : 'idle'); }
       for (const s of [-1, 1]) for (const l of [-8.6, 8.6]) this.thing(e, 'cone', s * 37, l);
     } else if (e.kind === 'works') { // one half of the street is dug up, the other half stays open
@@ -179,11 +179,11 @@ export class Life {
   }
 
   // ---------- a police chase ----------
-  line(from, to) { const l = Land.wayTo(from, to, this.x.streets.shut, { R: 18 }); return l && l.length > 30 ? l : null; }
+  line(from, to) { const l = Land.wayTo(from, to, this.x.streets.bar, { R: 18 }); return l && l.length > 30 ? l : null; }
   ahead(d, side = 0) { const c = this.x.car, v = c.speed > 5 ? _a.copy(c.vel).normalize() : c.fw(_a); return { x: c.pos.x + v.x * d + v.z * side, z: c.pos.z + v.z * d - v.x * side, h: Math.atan2(v.x, v.z) }; }
   startChase() {
     const P = this.x.car.pos, s = Math.random() < 0.5 ? 1 : -1, from = this.ahead(430, s * 260), via = this.ahead(210), to = this.ahead(1300, -s * 300); from.h = Math.atan2(via.x - from.x, via.z - from.z); const a = this.line(from, via); if (!a) return false; const e = a.at(-1), b = this.line({ x: e.x, z: e.z, h: e.h }, { ...to, h: null }); if (!b) return false; const l = a.concat(b.slice(1).map((q) => ({ ...q, d: q.d + e.d }))); if (l.at(-1).d < 500 || Math.hypot(l[0].x - P.x, l[0].z - P.z) < 170) return false;
-    const mk = (act, u, o) => { const r = new Runner({ a: act, spec: act.spec }); r.drive(l, { u, loop: true, ...o }); return r; }, C = (this.chase = { t: 0, line: l, hurt: 0, run: null, cops: [], id: '&chase', touch: 0 }); C.run = mk(this.actor(SHOW[Math.floor(Math.random() * 6)], PAINTS[Math.floor(Math.random() * 8)]), 48, { top: 35, home: 2.2 }); C.cops = [0, 1].map((i) => mk(this.actor(COPS[i], '', true), 26 - i * 13, { top: 36, home: i ? 4.6 : 0.6 })); this.x.pop('Police chase', 'close by'); return true;
+    const mk = (act, u, o) => { const r = new Runner({ a: act, spec: act.spec }); r.drive(l, { u, loop: true, ...o }); return r; }, C = (this.chase = { t: 0, line: l, hurt: 0, run: null, cops: [], id: '&chase', touch: 0 }); C.run = mk(this.actor(RUNAWAY[Math.floor(Math.random() * RUNAWAY.length)], PAINTS[Math.floor(Math.random() * 8)]), 48, { top: 35, home: 2.2 }); C.cops = [0, 1].map((i) => mk(this.actor(COPS[i], '', true), 26 - i * 13, { top: 36, home: i ? 4.6 : 0.6 })); this.x.pop('Police chase', 'close by'); return true;
   }
   endChase() { const C = this.chase; if (!C) return; this.chase = null; for (const b of [C.run, ...C.cops]) this.free(b); }
   runChase(dt) {

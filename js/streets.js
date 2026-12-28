@@ -61,6 +61,7 @@ export class Streets extends Traffic {
   hold = new Set();
   open(city, path, solid) { this.sit = -0.6; this.path = { samples: [FLAT], closed: false, W: 16, track: {} }; this.city = city; this.on = true; this.list = []; this.near = []; this.blocks = []; this.dress = null; this.shut = closed(path, solid); city.driven = this; this.all = city.traffic.flat(); this.clock ||= 0; }
   reshut(path, solid) { this.shut = closed(path, solid); }
+  get bar() { if (!this.hold.size) return this.shut; const m = new Map(this.shut); for (const k of this.hold) if (!m.has(k)) m.set(k, [0, B]); return m; } // for finding a way: closed stretches and those with a scene on them
   close() { if (this.city) { this.city.driven = null; for (const c of this.all) c.near = false; } U.fx.value[2] = U.fx.value[3] = 2; this.begun = false; this.city = null; this.stop(); }
   at() { return 0; }
   save() { return []; } load() { }
