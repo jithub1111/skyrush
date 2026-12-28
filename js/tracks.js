@@ -1,3 +1,4 @@
+import * as Land from './land.js';
 // Pre-built tracks. Pieces are turtle instructions (see track.js). Angles in degrees, + = left.
 const S = (len, o = {}) => ({ type: 'straight', len, bank: 0, ...o });
 const T = (angle, radius, bank = 10, o = {}) => ({ type: 'turn', angle, radius, bank, ...o });
@@ -7,6 +8,10 @@ const L = (radius, side = 1, o = {}) => ({ type: 'loop', radius, side, ...o });
 const SP = (angle, radius, rise, bank = 20, o = {}) => ({ type: 'spiral', angle, radius, rise, bank, ...o });
 const GAP = (len, rise = -4, pitch = 0) => ({ type: 'gap', len, rise, ...(pitch ? { pitch } : {}) }); // pitch: slope of the landing
 const W = { walls: true }, B = { boost: true }, WB = { walls: true, boost: true }, P = { pipe: true }, PB = { pipe: true, boost: true };
+
+// A run down a canyon road of the open land (regions.js). It is worked out when somebody first asks for it: road, from, to: metres along the road, backwards if from is the larger
+const RUN = (id, name, road, from, to, a, b, desc) => { let t = null; const make = () => { if (t) return t; const L = Land.canyon(road), sg = Math.sign(to - from), P = []; for (let i = from; i !== to + sg; i += sg) { const q = L[i]; P.push({ x: q.x, z: q.z, h: sg > 0 ? q.h : q.h > 0 ? q.h - Math.PI : q.h + Math.PI, y: q.y + 0.07, b: q.b * sg }); } const cut = P.length - 161, piece = (i, j) => ({ type: 'route', pts: P.slice(i, j + 1), y1: P[j].y }); return (t = { start: { pos: [P[0].x, P[0].y, P[0].z], heading: P[0].h * 180 / Math.PI }, pieces: [piece(0, cut)], tail: piece(cut, P.length - 1) }); };
+  return { id, name, kind: 'Canyon', road, west: true, laps: 1, width: 12, theme: { a, b }, desc, get start() { return make().start; }, get pieces() { return make().pieces; }, get tail() { return make().tail; } }; };
 
 export const PRESETS = [
   {
@@ -129,6 +134,10 @@ export const PRESETS = [
       T(95, 160, 28, W), R(150, 55, WB), R(150, 55, WB), R(200, 70, WB), T(100, 170, 30, W), S(80, WB), // climb back up
       R(260, -50, WB), S(70, WB), S(60, WB), I(44, 24, W), GAP(520, -130, -20), S(160, W), I(130, 0, W), S(500, W)], // the big one, with a long strip to land on
   },
+  RUN('redstone', 'Redstone Run', 'redstone', 420, 8420, '#ff6a2a', '#ffc53d', 'Eight kilometres through the red desert. Fast sweepers between sandstone walls, over two passes and down along the edge.'),
+  RUN('rattle', 'Rattlesnake Drop', 'rattle', 2060, 6250, '#ffb12a', '#ff4b3e', 'From the top of the desert straight down: five hairpins stacked over each other, rock on one side and nothing on the other.'),
+  RUN('raven', 'Raven Stairs', 'raven', 480, 6050, '#8fb8ff', '#ffffff', 'Up one staircase of hairpins to the summit and down another. Brake late and you will meet the ravens.'),
+  RUN('gannet', 'Gannet Cliffs', 'gannet', 330, 4900, '#46d6c0', '#8fd8ff', 'Up the cliffs above Goldcoast and down again, with the city and the sea far below.'),
 ];
 
 export const NEW_TRACK = () => ({ id: 'custom-' + Date.now().toString(36), name: 'My Track', kind: 'Custom', laps: 1, width: 14, theme: { a: '#ff4d2e', b: '#1fb6ff' },

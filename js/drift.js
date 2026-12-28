@@ -18,6 +18,10 @@ export const ZONES = [
   { id: 'coffin', name: 'Coffin Corners', where: 'Coffin Bend', road: 'coffin', from: 1800, to: 2600 },
   { id: 'canal', name: 'Canal Hook', where: 'Old Quarter', a: [541, -5129, -3.11], b: [816, -5158] },
   { id: 'wolfjaw', name: 'Wolfjaw Teeth', where: 'Wolfjaw Pass', road: 'wolfjaw', from: 600, to: 1400 },
+  { id: 'rattle', name: 'Snake Coils', where: 'Rattlesnake Drop', road: 'rattle', from: 2350, to: 3150 },
+  { id: 'raven', name: 'Raven Steps', where: 'Raven Stairs', road: 'raven', from: 4300, to: 5100 },
+  { id: 'redstone', name: 'Dust Devils', where: 'Redstone Run', road: 'redstone', from: 5200, to: 6000 },
+  { id: 'gannet', name: 'Cliff Swing', where: 'Gannet Cliffs', road: 'gannet', from: 2500, to: 3300 },
 ];
 // the middle of the lane through a zone: { x, z, h, d } every two metres or so
 const lines = {};

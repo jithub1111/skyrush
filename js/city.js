@@ -1,6 +1,7 @@
 // Procedural city: a street grid with varied buildings, street trees, lamps, parked cars and moving traffic,
 // surrounded by countryside, hills and the sea. Everything is instanced and split into 400 m tiles so only
 // what the camera (or the shadow map) can see is drawn.
+import { hillMaterial } from './rock.js';
 import * as THREE from 'three';
 import { rng, facadeMaterial, adMaterial, groundMaterial, partMaterial } from './citymats.js';
 import { treeGeometry, leafMaterial, lampGeometry, signalGeometry, propMaterial, haloMaterial, coneMaterial, CAR_COLORS, detailGeometries } from './props.js';
@@ -64,7 +65,7 @@ export class City {
     for (let i = 0; i < R; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + 1, e = a + A + 1, f = e + 1; idx.push(a, b, e, b, f, e); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
     if (g.attributes.normal.getY(400) < 0) { for (let i = 0; i < idx.length; i += 3) { const t = idx[i]; idx[i] = idx[i + 1]; idx[i + 1] = t; } g.setIndex(idx); g.computeVertexNormals(); }
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.7 })); m.castShadow = false; this.group.add(m); return m;
+    const m = new THREE.Mesh(g, hillMaterial()); m.castShadow = false; this.group.add(m); return m;
   }
   plan() { // decide what stands where, once
     const r = rng(1337), ra = rng(99), rs = rng(2718), rq = rng(31337), rk = rng(8128), B = this.blds = [], P = this.props = [];
