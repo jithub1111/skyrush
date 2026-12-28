@@ -131,7 +131,7 @@ C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace('float getShadow('
 	#if NUM_DIR_LIGHT_SHADOWS > 0
 	float softSun( sampler2D map, vec2 size, float bias, vec4 sc ) {
 		vec3 c = sc.xyz / sc.w; c.z += bias; float a = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2832; mat2 R = mat2( cos( a ), sin( a ), - sin( a ), cos( a ) );
-		float sum = 0.0, cnt = 0.0; for ( int i = 0; i < 7; i ++ ) { float f = ( float( i ) + 0.5 ) / 7.0, t = float( i ) * 2.39996; float d = unpackRGBAToDepth( texture2D( map, c.xy + R * vec2( cos( t ), sin( t ) ) * sqrt( f ) * 0.0075 ) ); if ( d < c.z ) { sum += d; cnt += 1.0; } }
+		float sum = 0.0, cnt = 0.0; for ( int i = 0; i < 7; i ++ ) { float f = float( i ) / 6.4, t = float( i ) * 2.39996; float d = unpackRGBAToDepth( texture2D( map, c.xy + R * vec2( cos( t ), sin( t ) ) * sqrt( f ) * 0.0075 ) ); if ( d < c.z ) { sum += d; cnt += 1.0; } }
 		if ( cnt < 0.5 ) return 1.0;
 		float gap = max( 0.0, c.z - sum / cnt ) * 1399.0, rad = clamp( gap * 0.030 / 124.0, 1.9 / size.x, 0.0075 ), s = 0.0; // metres to the caster, and the width of the half-shadow it throws
 		for ( int i = 0; i < 12; i ++ ) { float f = ( float( i ) + 0.5 ) / 12.0, t = float( i ) * 2.39996; s += texture2DCompare( map, c.xy + R * vec2( cos( t ), sin( t ) ) * sqrt( f ) * rad, c.z - rad * 0.02 ); }
