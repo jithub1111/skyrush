@@ -6,7 +6,7 @@ import { touch } from './collide.js';
 import { U } from './env.js';
 import * as Land from './land.js';
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), B = 100, N = 16, DIR = [[0, 1], [1, 0], [0, -1], [-1, 0]], T = { n: new V3(), depth: 0, i: 0, j: 0 }, _a = new V3(), _b = new V3(), _c = new V3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
-const seg = (ax, line, k) => (ax ? 1e6 : 0) + (line + 50) * 1000 + k + 50, wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), CYCLE = 22;
+export const seg = (ax, line, k) => (ax ? 1e6 : 0) + (line + 50) * 1000 + k + 50, wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), CYCLE = 22;
 // green for the streets along x (ax = 1) or along z: 2 green, 1 amber, 0 red
 export const light = (t, ax) => { const k = (t + (ax ? CYCLE / 2 : 0)) % CYCLE; return k < 8 ? 2 : k < 9.6 ? 1 : 0; };
 
@@ -58,12 +58,14 @@ export class Line { // the blue line on the road
 // ---------- the cars ----------
 const FLAT = { p: new V3(), U: UP, T: new V3(0, 0, 1), R: new V3(-1, 0, 0) };
 export class Streets extends Traffic {
+  hold = new Set();
   open(city, path, solid) { this.sit = -0.6; this.path = { samples: [FLAT], closed: false, W: 16, track: {} }; this.city = city; this.on = true; this.list = []; this.near = []; this.blocks = []; this.dress = null; this.shut = closed(path, solid); city.driven = this; this.all = city.traffic.flat(); this.clock ||= 0; }
   reshut(path, solid) { this.shut = closed(path, solid); }
   close() { if (this.city) { this.city.driven = null; for (const c of this.all) c.near = false; } U.fx.value[2] = U.fx.value[3] = 2; this.begun = false; this.city = null; this.stop(); }
   at() { return 0; }
   save() { return []; } load() { }
-  free(ax, line, k) { if (Math.abs(line) > 15 || k >= N || k < -N) return Land.street(ax ? 1 : 0, line, k) > 0; return Math.abs(line) <= 15 && k >= -N && k < N && !this.shut.has(seg(ax ? 1 : 0, line, k)); }
+  // open to traffic; a scene of life.js can hold a stretch. all: ask only for the street itself
+  free(ax, line, k, all = false) { if (!all && this.hold.size && this.hold.has(seg(ax ? 1 : 0, line, k))) return false; if (Math.abs(line) > 15 || k >= N || k < -N) return Land.street(ax ? 1 : 0, line, k) > 0; return Math.abs(line) <= 15 && k >= -N && k < N && !this.shut.has(seg(ax ? 1 : 0, line, k)); }
   lane(c) { return c.ln * B + (c.ax ? 1 : -1) * c.dir * c.off; }
   renew(c, P, far) { const [px, pz] = Land.toGrid(P.x, P.z), p = { x: px, z: pz }; // somewhere else around the player, out of sight; a place without a street stays empty, so the traffic is no denser at the edge of the city
     let ax, u, w, n = 0; do { ax = this.rnd() < 0.5; u = (this.rnd() - 0.5) * 1000; w = Math.round((this.rnd() - 0.5) * 10); } while (far && Math.hypot(u, w * B) < 260 && ++n < 20);
