@@ -42,7 +42,7 @@ export class City {
     this.lo = { lamp: lampGeometry(true), signal: this.geo.signal }; KINDS.forEach((_, i) => { const k = 'car' + i; this.geo[k] = standIn(i, 'lite'); this.lo[k] = standIn(i, 'lo'); this.matOf[k] = 'prop'; });
     [11, 29, 53].forEach((s, i) => { const [t, l] = treeGeometry(s, 24, 1.7); this.lo['trunk' + i] = t; this.lo['leaf' + i] = l; });
     for (const k of ['shelter', 'bench', 'planter', 'kiosk', 'cafe']) this.lo[k] = this.geo[k];
-    this.sight = new Sight(); this.wide = false; this.marks = new Landmarks(this.group); this.tiles = []; this.sets = {}; this.baking = () => false; this.traffic = this.makeTraffic();
+    this.sight = new Sight(); this.wide = false; this.marks = new Landmarks(this.group); this.tiles = []; this.sets = {}; this.touched = new Set(); /* batches with a parked car that has been moved, see parked.js */ this.baking = () => false; this.traffic = this.makeTraffic();
   }
   holes(L) { // L: squares [x, z, half] cut out of the ground, for houses that bring their own ground with cellars and pools. null: whole again
     if (this.cut === L) return; this.cut = L; this.flat ||= this.ground.geometry; if (this.ground.geometry !== this.flat) this.ground.geometry.dispose(); this.ground.geometry = this.flat; if (!L?.length) return;
@@ -78,7 +78,7 @@ export class City {
         const yaw = Math.atan2(ca, sa); // facing the street
         if (d < 1500) for (const a of [-37.5, -12.5, 12.5, 37.5]) { const [x, z] = at(a, 39.2); P.push({ k: 'lamp', x, z, y: yaw, s: 1 }); }
         if (d < 1400) for (const a of [-31, -19, -6, 6, 19, 31]) if (r() < 0.62) { const [x, z] = at(a + r() * 3 - 1.5, 38.3); P.push({ k: 'tree', x, z, y: r() * 6.28, s: 0.72 + r() * 0.36, v: Math.floor(r() * 3) }); }
-        if (mid) for (let a = -30; a < 32; a += 6) if (r() < 0.42) { const [x, z] = at(a + r() * 0.6, 41.55 + r() * 0.2); if (r() >= 0.55) r(); P.push({ k: 'car' + kindOf(rk()), h: -0.05, x, z, y: yaw - Math.PI / 2 + (r() < 0.02 ? 0.1 : 0), s: 1, c: pick(CAR_COLORS), solid: true }); }
+        if (mid) for (let a = -30; a < 32; a += 6) if (r() < 0.42) { const [x, z] = at(a + r() * 0.6, 41.55 + r() * 0.2); if (r() >= 0.55) r(); P.push({ k: 'car' + kindOf(rk()), h: -0.05, x, z, y: yaw - Math.PI / 2 + (r() < 0.02 ? 0.1 : 0), s: 1, c: pick(CAR_COLORS) }); }
         if (mid) { // life on the pavement: shelters, benches, planters, kiosks and cafe tables
           const put = (k, a, o, c, y = yaw) => { const [x, z] = at(a, o); P.push({ k, x, z, y, s: 1, c }); };
           if (rs() < 0.3) put('shelter', -25 + rs() * 4, 39.0); if (rs() < 0.16) put('kiosk', 25 + rs() * 3, 38.75, pick2(rs, ['#1f5a4a', '#7a2230', '#24405f', '#8a5a1f']), yaw + Math.PI); for (const a of [-9, 9]) if (rs() < 0.45) put('bench', a + rs() * 2, 38.9); for (const a of [-15, 3, 15]) if (rs() < 0.42) put('planter', a, 39.1);
@@ -173,15 +173,16 @@ export class City {
   // `all` puts in every tree and every big thing, for the one-off picture of all shadows in the city (its dots are 1.5 m wide, nothing small shows on it)
   // Each batch starts with the things that throw a sharp shadow, `cast` says how many those are.
   fill(cam, all, E) {
-    const L = this.last; if (L && L.all === all && L.near === this.near && L.E === E && !(E && this.turned) && L.v.distanceToSquared(cam) < 144) return; this.last = { all, near: this.near, E, v: new THREE.Vector3().copy(cam) }; this.turned = false; if (all) E = null;
+    const L = this.last; let only = null; if (L && L.all === all && L.near === this.near && L.E === E && !(E && this.turned) && L.v.distanceToSquared(cam) < 144) { if (!this.touched.size) return; only = this.touched; } else this.last = { all, near: this.near, E, v: new THREE.Vector3().copy(cam) }; this.turned = false; if (all) E = null;
     const g2 = this.fine ** 2, c2 = this.sharp ** 2;
-    for (const k in this.sets) { const s = this.sets[k], f2 = k.startsWith('car') ? c2 : g2, [hi, lo] = s.mesh, n2 = all && /^(leaf|trunk|tank|shelter|kiosk)/.test(k) ? 1e12 : this.near ** 2, r2 = /^(car|planter|cafe|bench|awn)/.test(k) || !all && k.startsWith('kiosk') ? Math.min(n2, 270 * 270) : n2 * (/^(hvac|solar|dish)/.test(k) ? 0.6 : 1); let h = 0, l = 0, hs = 0, ls = 0, w = 0; const M = s.mat, K = s.col, loCast = f2 === c2, rad = /^(leaf|trunk|shelter)/.test(k) ? 9 : 5;
-      const put = (m, o, i) => { const A = m.instanceMatrix.array, B = m.instanceColor.array; for (let q = 0; q < 16; q++) A[o * 16 + q] = M[i * 16 + q]; B[o * 3] = K[i * 3]; B[o * 3 + 1] = K[i * 3 + 1]; B[o * 3 + 2] = K[i * 3 + 2]; };
+    for (const k in this.sets) { if (only && !only.has(k)) continue; const s = this.sets[k], f2 = k.startsWith('car') ? c2 : g2, [hi, lo] = s.mesh, n2 = all && /^(leaf|trunk|tank|shelter|kiosk)/.test(k) ? 1e12 : this.near ** 2, r2 = /^(car|planter|cafe|bench|awn)/.test(k) || !all && k.startsWith('kiosk') ? Math.min(n2, 270 * 270) : n2 * (/^(hvac|solar|dish)/.test(k) ? 0.6 : 1); let h = 0, l = 0, hs = 0, ls = 0, w = 0; const M = s.mat, K = s.col, loCast = f2 === c2, rad = /^(leaf|trunk|shelter)/.test(k) ? 9 : 5;
+      const put = (m, o, i) => { const A = m.instanceMatrix.array, B = m.instanceColor.array; for (let q = 0; q < 16; q++) A[o * 16 + q] = M[i * 16 + q]; B[o * 3] = K[i * 3]; B[o * 3 + 1] = K[i * 3 + 1]; B[o * 3 + 2] = K[i * 3 + 2]; const e = s.dent && m.geometry.attributes.aDent; if (e) for (let q = 0; q < 4; q++) { e.array[o * 4 + q] = s.dent[i * 8 + q]; m.geometry.attributes.aDent2.array[o * 4 + q] = s.dent[i * 8 + 4 + q]; } };
       for (let i = 0; i < s.n; i++) { const x = M[i * 16 + 12], y = M[i * 16 + 13], z = M[i * 16 + 14], dx = x - cam.x, dz = z - cam.z, d = dx * dx + dz * dz + cam.y * cam.y; if (d > r2) continue; const fine = d < f2;
         if (E) { const lit = (fine || loCast) && E.lights(x, y, z); if (!lit) { if (E.sees(x, y + 3, z, rad)) WAIT[w++] = fine ? i : -1 - i; continue; } if (fine) hs++; else ls++; }
         if (fine) put(hi, h++, i); else put(lo, l++, i); }
       for (let j = 0; j < w; j++) { const i = WAIT[j]; if (i >= 0) put(hi, h++, i); else put(lo, l++, -1 - i); }
-      hi.count = h; lo.count = l; hi.cast = E ? hs : h; lo.cast = E ? ls : l; hi.castShadow = hi.cast > 0; lo.castShadow = (all || loCast) && lo.cast > 0; for (const m of [hi, lo]) { m.visible = m.count > 0; if (m.visible) { m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; } } }
+      hi.count = h; lo.count = l; hi.cast = E ? hs : h; lo.cast = E ? ls : l; hi.castShadow = hi.cast > 0; lo.castShadow = (all || loCast) && lo.cast > 0; for (const m of [hi, lo]) { m.visible = m.count > 0; if (m.visible) { m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; const e = s.dent && m.geometry.attributes; if (e?.aDent) e.aDent.needsUpdate = e.aDent2.needsUpdate = true; } } }
+    this.touched.clear();
   }
   // place everything that the track does not pass through; returns the solid boxes for the physics
   drop(t) { for (const g of [t.big, t.parts]) { g.traverse((o) => { if (o.isInstancedMesh) { o.dispose(); release(o.geometry); } }); this.group.remove(g); } }
@@ -216,7 +217,7 @@ export class City {
     yield; const spr = this.makeSprawl(hit, solid, !!keep?.west || !!path?.track.west); let np = 0;
     for (const p of this.props) { if (++np % 2500 === 0) yield; if (p.bl != null && lm0.blocks.has(p.bl) || keep?.clear(p.x, p.z, p.k)) continue; const e = p.k === 'tree' ? 2.2 * p.s : p.k === 'signal' ? 3 : 0.8; if (hit(p.x - e, p.x + e, p.z - e, p.z + e, p.k === 'tree' ? 8 : 6)) continue;
       if (p.k === 'tree') { put(S, 'trunk' + p.v, p); put(S, 'leaf' + p.v, p); } else put(S, p.k, p);
-      if (p.solid) { const c = Math.abs(Math.cos(p.y)) > 0.7, hw = c ? 0.92 : 2.3, hl = c ? 2.3 : 0.92; solid.push({ x0: p.x - hw, x1: p.x + hw, z0: p.z - hl, z1: p.z + hl, h: 1.35 }); } }
+    }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), v = new THREE.Vector3(), sc = new THREE.Vector3();
     G.bld = spr; T.push(G); const tiles = []; for (let i = 0; i < T.length; i++) { const t = T[i]; if (i % 4 === 0) yield;
       const far = i === NT * NT, cx = -HALF + (Math.floor(i / NT) + 0.5) * TILE, cz = -HALF + ((i % NT) + 0.5) * TILE, o = { x: cx, z: cz, far, big: new THREE.Group(), parts: new THREE.Group()};

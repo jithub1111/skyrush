@@ -9,6 +9,7 @@ const V3 = THREE.Vector3;
 const D2R = Math.PI / 180;
 const sm = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 const lerp = (a, b, t) => a + (b - a) * t;
+const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 // [default, min, max, step]
 export const PIECE_TYPES = {
@@ -95,6 +96,17 @@ function profile(pc, st, W) {
   return null;
 }
 
+// The road leans over and comes up again gently: roll and height are spread over some 45 m to both sides of where a corner begins and ends, so nobody is
+// thrown about there. What must stay exact (loops, tubes, jumps, roads on the hills) keeps its values, and the reach shrinks towards it.
+const EASE = 45, soft = (pc) => !pc.pipe && (pc.type === 'turn' || pc.type === 'straight' || pc.type === 'spiral' || pc.type === 'ramp' || pc.type === 'incline');
+function stretches(samples, track, closed) { // runs of samples that may be changed: [[index, ...], ...]; on a circuit the last one goes on into the first
+  const out = []; let run = null; samples.forEach((s, i) => { if (!soft(track.pieces[s.piece])) { run = null; return; } if (!run || s.brk) out.push(run = []); run.push(i); });
+  if (closed && out.length > 1 && out[0][0] === 0 && out.at(-1).at(-1) === samples.length - 1) out[0] = [...out.pop(), ...out[0]]; else if (closed && out.length === 1 && out[0].length === samples.length) out[0].ring = true; return out;
+}
+function spread(run, a, w, most) { // the mean over w samples to both sides, or with `most` the highest value there
+  const n = run.length, v = run.map((i) => a[i]), at = (k) => v[run.ring ? ((k % n) + n) % n : k], sum = [0]; if (!most) for (let k = 0; k < (run.ring ? 3 * n : n); k++) sum.push(sum[k] + (run.ring ? v[k % n] : v[k]));
+  run.forEach((i, k) => { const h = run.ring ? Math.min(w, n - 1 >> 1) : Math.min(w, k, n - 1 - k); if (most) { let m = -1e9; for (let j = k - h; j <= k + h; j += 3) m = Math.max(m, at(j)); a[i] = Math.max(m, at(k + h)); } else { const o = run.ring ? k + n : k; a[i] = (sum[o + h + 1] - sum[o - h]) / (2 * h + 1); } });
+}
 // runoff: a road that simply ends at the finish gets 220 m more to slow down on
 // lead: pieces of road that bring you to the start line, own: where the road after the finish begins (free roam)
 export function buildPath(track, { runoff = false, own = track.pieces.length, lead = 0 } = {}) {
@@ -157,7 +169,10 @@ export function buildPath(track, { runoff = false, own = track.pieces.length, le
     const U = s.up0.clone().addScaledVector(T, -s.up0.dot(T)).normalize();
     s.T = T; s.U = U; s.R = new V3().crossVectors(T, U);
   } };
+  const last0 = samples.length - 1, ring = own === track.pieces.length && last0 > 9 && samples[last0].p.distanceTo(samples[0].p) < 6, runs = stretches(samples, track, ring);
+  { const ph = samples.map((s) => s.ph); for (const r of runs) { spread(r, ph, EASE >> 1); spread(r, ph, EASE >> 1); } samples.forEach((s, i) => { if (ph[i] !== s.ph) { s.ph = ph[i]; s.up0 = upVec(s.psi, s.th, s.ph); } }); }
   frames();
+  { const up = samples.map((s) => (s.pipe || s.p.y > 8 ? 0 : Math.max(0, 0.12 - s.p.y + Math.abs(s.R.y) * (W / 2 + 0.2)))); if (up.some((u) => u > 0.01)) { for (const r of runs) { spread(r, up, EASE, true); spread(r, up, EASE >> 1); spread(r, up, EASE >> 1); } samples.forEach((s, i) => { if (soft(track.pieces[s.piece])) s.p.y += up[i]; }); frames(); } }
   // banked corners near street level: lift the road so its low edge stays above the city ground
   let lifted = false;
   for (const s of samples) {
@@ -166,6 +181,11 @@ export function buildPath(track, { runoff = false, own = track.pieces.length, le
     if (low < 0.12) { s.p.y += 0.12 - low; lifted = true; }
   }
   if (lifted) frames();
+  // the way out of a track: a high curved wall on the outside of its bends leads round to the street, straight from the finish line on
+  track.pieces.forEach((pc, k) => {
+    if (!pc.sweep) return; const [r0, r1] = pieceRange[k], turn = (i) => { const a = samples[Math.max(r0, i - 3)], b = samples[Math.min(r1, i + 3)]; return wrap(b.psi - a.psi) / Math.max(0.5, b.dist - a.dist); }, free = (i) => pc.pts[Math.min(pc.pts.length - 1, i - r0 + 1)]?.open; let first = true;
+    for (let i = r0; i <= r1; i++) { const c = turn(i); if (Math.abs(c) < 0.004 || free(i)) continue; let e = i; while (e < r1 && Math.sign(turn(e + 1)) === Math.sign(c) && Math.abs(turn(e + 1)) > 0.004 && !free(e + 1)) e++; if (samples[e].dist - samples[i].dist > 6) { const out = c > 0 ? 1 : 2, a = first ? r0 : Math.max(r0, i - 34); for (let j = a; j <= Math.min(r1, e + 3); j++) if (!free(j)) samples[j].sweep = out; for (let j = a; j < i - 8; j++) samples[j].rail = true; first = false; } i = e; }
+  });
   // checkpoints: piece starts spaced >= 140 m, never in loops/gaps
   const cps = []; let lastD = lead ? samples[pieceRange[lead][0]].dist : 0;
   if (track.west) { const e = pieceRange[0][1], bend = (i) => samples[Math.max(0, i - 12)].T.dot(samples[Math.min(e, i + 12)].T); // a race over the streets is one long piece: a gate every 300 m or so, where the road is straightest
@@ -248,7 +268,8 @@ export function trackContacts(path, P, cb, C = P) {
     if (!s.pipe) {
       const lat = _d.dot(s.R), h = _d.dot(s.U);
       if (Math.abs(lat) <= W2 + 0.2 && h < 0.02 && h > -1.0) cb(s.U, 0.02 - h, s);
-      if ((s.walls || s.rail) && Math.abs(lat) > W2 - 0.45 && Math.abs(lat) < W2 + 0.6 && h > -0.3 && h < 1.3) {
+      if (s.sweep && (lat > 0 ? 1 : 2) === s.sweep && Math.abs(lat) > W2 - 0.45 && Math.abs(lat) < W2 + 1.6 && h > -0.3 && h < 3.6) { _r.copy(s.R).multiplyScalar(-Math.sign(lat)); cb(_r, Math.abs(lat) - (W2 - 0.45), s); }
+      else if ((s.walls || s.rail) && Math.abs(lat) > W2 - 0.45 && Math.abs(lat) < W2 + 0.6 && h > -0.3 && h < 1.3) {
         _r.copy(s.R).multiplyScalar(-Math.sign(lat)); cb(_r, Math.abs(lat) - (W2 - 0.45), s);
       }
     } else {
@@ -453,8 +474,8 @@ function runsOf(path) { // consecutive sample index lists of the same kind
   const runs = []; let cur = null; const S = path.samples;
   for (let i = 0; i < S.length; i++) {
     const s = S[i];
-    if (s.brk || !cur || cur.pipe !== s.pipe || cur.walls !== s.walls || cur.rail !== !!s.rail) {
-      cur = { pipe: s.pipe, walls: s.walls, rail: !!s.rail, idx: (!s.brk && i > 0) ? [i - 1, i] : [i] }; runs.push(cur);
+    if (s.brk || !cur || cur.pipe !== s.pipe || cur.walls !== s.walls || cur.rail !== !!s.rail || cur.sweep !== s.sweep) {
+      cur = { pipe: s.pipe, walls: s.walls, rail: !!s.rail, sweep: s.sweep, idx: (!s.brk && i > 0) ? [i - 1, i] : [i] }; runs.push(cur);
     } else cur.idx.push(i);
   }
   return runs.filter((r) => r.idx.length > 1);
@@ -483,11 +504,13 @@ export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
         if (sg < 0) rows.forEach((r) => { r.reverse(); r.forEach((q) => (q.u += 10)); });
         wall.grid(rows, vs);
       }
+      if (run.sweep) { const sg = run.sweep === 1 ? 1 : -1, X = (d) => sg * (W2 - 0.4 + d), F = [[0, 0, 0], [0.06, 0.9, 0.2], [0.02, 2.2, 0.35], [-0.18, 3.3, 0.5], [0.12, 3.42, 0.55], [0.5, 2.6, 0.75], [0.62, 0, 1]], flip = (r) => (sg < 0 ? r.reverse() : r); // leans over the road at the top, like a wave
+        wall.grid(ss.map((s) => flip(F.map(([d, h, u]) => ({ p: P(s, X(d), h), u: u + (sg < 0 ? 10 : 0) })))), vs); for (const h of [0.62, 3.05]) glow.grid(ss.map((s) => flip([[-0.05, -0.07], [-0.07, 0], [-0.05, 0.07]].map(([d, q], u) => ({ p: P(s, X(d - (h > 2 ? 0.14 : 0)), h + q), u })))), vs); }
       if (!run.walls) { // a neon line along both open edges, and light bars across the outside of loops and steep banks
         for (const sg of [1, -1]) { const e = [[-0.03, 0.085], [0.05, 0.15], [0.17, 0.13], [0.19, 0.02]]; glow.grid(ss.map((s) => { const r = e.map(([x, h], u) => ({ p: P(s, sg * (W2 + x), h), u })); return sg > 0 ? r : r.reverse(); }), vs); }
         for (let k = 2; k < ss.length - 2; k += 4) if (ss[k].U.y < 0.8) glow.grid([-0.12, 0.12].map((d) => [{ p: P(ss[k], W2 - 0.6, -TH - 0.04).addScaledVector(ss[k].T, d), u: 0 }, { p: P(ss[k], -W2 + 0.6, -TH - 0.04).addScaledVector(ss[k].T, d), u: 1 }]), [0, 1]);
       }
-      if (run.rail && !run.walls) for (const sg of [1, -1]) { // steel guard rail: cut-out texture on a thin double-sided panel
+      if (run.rail && !run.walls) for (const sg of [1, -1]) { if (run.sweep === (sg > 0 ? 1 : 2)) continue; // steel guard rail: cut-out texture on a thin double-sided panel
         const x = sg * (W2 - 0.12), rv = ss.map((s) => s.dist / 2.5);
         rail.grid(ss.map((s) => [{ p: P(s, x, 0), u: 0 }, { p: P(s, x, 1.15), u: 1 }]), rv);
       }
@@ -526,7 +549,7 @@ export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
   // chevron boards on the outside of corners
   const turnSigns = [[], []];
   for (let i = 6; i < S.length; i += 10) {
-    const s = S[i], pc = path.track.pieces[s.piece]; if (s.pipe || s.brk || !pc || !(pc.type === 'turn' || pc.type === 'spiral') || Math.abs(pc.angle) < 30) continue;
+    const s = S[i], pc = path.track.pieces[s.piece]; if (s.sweep && i + 1 < S.length && Math.abs(S[i + 1].psi - s.psi) > 0.004) { const sg = s.sweep === 1 ? 1 : -1; turnSigns[sg > 0 ? 0 : 1].push({ p: P(s, sg * (W2 - 0.62), 1.75), s, side: sg }); continue; } if (s.pipe || s.brk || !pc || !(pc.type === 'turn' || pc.type === 'spiral') || Math.abs(pc.angle) < 30) continue;
     const left = pc.angle > 0, out = left ? 1 : -1; // outer side: right of a left turn
     turnSigns[left ? 0 : 1].push({ p: P(s, out * (W2 + 0.9), 1.4), s });
   }
@@ -534,7 +557,7 @@ export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 1.6, 0.12), k === 0 ? mats.signL : mats.signR, list.length);
     const mm = new THREE.Matrix4(), q = new THREE.Quaternion();
-    list.forEach(({ p, s }, j) => { q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(s.R, s.U, s.T.clone().negate())); mm.compose(p, q, new THREE.Vector3(1, 1, 1)); im.setMatrixAt(j, mm); });
+    list.forEach(({ p, s, side }, j) => { q.setFromRotationMatrix(side ? new THREE.Matrix4().makeBasis(s.T.clone().multiplyScalar(side), s.U, s.R.clone().multiplyScalar(-side)) : new THREE.Matrix4().makeBasis(s.R, s.U, s.T.clone().negate())); mm.compose(p, q, new THREE.Vector3(1, 1, 1)); im.setMatrixAt(j, mm); });
     im.castShadow = true; grp.add(im);
   });
   // boost pads
