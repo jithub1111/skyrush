@@ -25,7 +25,8 @@ function beacon(color) {
   m.renderOrder = 5; m.visible = false; return m;
 }
 
-export const placeOf = (id) => (id?.[0] === '!' ? turfSpot(id) : id?.[0] === '%' ? driftSpot(id) : homeOf(id)); // a house, or the start of a race against a gang
+let lifeSpot = () => null; export const useLife = (f) => (lifeSpot = f);
+export const placeOf = (id) => (id?.[0] === '&' ? lifeSpot(id) : id?.[0] === '!' ? turfSpot(id) : id?.[0] === '%' ? driftSpot(id) : homeOf(id)); // a house, or the start of a race against a gang
 const ground = (P) => Land.height(P.x, P.z, null, P.y), outside = (P) => Math.max(Math.abs(P.x), Math.abs(P.z)) > 1650 && Land.at(P.x + Math.sign(P.x) * 60, P.z + Math.sign(P.z) * 60) !== null; // the streets in the hills are not at nought
 export class Roam {
   // x: what the game lets this mode see and do, see main.js
@@ -39,9 +40,9 @@ export class Roam {
   }
   group(p, mats, later) { const it = trackSteps(p, mats, { later }); let r; do r = it.next(); while (!r.done); return r.value; }
   stands(p, R) { const l = planStands(p), a = p.start, b = p.finish; return l.filter((q) => { const i = nearestSample(p, q.p); return i > a + 20 && i < b - 20; }); }
-  close() { if (!this.on) return; this.on = this.zone = false; this.job = null; this.live = null; this.gps = null; this.line.set(null); this.mark.visible = this.sale.visible = false; this.streets.close(); this.x.estates.show(false); this.x.west(false); }
+  close() { this.x.life?.close(); if (!this.on) return; this.on = this.zone = false; this.job = null; this.live = null; this.gps = null; this.line.set(null); this.mark.visible = this.sale.visible = false; this.streets.close(); this.x.estates.show(false); this.x.west(false); }
   // where the player can start: in front of the garage of a house, on the street at the gate of one that is for sale, or on the street before a track
-  spot(id) { if (id?.[0] === '%') return { ...driftSpot(id).street, still: true, side: 0 }; if (id?.[0] === '!') { this.met = id; return { ...turfSpot(id).street, still: true }; } const h = homeOf(id || this.x.homeId()); if (h) return h.ring && this.x.owned(h.id) ? { x: h.ring[0] + Math.sin(h.yaw) * 5.5, z: h.ring[1] + Math.cos(h.yaw) * 5.5, h: h.yaw, lot: h.id } : { x: h.street.x - Math.sin(h.street.h) * 30, z: h.street.z - Math.cos(h.street.h) * 30, h: h.street.h }; const w = road(track(id)).in, back = 46; return { x: w.x - Math.sin(w.h) * back, z: w.z - Math.cos(w.h) * back, h: w.h }; }
+  spot(id) { if (id?.[0] === '%') return { ...driftSpot(id).street, still: true, side: 0 }; if (id?.[0] === '&') { const p = this.x.life?.before(id); if (p) return { ...p, still: true, side: 2.2 }; id = null; } if (id?.[0] === '!') { this.met = id; return { ...turfSpot(id).street, still: true }; } const h = homeOf(id || this.x.homeId()); if (h) return h.ring && this.x.owned(h.id) ? { x: h.ring[0] + Math.sin(h.yaw) * 5.5, z: h.ring[1] + Math.cos(h.yaw) * 5.5, h: h.yaw, lot: h.id } : { x: h.street.x - Math.sin(h.street.h) * 30, z: h.street.z - Math.cos(h.street.h) * 30, h: h.street.h }; const w = road(track(id)).in, back = 46; return { x: w.x - Math.sin(w.h) * back, z: w.z - Math.cos(w.h) * back, h: w.h }; }
 
   // ---------- the next track is built while you drive ----------
   aim(id, home = false) { this.home = home; this.gps = null; this.gpsT = 0; if (home || !id || id === this.dest && !this.job) return; this.dest = id; this.job = this.build(id); this.ready = null; }
@@ -79,28 +80,30 @@ export class Roam {
     // upside down, stuck or fallen: back on the street
     race.flipT = car.speed < 2.5 && car.up(_v).y < 0.25 ? (race.flipT || 0) + dt : 0; if (race.flipT > 1.8) this.rescue(); if (P.y < -8) this.rescue(); this.wetT = Land.water(P.x, P.z, P.y) ? (this.wetT || 0) + dt : 0; if (this.wetT > 0.7) { this.wetT = 0; this.rescue(); } this.x.hills?.(dt, P); void inp;
   }
+  // what the button on the display would do here: start the race of the gang whose ring one stands in
+  act() { const s = this.met && !this.x.race.live && this.x.duel?.open(turfSpot(this.met).e) ? turfSpot(this.met) : null, P = this.x.car.pos; return s && Math.hypot(P.x - s.street.x, P.z - s.street.z) < 18 ? { name: 'START RACE', hot: true, go: () => this.x.duel.go(s.e) } : null; }
   // over the finish without the clock, or with a gate missed: the track is behind you all the same, so the blue line goes on to the next one
   over(near, on) { const p = this.x.path, was = this.seen; if (near < 0 || !on) return; this.seen = near; if (was != null && was <= p.finish && near > p.finish && near - was < 150 && !this.home && !this.job && this.dest === p.track.id) this.onward('No time this lap'); }
   after(id) { const g = this.x.goal?.(); return g && g !== id ? g : Roam.next(id); } // where to go when a track is done: where the friends are heading, or the next one on the tour
   onward(why) { const id = this.after(this.dest); this.aim(id); this.x.flash(`Next: ${track(id).name}`, 2, why); }
   missed() { const race = this.x.race, p = this.x.path; if (!this.live || race.idx <= p.finish + 6 || race.order[race.next] === p.finish || this.x.car.contacts < 2) return; this.stop(''); this.onward('A gate was missed, so no time'); }
-  goal() { if (this.home) { const h = placeOf(this.home).street; return { x: h.x, z: h.z }; } const w = (this.ready?.R || (this.job ? road(track(this.dest)) : this.road)).in; return w; }
+  goal() { if (this.home && !placeOf(this.home)) this.home = false; if (this.home) { const h = placeOf(this.home).street; return { x: h.x, z: h.z }; } const w = (this.ready?.R || (this.job ? road(track(this.dest)) : this.road)).in; return w; }
   // in a drift zone the blue line shows the way through it
   guide(l) { this.zone = !!l; if (l) l.src = 'zone'; this.gps = l; this.at = 0; this.off = 0; this.gpsT = 0; if (this.on) this.line.set(l); }
   navigate(near, on) {
-    if (this.zone) return;
+    if (this.zone) return; if (this.home && !placeOf(this.home)) this.aim(null); if (this.home?.[0] === '&') { const q = placeOf(this.home).street; if (Math.hypot(q.x - this.x.car.pos.x, q.z - this.x.car.pos.z) < 40) this.aim(null); }
     const { car } = this.x, P = car.pos, G = this.goal(), p = this.x.path, S = p.samples; car.fw(_v);
     if (on && near > p.finish + 3) { const o = this.road.out; if (!this.gps || this.gps.src !== 'out' + this.dest + this.home) { this.route({ x: o.x, z: o.z, h: o.h }, G, 'out' + this.dest + this.home); } return; } // still on the way out: the line starts where it ends
     if (on && near < p.finish && !this.home && !this.job) { if (this.gps) { this.gps = null; this.line.set(null); } this.lead = Math.max(0, S[p.start].dist - S[near].dist); return; } // on the way in
-    this.lead = null; if (this.lot) { if (this.home === this.lot.id) { this.gps = null; this.line.set(null); return; } if (this.gps?.src === 'lot') return; const q = this.lot.street, a = way(q, G, this.streets.shut), b = way({ ...q, h: q.h + Math.PI }, G, this.streets.shut), l = !b || a && a.at(-1).d <= b.at(-1).d ? a : b; if (l) { l.src = 'lot'; this.gps = l; this.at = 0; this.off = 0; this.line.set(l); } return; }
+    this.lead = null; if (this.lot) { if (this.home === this.lot.id) { this.gps = null; this.line.set(null); return; } if (this.gps?.src === 'lot') return; const q = this.lot.street, a = way(q, G, this.streets.bar), b = way({ ...q, h: q.h + Math.PI }, G, this.streets.bar), l = !b || a && a.at(-1).d <= b.at(-1).d ? a : b; if (l) { l.src = 'lot'; this.gps = l; this.at = 0; this.off = 0; this.line.set(l); } return; }
     if (this.gps && this.gps.src === 'me' && this.off < 16 && (this.gpsAge = (this.gpsAge || 0) + 1) < 60 && !(car.speed > 6 && this.back(car))) return; if (P.y > ground(P) + 9) return;
     this.route({ x: P.x, z: P.z, h: Math.atan2(_v.x, _v.z) }, G, 'me');
   }
   back(car) { const l = this.gps, q = l[Math.min(l.length - 1, this.at + 3)]; return Math.sin(q.h) * car.vel.x + Math.cos(q.h) * car.vel.z < -5 && this.off < 9 && l[this.at].d > 12; }
-  route(from, to, src) { const l = (outside(from) || outside(to) ? Land.wayTo : way)(from, to, this.streets.shut); this.gpsAge = 0; if (!l) { this.gps = null; this.line.set(null); return; } l.src = src; this.gps = l; this.at = 0; this.off = 0; this.line.set(l); }
+  route(from, to, src) { const l = (outside(from) || outside(to) ? Land.wayTo : way)(from, to, this.streets.bar); this.gpsAge = 0; if (!l) { this.gps = null; this.line.set(null); return; } l.src = src; this.gps = l; this.at = 0; this.off = 0; this.line.set(l); }
   // what the display says: { name, dist, side, turn }
   info() {
-    const t = track(this.dest), name = this.home ? placeOf(this.home).name : t.name; if (this.lead != null && !this.home) return { name, dist: this.lead, turn: null, gate: true }; const l = this.gps; if (!l) return { name, dist: null, turn: null, here: this.home && this.lot?.id === this.home }; const c = l.src === 'me' || l.src === 'zone' ? corner(l, this.at) : null; return { name, dist: l.at(-1).d - l[this.at].d + (this.home ? 0 : Math.max(0, S0(this.road))), turn: c && c.d < 170 ? c : null };
+    const t = track(this.dest), name = this.home ? placeOf(this.home)?.name || t.name : t.name; if (this.lead != null && !this.home) return { name, dist: this.lead, turn: null, gate: true }; const l = this.gps; if (!l) return { name, dist: null, turn: null, here: this.home && this.lot?.id === this.home }; const c = l.src === 'me' || l.src === 'zone' ? corner(l, this.at) : null; return { name, dist: l.at(-1).d - l[this.at].d + (this.home ? 0 : Math.max(0, S0(this.road))), turn: c && c.d < 170 ? c : null };
   }
   // the place to come back to: the last gate passed on the road of a track, also without the clock, or the last good spot on the streets
   keep(dt, near, on) {

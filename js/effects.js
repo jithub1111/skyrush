@@ -3,14 +3,14 @@ import * as THREE from 'three';
 import { U } from './env.js';
 
 const V3 = THREE.Vector3, _a = new V3(), _b = new V3(), _c = new V3(), _n = new V3(), _t = new THREE.Color();
-function softTex() { // lumpy smoke puff
+export function softTex() { // lumpy smoke puff
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
   for (let i = 0; i < 46; i++) { const a = Math.random() * 6.28, d = Math.random() * 34, r = 12 + Math.random() * 20, x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, 'rgba(255,255,255,.13)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 128, 128); }
   return new THREE.CanvasTexture(c);
 }
 function radial(stops, n = 64) { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), q = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); stops.forEach(([p, k]) => q.addColorStop(p, k)); g.fillStyle = q; g.fillRect(0, 0, n, n); return new THREE.CanvasTexture(c); }
 
-class Puffs { // point sprites with their own size, colour, opacity and spin
+export class Puffs { // point sprites with their own size, colour, opacity and spin
   constructor(scene, n, map, additive) {
     this.n = n; this.i = 0; this.P = Array.from({ length: n }, () => ({ p: new V3(), v: new V3(), life: 0, max: 1, s0: 1, s1: 1, a: 1, r: 0, w: 0, g: 0 }));
     const g = this.g = new THREE.BufferGeometry(); this.pos = new Float32Array(n * 3); this.dat = new Float32Array(n * 4); this.col = new Float32Array(n * 3);
