@@ -43,3 +43,5 @@ Libraries: three.js r170 (MIT), PeerJS 1.5.5 (MIT), Trystero 0.27 (MIT), bundled
 
 People and motion capture (models/people, and the body under the rider's own suit and helmet in models/rider): Microsoft Rocketbox Avatar Library, https://github.com/microsoft/Microsoft-Rocketbox, Copyright (c) 2020 Microsoft, MIT License (models/people/LICENSE.txt). Made smaller for Skyrush: textures scaled down, face bones joined to the head.
 House (models/house): modelled and lit for Skyrush. Some furniture, vases, plants and small objects: Poly Haven, https://polyhaven.com, CC0.
+Exhaust impulse responses behind the engine sounds (models/sound/pipes.json): engine-sim by Ange Yaghi, https://github.com/ange-yaghi/engine-sim, MIT License. Shortened and resampled for Skyrush.
+Rock, scree, dirt and sandstone of the mountains and the desert (textures/ground.jpg, ground_n.jpg): made from "Rock 023" and "Ground 037" by ambientCG, https://ambientcg.com, CC0.

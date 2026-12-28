@@ -43,9 +43,9 @@ export const BUMP = `
 
 export function facadeMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0 });
-  const sign = signTex(), noise = noiseTex(), rooms = new THREE.TextureLoader().load('./textures/rooms.webp'); rooms.colorSpace = THREE.SRGBColorSpace; rooms.anisotropy = 4;
+  const sign = signTex(), noise = noiseTex(), rooms = new THREE.TextureLoader().load('./textures/rooms.webp'); rooms.colorSpace = THREE.SRGBColorSpace; rooms.anisotropy = 4; const walls = new THREE.TextureLoader().load('./textures/walls.webp'); walls.colorSpace = THREE.SRGBColorSpace; walls.anisotropy = 8;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uNoise = { value: noise }; sh.uniforms.uSign = { value: sign }; sh.uniforms.uRoom = { value: rooms };
+    sh.uniforms.uNoise = { value: noise }; sh.uniforms.uSign = { value: sign }; sh.uniforms.uRoom = { value: rooms }; sh.uniforms.uWall = { value: walls };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 aB; attribute vec2 aM; attribute vec4 aS; flat varying vec2 vS; varying float vSu; varying vec3 vLP; flat varying vec3 vDim; varying vec3 vON; flat varying vec4 vB; varying vec3 vWP0;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -55,6 +55,8 @@ export function facadeMaterial() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       flat varying vec2 vS; varying float vSu; varying vec3 vLP; flat varying vec3 vDim; varying vec3 vON; flat varying vec4 vB; varying vec3 vWP0; uniform sampler2D uSign;
       float fGlass, fRough, fMetal, fH; vec4 fRefl; vec3 fEmis, fTilt;${COMMON}${BUMP}
+      // photographed walls (tools/walls.py): 0 old brick, 1 cut stone, 2 concrete, 3 ashlar. p in metres, S size of the picture in metres. Colour against its average, height
+      uniform sampler2D uWall; vec4 wall(float k, vec2 p, float S) { vec2 q = p / S, t = vec2(mod(k, 2.0), 1.0 - floor(k * 0.5)); vec4 c = textureGrad(uWall, (t + (8.0 + fract(q) * 1008.0) / 1024.0) * 0.5, dFdx(q) * 0.492, dFdy(q) * 0.492); c.rgb *= 2.0; return c; }
       // a room behind the window, photographed from outside (tools/rooms): q position on the glass (m), e direction, sz room size, k which room.
       // The camera stood as far out as the room is deep, so a point at depth z is drawn 1 / (1 + z / depth) as large.
       uniform sampler2D uRoom; const float SHOP[16] = float[16](0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 3.0, 6.0, 3.0, 4.0, 9.0, 7.0, 3.0, 0.0, 8.0);
@@ -90,9 +92,8 @@ export function facadeMaterial() {
             bool office = st < 1.5 || rib > 0.5; float nb = max(1.0, floor((office ? 5.6 : 4.4) / bw + 0.5)), gx = floor(id.x / nb), rh = h21(vec2(gx, id.y) + fs * 17.0), r2 = h21(id.yx + fs * 5.3); // nb windows look into one room
             // walls
             if (st < 0.5) { face = mix(vec3(0.33, 0.35, 0.37), face, 0.3); fRough = 0.35; fMetal = 0.7; }
-            else if (st > 1.5 && st < 2.5) { vec2 bp = vec2(u / 0.23, y / 0.078); bp.x += 0.5 * mod(floor(bp.y), 2.0); vec2 bf = fract(bp); float bl = clamp(max(fw.x / 0.23, fw.y / 0.078) * 1.4, 0.0, 1.0);
-              float mort = 1.0 - bx(bf.x, 0.06, 0.94, 0.08) * bx(bf.y, 0.12, 0.88, 0.16); vec3 br = face * (0.78 + 0.44 * h21(floor(bp))); face = mix(mix(br, vec3(0.5, 0.47, 0.43), mort), face * 1.0, bl); fH -= 0.022 * mort * (1.0 - bl); fRough = mix(0.80 + 0.16 * h21(floor(bp) + 7.0), 0.88, bl); }
-            else { float jt = max(1.0 - bx(p.x, 0.02, bw - 0.02, fw.x), 1.0 - bx(p.y, 0.02, fh - 0.02, fw.y)) * (1.0 - far); face *= 1.0 - 0.3 * jt; fH -= 0.035 * jt * nearK; fRough = 0.74 + 0.22 * nz.g; }
+            else if (st > 1.5 && st < 2.5) { vec4 W = wall(0.0, vec2(u + sd * 3.7, y), 1.9); face *= mix(vec3(1.0), W.rgb, 0.92); fH += 0.018 * W.a * nearK; fRough = 0.94 - 0.16 * W.a; }
+            else { float jt = max(1.0 - bx(p.x, 0.02, bw - 0.02, fw.x), 1.0 - bx(p.y, 0.02, fh - 0.02, fw.y)) * (1.0 - far); face *= 1.0 - 0.3 * jt; fH -= 0.035 * jt * nearK; bool cut = st < 1.5 || deco > 0.5; vec4 W = cut ? wall(1.0, vec2(u, y - g0), 4.6) : wall(2.0, vec2(u + sd * 5.0, y + floor(id.x * 0.5) * 1.3), 3.4); face *= mix(vec3(1.0), W.rgb, cut ? 0.7 : 0.8); fH += (cut ? 0.012 : 0.006) * W.a * nearK; fRough = 0.72 + 0.2 * (1.0 - W.a); }
             if (deco > 0.5) { float sp = bx(p.x, o.x, o.z, fw.x) * (1.0 - bx(p.y, o.y, o.w, fw.y)); face = mix(face, face * (0.42 + 0.16 * step(0.5, fract(p.x / 0.28)) * (1.0 - far)), sp * inside * mix(1.0, 0.6, far)); float fl = abs(fract(p.x / 0.52) - 0.5); face *= 1.0 - 0.22 * step(0.36, fl) * (1.0 - sp) * (1.0 - far); }
             if (rib > 0.5) { float cb = bx(p.y, 0.92, 1.05, fw.y) + bx(p.y, fh - 0.42, fh - 0.3, fw.y); face *= 1.0 - 0.45 * clamp(cb, 0.0, 1.0) * (1.0 - far); fRough = 0.5; }
             face *= (0.80 + 0.36 * nz.g) * (0.95 + 0.1 * nf.r); // weathering
@@ -102,6 +103,12 @@ export function facadeMaterial() {
             fH += (0.14 * sill + 0.10 * lint - 0.22 * win * step(0.5, st)) * (1.0 - far) * nearK + 0.009 * (nf.r + nf.g - 1.0) * nearK; // sills and lintels stand proud, windows sit back
             // reveals (shaded sides of the opening)
             face = mix(face, face * 0.45, clamp(win - gl, 0.0, 1.0));
+            if (st > 0.5) face *= 1.0 - 0.34 * bx(p.x, o.x - 0.1, o.z + 0.1, 0.12) * smoothstep(o.y - 0.62, o.y - 0.18, p.y) * step(p.y, o.y - 0.16) * (1.0 - far) * inside; // shade under the sill
+            // window frames and glazing bars, in the plane of the glass
+            float bar = 0.0; if (st > 0.5 && far < 0.99) { vec2 a = q - o.xy, sz = o.zw - o.xy; float fr = 0.055, tb = 0.026; bar = 1.0 - bx(a.x, fr, sz.x - fr, fw.x) * bx(a.y, fr, sz.y - fr, fw.y);
+              if (st < 1.5) bar = max(bar, max(bx(a.x, sz.x * 0.5 - tb, sz.x * 0.5 + tb, fw.x), bx(a.y, sz.y * 0.72 - tb, sz.y * 0.72 + tb, fw.y))); else if (st < 2.5) { bar = max(bar, bx(a.y, sz.y * 0.5 - 0.035, sz.y * 0.5 + 0.035, fw.y)); if (h11(sd * 4.7) < 0.55) bar = max(bar, bx(abs(a.x - sz.x * 0.5), -0.016, 0.016, fw.x) * step(h11(sd * 6.1), 0.5) + bx(abs(fract(a.x / sz.x * 3.0 + 0.5) - 0.5), -0.03, 0.03, fw.x * 1.5) * step(0.5, h11(sd * 6.1))); }
+              else if (st < 3.5) bar = max(bar, bx(a.x, sz.x * 0.5 - 0.04, sz.x * 0.5 + 0.04, fw.x)); else if (st < 4.5) bar = max(bar, bx(a.y, sz.y * 0.3 - tb, sz.y * 0.3 + tb, fw.y)); else if (st < 5.5) bar = max(bar, max(bx(a.x, sz.x * 0.5 - tb, sz.x * 0.5 + tb, fw.x), bx(abs(fract(a.y / sz.y * 3.0 + 0.5) - 0.5), -0.02, 0.02, fw.y * 1.2)));
+              else { float cx = fract(p.x / 1.4 + 0.5) - 0.5; bar = max(bar, bx(cx * 1.4, -0.035, 0.035, fw.x)); } bar *= gl * (1.0 - far); vec3 fc = h11(sd * 8.7) < 0.45 ? vec3(0.62, 0.61, 0.58) : h11(sd * 8.7) < 0.8 ? vec3(0.05, 0.055, 0.06) : vec3(0.10, 0.16, 0.13); face = mix(face, fc, bar); fRough = mix(fRough, 0.45, bar); gl *= 1.0 - bar; }
             // rooms behind the glass
             vec3 rm = vec3(0.32, 0.3, 0.28); if (far < 0.98) { float rk = h11(rh * 61.0 + 1.0); rk = office ? (rk < 0.45 ? 11.0 : rk < 0.75 ? 13.0 : 12.0) : (rk < 0.5 ? 14.0 : rk < 0.85 ? 15.0 : 13.0); rm = mix(room(vec2(clamp(q.x, 0.0, bw) + bw * (id.x - gx * nb), clamp(q.y, 0.0, fh)), e, vec3(bw * nb, fh, office ? 6.5 : 5.0), rk, fw), rm, far); }
             float spand = st < 0.5 ? mix(bx(p.y, fh - 0.95, fh, fw.y), 0.24, far) : 0.0; // opaque band at each floor of a glass tower
@@ -116,13 +123,14 @@ export function facadeMaterial() {
             fTilt = gl * (1.0 - far * 0.6) * (tg * (rh - 0.5) + vec3(0.0, r2 - 0.5, 0.0)) * (st < 0.5 ? 0.022 : 0.035);
           } else { // street level: shopfronts between stone piers, lit inside
             float ns = max(1.0, floor(L / 6.2)), sw = L / ns; float id = floor(u / sw), px = u - id * sw, s1 = h11(id * 3.17 + fs * 2.3); vec2 q = vec2(px, y) + e.xy / e.z * 0.35;
-            float solid = step(0.86, s1); // some bays are plain wall with a service door
+            vec2 mid = fract(vWP0.xz / 100.0) * 100.0 - 50.0; float back = step(dot(mid, vON.xz), 0.0) * step(max(abs(mid.x), abs(mid.y)), 38.0), solid = max(step(0.86, s1), back * step(0.1, s1)); // back: a wall on an alley, hardly any shops // some bays are plain wall with a service door
             float o = bx(px, 0.45, sw - 0.45, fw.x) * bx(y, 0.35, 3.45, fw.y) * (1.0 - solid); float gl = o * bx(q.x, 0.45, sw - 0.45, fw.x) * bx(q.y, 0.35, 3.45, fw.y);
             float mull = 1.0 - bx(fract(q.x / 1.6) * 1.6, 0.05, 1.55, fw.x); mull = max(mull, bx(q.y, 2.55, 2.65, fw.y)); gl *= 1.0 - mull * 0.95;
             vec3 stone = mix(vec3(0.42, 0.40, 0.37), vec3(0.16, 0.165, 0.17), step(0.6, h11(sd * 5.1))) * (0.8 + 0.4 * nz.g) * (0.9 + 0.2 * nf.r); stone *= 1.0 - 0.35 * smoothstep(0.7, 0.0, y);
-            { vec2 sb = vec2(u / 1.15, y / 0.58); sb.x += 0.5 * mod(floor(sb.y), 2.0); vec2 sf = fract(sb); float sj = 1.0 - bx(sf.x, 0.012, 0.988, fw.x / 1.15 + 0.004) * bx(sf.y, 0.024, 0.976, fw.y / 0.58 + 0.008); stone *= (1.0 - 0.45 * sj * nearK) * (0.88 + 0.24 * h21(floor(sb) + sd)); fH -= (0.035 * sj + 0.2 * o) * nearK; fH += 0.010 * (nf.r + nf.g - 1.0) * nearK; fRough = 0.70 + 0.25 * nz.g; } // cut stone blocks
-            face = stone; face = mix(face, vec3(0.05), clamp(o - gl, 0.0, 1.0) * 0.85);
-            if (solid > 0.5) { float dr = bx(px, sw * 0.35, sw * 0.65, fw.x) * bx(y, 0.0, 2.6, fw.y); face = mix(face, vec3(0.12, 0.13, 0.14), dr); }
+            if (back > 0.5 && st > 1.5 && st < 2.5) { vec4 W = wall(0.0, vec2(u + sd * 3.7, y), 1.9); stone = face * W.rgb * (0.72 + 0.36 * nz.g) * (1.0 - 0.4 * smoothstep(1.2, 0.0, y + nf.r * 0.5)); fH += 0.018 * W.a * nearK; fRough = 0.94 - 0.16 * W.a; } // alleys: the bare brick
+            else { float ash = step(0.62, h11(sd * 6.9)); vec4 W = wall(1.0 + 2.0 * ash, vec2(u, y), ash > 0.5 ? 2.4 : 4.4); stone *= mix(vec3(1.0), W.rgb, 0.85) * (1.0 - 0.3 * back); fH += (ash > 0.5 ? 0.025 : 0.016) * W.a * nearK; fRough = 0.72 + 0.22 * (1.0 - W.a); } fH *= 1.0 - o; fH -= 0.2 * o * nearK;
+            face = stone; face = mix(face, vec3(0.045), clamp(o - gl, 0.0, 1.0)); fRough = mix(fRough, 0.4, o);
+            if (solid > 0.5) { float dr = bx(px, sw * 0.35, sw * 0.65, fw.x) * bx(y, 0.0, 2.6, fw.y); face = mix(face, vec3(0.12, 0.13, 0.14), dr); fH *= 1.0 - dr; }
             float k = floor(h11(id * 7.7 + fs) * 16.0), sg = bx(px, 0.35, sw - 0.35, fw.x) * bx(y, 3.55, 4.45, fw.y) * (1.0 - solid);
             if (sg > 0.01) { vec2 su = vec2((px - 0.35) / (sw - 0.7), (y - 3.55) / 0.9); if (vS.x < 0.5 && (vON.z < -0.5 || vON.x > 0.5)) su.x = 1.0 - su.x; su = clamp(su, 0.01, 0.99);
               vec3 sc = texture2D(uSign, vec2((mod(k, 2.0) + su.x) * 0.5, 1.0 - (floor(k / 2.0) + 1.0 - su.y) / 8.0)).rgb; face = mix(face, sc, sg); fEmis += sc * sg * mix(0.02, 0.95, night); }
