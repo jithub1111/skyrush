@@ -1,6 +1,6 @@
 // Rewind: the last stretch of the race is kept in short steps, so a mistake can be wound back and driven again.
 const RATE = 1 / 20, KEEP = 12 * 20;
-const CAR = ['boost', 'nitro', 'gear', 'rpm', 'drift', 'steer', 'airTime', 'dd', 'driftT', 'push', 'kick', 'charge', 'aim', 'load', 'contacts', 'speed', 'vf', 'assist', 'draft'], BOT = ['idx', 'lap', 'done', 'finishT', 'lastGood', 'line', 'stuckT', 'behind', 'out', 'stall', 'parked', 'retry', 'failAt', 'gone'];
+const CAR = ['boost', 'nitro', 'bonus', 'hb', 'spun', 'spinLeft', 'spinD', 'spinT', 'gear', 'rpm', 'drift', 'steer', 'airTime', 'dd', 'driftT', 'push', 'kick', 'charge', 'aim', 'load', 'contacts', 'speed', 'vf', 'assist', 'draft'], BOT = ['idx', 'lap', 'done', 'finishT', 'lastGood', 'line', 'stuckT', 'behind', 'out', 'stall', 'parked', 'retry', 'failAt', 'gone'];
 const snapCar = (c) => ({ p: c.pos.toArray(), q: c.q.toArray(), v: c.vel.toArray(), w: c.w.toArray(), l: c.wheels.map((w) => w.len), s: c.lastSample, k: CAR.map((k) => c[k]) });
 function putCar(c, s) { c.pos.fromArray(s.p); c.q.fromArray(s.q); c.vel.fromArray(s.v); c.w.fromArray(s.w); c.p0.copy(c.pos); c.q0.copy(c.q); c.prevVel.copy(c.vel); c.wheels.forEach((w, i) => (w.len = s.l[i])); c.lastSample = s.s; CAR.forEach((k, i) => (c[k] = s.k[i])); c.hit = null; c.justLanded = 0; c.shock = 0; c.shiftT = 0; c.land = null; c.flyT = 0; c.settle = 0; c.tricks.length = 0; c.turned.set(0, 0, 0); }
 // one moment of a race: every car and the counters; also what is kept when the player leaves the app, see place.js

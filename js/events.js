@@ -38,7 +38,7 @@ export function status(race, x) {
     case 'canyon': return duelStatus(race);
     case 'chase': case 'patrol': return x.chase.status();
     case 'getaway': return { label: 'Busted', value: '', bar: x.police.s.bust, hot: x.police.s.bust > 0.3, sub: x.police.s.wrecks ? `${x.police.s.wrecks} wrecked` : '' };
-    case 'drift': case 'skill': { const v = x.skills.s.total, g = next(v); return { label: race.type === 'drift' ? 'Drift score' : 'Skill score', value: String(v), sub: g ? `next medal ${g}` : 'Gold', bar: v / race.T.at[2] }; }
+    case 'drift': case 'skill': { const v = x.skills.s.total, g = next(v); return { label: race.type === 'drift' ? 'Drift score' : 'Skill score', value: String(v), sub: (race.clips ? `Posts ${race.s.clips || 0}/${race.clips} · ` : '') + (g ? `next medal ${g}` : 'Gold'), bar: v / race.T.at[2] }; }
     case 'time': { const g = race.T.at; const k = race.t <= g[2] ? 2 : race.t <= g[1] ? 1 : race.t <= g[0] ? 0 : -1; return { label: k < 0 ? 'Out of medal time' : ['Bronze', 'Silver', 'Gold'][k] + ' pace until', value: k < 0 ? '' : x.fmt(g[k]), bar: k < 0 ? 0 : 1 - race.t / g[k] }; }
   }
   return null;

@@ -61,7 +61,7 @@ export function targets(type, path, laps, bots) {
   if (type === 'getaway' || type === 'chase') return { kind: 'time', at: [1e9, par * 1.35, par * 1.14] };
   if (type === 'traps') { const v = trapSpots(path).reduce((s, i) => s + pace(path).v[i] * 3.6, 0); return { kind: 'speed', at: [v * 0.82, v * 0.92, v * 1.01].map(Math.round) }; }
   if (type === 'wreck') { const g = Math.max(4, Math.round(par / 17)); return { kind: 'count', at: [Math.max(1, Math.round(g * 0.35)), Math.max(2, Math.round(g * 0.65)), g] }; }
-  if (type === 'drift') return { kind: 'score', at: [r5(par * 18), r5(par * 40), r5(par * 72)] };
+  if (type === 'drift') return { kind: 'score', at: [r5(par * 18), r5(par * 45), r5(par * 85)] };
   return { kind: 'score', at: [r5(par * 18), r5(par * 38), r5(par * 65)] };
 }
 export function medal(T, value) { let m = 0; T.at.forEach((x, i) => { if (T.kind === 'place' || T.kind === 'time' ? value <= x + 1e-6 : value >= x) m = i + 1; }); return m; }
