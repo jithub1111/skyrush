@@ -51,6 +51,7 @@ import { House, STYLES } from './house.js';
 import { Cast } from './cast.js';
 import { Walk } from './walk.js';
 import { Drink, Pour } from './drink.js';
+import { Safe } from './safe.js';
 import { Piano } from './piano.js';
 import { decor } from './decor.js';
 import { PEOPLE, FITS, loadPerson, loadFit } from './person.js';
@@ -118,6 +119,7 @@ const finalPass = new ShaderPass({
 composer.addPass(finalPass);
 { const draw = composer.render; composer.render = function (dt) { this.writeBuffer = this.renderTarget1; this.readBuffer = this.renderTarget2; draw.call(this, dt); }; } // the world always goes into the second picture, see smooth()
 if (!profile.look3) { profile.look3 = 1; if (matchMedia('(pointer:coarse)').matches) profile.res = profile.resTop = 1; } // the game got lighter: every phone starts sharp again
+if (!profile.look4) { profile.look4 = 1; for (const l of [profile.look, ...Object.values(profile.looks || {})]) if (l && (l.floor2 === 'bianco' || l.floor2 === 'oak')) l.floor2 = l.floor2 === 'oak' ? 'planks' : 'parquet'; } // the rooms upstairs got wooden floors
 let resScale = Math.max(0.55, Math.min(1, profile.res || 1)); // the sharpness this device managed last time
 function applyQuality() {
   const hi = profile.quality === 'high';
@@ -437,7 +439,7 @@ const carLine = (c) => { const r = rating(fitted(c, career.ups(c.id))); return `
 const walk = new Walk({ camera, house: showroom, el: $('walk'), step: (out) => audio && profile.sound && audio.step(out), spots: () => {
   const up = showroom.level, L = showroom.byLift(0, 1.0), ride = { x: L.x, z: L.z, r: 2.4, key: 'lift' + up, name: 'Lift', info: ['Bar, kitchen, lounge and bedroom upstairs' + (showroom.plan.roof ? ', and the rooftop above' : ''), '', ''][up], acts: rides() };
   const place = (i, x, z) => { const s = showroom.side[i], c = CARS.find((q) => q.id === s?.id); return c ? { x, z, r: 4.4, key: i + c.id, name: c.name, info: carLine(c), acts: [[c.bike ? 'Take this bike' : 'Take this car', () => swapCar(i)], ['Paint it', () => showCars(i)], ['Change the car', () => { showCars(i); $('wCarsB').querySelector('h4.put')?.scrollIntoView({ block: 'start' }); }]] } : { x, z, r: 4.4, key: 'empty' + i, name: 'Empty place', acts: [['Choose a car for it', () => showCars(i)]] }; };
-  const change = (x, z, r) => ({ x, z, r, key: 'wear', name: 'Wardrobe', acts: [['Change clothes', closet]] }); if (up) { const M = showroom.here.marks, D = walk.drink, G = D?.held, l = [ride]; if (up === 1 && walk.man) l.push(change(-6.6, 7.75, 2.4)); if (up === 2) walk.swim.offers(l); if (up === 2) M.cars.forEach((p, i) => l.push(place(i + 5, p[0], p[1]))); if (walk.man) for (const p of M.bar) l.push({ x: p[0] + 0.3, z: p[1], r: 1.5, key: 'bar' + p[1] + !!G + (G && D.full < 0.75), name: 'Bar', info: G ? '' : 'Whisky on ice', acts: G ? [...(D.full < 0.75 ? [['Fill the glass', () => { D.level(1); audio && profile.sound && audio.glass('clink'); walk.near = '-'; }]] : [['Take a sip', () => D.drink()]]), ['Put the glass down', () => { walk.act = new Pour(D, p, 1); }]] : [['Pour a drink', () => { walk.act = new Pour(D, p); }]] }); return l; }
+  const change = (x, z, r) => ({ x, z, r, key: 'wear', name: 'Wardrobe', acts: [['Change clothes', closet]] }); if (up) { const M = showroom.here.marks, D = walk.drink, G = D?.held, l = [ride]; if (up === 1 && walk.man) { l.push(change(-8.8, 7.75, 2.3)); const s = safe.offer(); if (s) { if (safe.open) s.info = `${career.d.credits.toLocaleString('en-US')} credits in your account`; l.push(s); } } if (up === 2) walk.swim.offers(l); if (up === 2) M.cars.forEach((p, i) => l.push(place(i + 5, p[0], p[1]))); if (walk.man) for (const p of M.bar) l.push({ x: p[0] + 0.3, z: p[1], r: 1.5, key: 'bar' + p[1] + !!G + (G && D.full < 0.75), name: 'Bar', info: G ? '' : 'Whisky on ice', acts: G ? [...(D.full < 0.75 ? [['Fill the glass', () => { D.level(1); audio && profile.sound && audio.glass('clink'); walk.near = '-'; }]] : [['Take a sip', () => D.drink()]]), ['Put the glass down', () => { walk.act = new Pour(D, p, 1); }]] : [['Pour a drink', () => { walk.act = new Pour(D, p); }]] }); return l; }
   const B = showroom.bays, l = [ride, { x: 0, z: 0, r: 4.6, key: 'me' + carSpec.id, name: carSpec.name, info: carLine(carSpec), acts: [[carSpec.bike ? 'Ride into the city' : 'Drive into the city', () => getIn(true)], ['Go to a race', () => getIn()], ['Paint and tuning', () => go('garage')]] }];
   B.forEach((b, i) => l.push(place(i, b[0], b[1])));
   { const q = (showroom.up3 || []).slice().sort((a, b) => Math.abs((a.a + a.b) / 2 - walk.x) - Math.abs((b.a + b.b) / 2 - walk.x))[0]; if (q) l.push({ x: Math.max(q.a + 1, Math.min(q.b - 1, walk.x)), z: 10.6, r: 2.3, key: 'gates' + !!showroom.keep, name: 'Garage doors', info: showroom.keep ? '' : 'A door goes up when you walk to it', acts: [[showroom.keep ? 'Close the doors' : 'Open all three', () => { showroom.keep = !showroom.keep; walk.near = '-'; cue([196, 262], 0.25, 0.1, 0.08); }]] }); }
@@ -447,6 +449,7 @@ const walk = new Walk({ camera, house: showroom, el: $('walk'), step: (out) => a
 const shadow = new Cast(); // of the person
 walk.piano = new Piano(walk, () => (profile.sound ? audio : null));
 walk.swim = new Swim(walk, (k, v) => audio && profile.sound && audio.water(k, v));
+const safe = new Safe(walk, (k) => audio && profile.sound && audio.safe(k)); // behind the desk upstairs
 walk.drink = new Drink(walk, (k) => audio && profile.sound && audio.glass(k));
 const FLOOR_NAMES = ['Garage', 'Living rooms', 'Rooftop'], floors = () => (showroom.plan?.roof ? [0, 1, 2] : [0, 1]);
 const rides = (r) => floors().filter((n) => n !== showroom.level).map((n) => [n === 1 ? 'To the living rooms' : n ? 'To the rooftop' : 'Down to the garage', () => lift(n)]);
