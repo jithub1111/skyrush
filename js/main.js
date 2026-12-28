@@ -51,7 +51,7 @@ import { Drifts, Clips, driftSpot } from './drift.js';
 import { Sound } from './sound.js';
 import { House, STYLES } from './house.js';
 import { Cast } from './cast.js';
-import { Walk } from './walk.js';
+import { keysLost, mayPress, onKeysLost, Walk } from './walk.js';
 import { Drink, Pour } from './drink.js';
 import { Safe } from './safe.js';
 import { Piano } from './piano.js';
@@ -256,7 +256,7 @@ function ghostOf(id) {
 const keys = {}; const touch = {};
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('input,textarea,select')) return;
-  keys[e.code] = true;
+  if (mayPress(e)) keys[e.code] = true;
   if (mode === 'race') {
     if (race?.intro > 0) { skipIntro(); return; }
     if (e.code === 'KeyR') respawn();
@@ -270,7 +270,7 @@ addEventListener('keydown', (e) => {
   else if (mode === 'paused' && ['Escape', 'KeyG', 'Tab'].includes(e.code)) { e.preventDefault(); if ($('map').classList.contains('on')) openMap(false); else if (e.code === 'Escape') pause(false); }
 });
 addEventListener('keyup', (e) => (keys[e.code] = false));
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+onKeysLost(() => { for (const k in keys) keys[k] = false; }); canvas.addEventListener('pointerdown', () => { if (keysLost()) window.focus(); });
 document.querySelectorAll('#touch button').forEach((b) => {
   const k = b.dataset.k;
   b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { } touch[k] = true; b.classList.add('down'); if (k === 'reset') respawn(); if (k === 'cam') cycleCam(); if (k === 'rew') startRewind(); if (k === 'use') useNow(); if (k === 'map') { touch[k] = false; b.classList.remove('down'); openMap(true); } if (k === 'pause') { touch[k] = false; b.classList.remove('down'); pause(true); } });
@@ -304,6 +304,7 @@ if (matchMedia('(pointer:coarse)').matches) { $('touch').classList.add('on'); do
 let padPrev = {};
 const wheel = new Wheel();
 function readInput(dt = 1 / 60) {
+  if (keysLost()) for (const k in keys) keys[k] = false;
   const k = (...c) => c.some((x) => keys[x]);
   const inp = {
     throttle: k('KeyW', 'ArrowUp') || touch.gas ? 1 : 0, brake: k('KeyS', 'ArrowDown') || touch.brake ? 1 : 0,
@@ -1099,18 +1100,24 @@ function chaseCam(dt) {
   const k = shake * shake * 0.007;
   if (k > 0.0001) { camera.rotateX(Math.sin(shT * 38) * k); camera.rotateZ(Math.sin(shT * 31 + 1) * k * 0.6); }
 }
-const camPt = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), camF = new THREE.Vector3(0, 0, 1), camU = new THREE.Vector3(0, 1, 0); let camPull = 0, camSteer = 0, camAir = 0, camSlide = 0, camRoll = 0;
+const camPt = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), camF = new THREE.Vector3(0, 0, 1), camU = new THREE.Vector3(0, 1, 0), camAim = new THREE.Vector3(0, 0, 1), camSoft = new THREE.Vector3(0, 0, 1); let camPull = 0, camPush = 0, camVf = 0, camAcc = 0, camSteer = 0, camAir = 0, camSlide = 0, camSlid = 0, camRoll = 0;
 const ease = (r, dt) => 1 - Math.exp(-dt * r);
 function chaseCam0(dt) {
   car.fw(_fw); car.up(_up);
   const desiredUp = car.contacts > 0 ? _up : _d.set(0, 1, 0);
-  if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camF.copy(_fw); camU.copy(_up); camPull = car.speed * 0.03; snapCam = false; }
+  if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camAim.copy(_fw); camSoft.copy(_fw); camVf = car.vel.dot(_fw); camAcc = camPush = 0; camF.copy(_fw); camU.copy(_up); camPull = car.speed * 0.03; snapCam = false; }
   camUp.lerp(desiredUp, ease(car.contacts > 0 ? 5 : 1.5, dt)).normalize();
   // the point the camera follows moves with the car's velocity and settles gently, so bumps and knocks do not reach the view
   camPt.addScaledVector(car.vel, dt); camPt.lerp(car.pos, ease(7, dt)); if (camPt.distanceToSquared(car.pos) > 1.4) camPt.sub(car.pos).setLength(1.18).add(car.pos);
   const vf = car.vel.dot(_fw), fly = car.contacts === 0 && car.airTime > 0.12 && car.speed > 10; camAir += ((fly && (car.landT > 0.35 || car.tricking) && car.airTime + car.landT > 1.1 ? 1 : 0) - camAir) * ease(fly ? 2.6 : 4, dt);
   _d.copy(_fw); if (fly) _d.copy(car.vel).normalize(); else if (vf > 4) _d.lerp(_v.copy(car.vel).normalize(), (car.dd ? 0.78 : 0.6) * Math.min(1, (vf - 4) / 8)).normalize();
-  camDir.lerp(_d, ease(car.shock > 0 ? 4.5 : 8, dt)).normalize(); const dir = _d.copy(camDir);
+  // round the car the camera swings after it with a soft delay (twice eased, so it neither starts nor stops with a jerk); up and down it follows closely, for ramps and loops
+  { const w = (car.bk ? 7.5 : 6.4) * (1 - 0.3 * Math.min(1, car.shock * 3)); camAim.lerp(_d, ease(w, dt)).normalize(); camSoft.lerp(camAim, ease(w, dt)).normalize(); }
+  camDir.lerp(_d, ease(car.shock > 0 ? 4.5 : 8, dt)).normalize(); const dir = _d.copy(camDir), rise = dir.dot(camUp);
+  if (Math.abs(rise) < 0.9) {
+    _side.copy(dir).addScaledVector(camUp, -rise).normalize(); const soft = camLook.copy(camSoft).addScaledVector(camUp, -camSoft.dot(camUp)), flat = soft.length();
+    if (flat > 0.3) { soft.divideScalar(flat); const far = Math.acos(Math.min(1, Math.max(-1, soft.dot(_side)))), MOST = 0.75; if (far > 0.01) soft.lerp(_side, 1 - MOST * Math.tanh(far / MOST) / far).normalize(); dir.copy(soft).multiplyScalar(Math.sqrt(1 - rise * rise)).addScaledVector(camUp, rise).normalize(); }
+  }
   // reversing: the chase camera swings smoothly round to look out of the back
   const revT = car.contacts > 0 && vf < -1.5 ? 1 : vf > -0.3 || car.contacts === 0 ? 0 : revCam;
   revCam += (revT - revCam) * (1 - Math.exp(-dt * 2.5));
@@ -1127,10 +1134,12 @@ function chaseCam0(dt) {
     camera.up.copy(camU); camera.lookAt(camLook.copy(camera.position).addScaledVector(camF, 25 * rev).addScaledVector(camU, hood ? -1.6 : -0.25));
     camera.fov = THREE.MathUtils.lerp(camera.fov, 70 + Math.min(14, car.speed * 0.15) + (car.boost > 0 || car.nitroOn ? 5 : 0), 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix(); return;
   }
-  camPull += (Math.min(2.2, car.speed * 0.03) - camPull) * ease(2.5, dt); camSteer += (car.steer - camSteer) * ease(4, dt);
-  camSlide += ((car.dd ? -car.driftA : 0) - camSlide) * ease(3, dt); _side.crossVectors(camUp, dir); // off to the outside in a slide, further back and higher in a big jump
-  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camAir * 3.2).addScaledVector(camUp, hgt + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5); camera.up.copy(camUp); if (car.bk) camera.up.addScaledVector(_side, camRoll += (car.bk.lean * 0.13 - camRoll) * ease(3.5, dt)); // the picture leans a little with the bike
-  camera.lookAt(camLook.copy(camPt).addScaledVector(camUp, 1.0).addScaledVector(dir, 4).addScaledVector(_side.crossVectors(camUp, dir), camSteer * 4 + camSlide * 1.6));
+  // the car pulls away from the camera when it accelerates and comes back to it under the brakes; knocks do not count
+  { const a = dt > 0 && car.shock <= 0 && car.contacts > 0 ? Math.max(-22, Math.min(16, (vf - camVf) / Math.max(dt, 0.008))) : 0; camVf = vf; camAcc += (a - camAcc) * ease(4, dt); camPush += (Math.max(-0.95, Math.min(1.15, camAcc * (camAcc > 0 ? 0.095 : 0.05))) - camPush) * ease(3.2, dt); }
+  camPull += (Math.min(2.2, car.speed * 0.03) - camPull) * ease(2.5, dt); camSteer += (car.steer - camSteer) * ease(3, dt);
+  camSlid += ((car.dd ? -car.driftA : 0) - camSlid) * ease(6, dt); camSlide += (camSlid - camSlide) * ease(6, dt); _side.crossVectors(camUp, dir); // off to the outside in a slide, further back and higher in a big jump
+  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camPush - camAir * 3.2).addScaledVector(camUp, hgt + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5); camera.up.copy(camUp); if (car.bk) camera.up.addScaledVector(_side, camRoll += (car.bk.lean * 0.13 - camRoll) * ease(3.5, dt)); // the picture leans a little with the bike
+  camera.lookAt(camLook.copy(camPt).addScaledVector(camUp, 1.0).addScaledVector(dir, 4).addScaledVector(_side.crossVectors(camUp, dir), camSteer * 2.6 + camSlide * 1.4));
   camera.fov = THREE.MathUtils.lerp(camera.fov, 60 + Math.min(20, car.speed * 0.22) + (car.boost > 0 || car.nitroOn ? 6 : 0) + (car.kick > 0 ? 4 : 0) + punch * 7 + camAir * 5, 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
 }
 

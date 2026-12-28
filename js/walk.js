@@ -5,6 +5,14 @@ import * as THREE from 'three';
 const INDOOR = { c: '#ffe9cf', i: 0.95, d: [0.42, 1, 0.3], s: 0.5 }, DUSK = { c: '#ffd9bd', i: 0.7, d: [-0.4, 0.85, 0.2], s: 0.42 }, CABIN = { c: '#fff0dd', i: 0.7, d: [0.1, 1, 0.15], s: 0.4 };
 const TAU = Math.PI * 2, R = 0.27, EYE = 1.66, near = (a, b) => a - TAU * Math.round((a - b) / TAU), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (t) => t * t * (3 - 2 * t), V3 = THREE.Vector3, _a = new V3(), _b = new V3(), _c = new V3(), _q = new THREE.Quaternion();
 
+// Keys on a computer: a key that is let go outside the game never tells us. So all keys count as let go when the game loses the keyboard (also checked
+// for every picture, because that message can be missed), when a right-click menu opens, and with the command key, which swallows the others on a Mac.
+export const keysLost = () => !document.hasFocus();
+export const mayPress = (e) => !e.metaKey && !/^Meta/.test(e.code) && !keysLost();
+export function onKeysLost(clear) {
+  addEventListener('blur', clear); addEventListener('pagehide', clear); document.addEventListener('visibilitychange', clear); addEventListener('contextmenu', (e) => { if (!e.defaultPrevented) clear(); });
+  for (const n of ['keydown', 'keyup']) addEventListener(n, (e) => { if (/^Meta/.test(e.code)) clear(); });
+}
 export class Walk {
   constructor({ camera, house, el, spots, step }) {
     Object.assign(this, { camera, house, el, spots, step, on: false, x: 0, z: 0, y: 0, yaw: 0, pitch: 0, lookY: 0, lookP: 0, vx: 0, vz: 0, eye: EYE, face: 0, seat: null, keys: {}, near: '', gone: 0, padB: false, third: true, dist: 2.6, man: null, act: null, drink: null, piano: null, swim: null });
@@ -12,19 +20,19 @@ export class Walk {
     const T = (this.t = { walk: null, look: null, ox: 0, oy: 0, mx: 0, my: 0, run: 0, lx: 0, ly: 0 });
     const place = (x, y) => { stick.style.left = x + 'px'; stick.style.top = y + 'px'; stick.classList.add('held'); };
     pad.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); pad.setPointerCapture?.(e.pointerId);
+      e.preventDefault(); if (keysLost()) window.focus(); pad.setPointerCapture?.(e.pointerId); // a click back into the game brings the keyboard back
       if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.45 && T.walk === null) { T.walk = e.pointerId; T.ox = clamp(e.clientX, 62, innerWidth); T.oy = clamp(e.clientY, 62, innerHeight - 62); T.mx = T.my = T.run = 0; place(T.ox, T.oy); return; }
       if (T.look === null) { T.look = e.pointerId; T.lx = e.clientX; T.ly = e.clientY; }
     });
     pad.addEventListener('pointermove', (e) => {
       if (e.pointerId === T.walk) { let dx = (e.clientX - T.ox) / 46, dy = (e.clientY - T.oy) / 46; const l = Math.hypot(dx, dy); T.run = l > 1.75 ? 1 : l < 1.45 ? 0 : T.run; stick.classList.toggle('run', !!T.run); if (l > 1) { dx /= l; dy /= l; } T.mx = dx; T.my = -dy; const k = T.run ? 52 : 34; knob.style.transform = `translate(${dx * k}px,${dy * k}px)`; }
-      else if (e.pointerId === T.look) { const k = 2.3 / Math.max(420, Math.min(innerWidth, innerHeight * 1.4)); this.turn((e.clientX - T.lx) * k * 1.25, (e.clientY - T.ly) * k); T.lx = e.clientX; T.ly = e.clientY; }
+      else if (e.pointerId === T.look) { if (e.pointerType === 'mouse' && !e.buttons) { T.look = null; return; } const k = 2.3 / Math.max(420, Math.min(innerWidth, innerHeight * 1.4)); this.turn((e.clientX - T.lx) * k * 1.25, (e.clientY - T.ly) * k); T.lx = e.clientX; T.ly = e.clientY; }
     });
     const up = (e) => { if (e.pointerId === T.walk) { T.walk = null; T.mx = T.my = T.run = 0; knob.style.transform = ''; stick.classList.remove('held', 'run'); stick.style.left = stick.style.top = ''; } if (e.pointerId === T.look) T.look = null; };
     for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(n, up);
     pad.addEventListener('contextmenu', (e) => e.preventDefault()); pad.addEventListener('wheel', (e) => { this.zoom = clamp((this.zoom || 1) + e.deltaY * 0.001, 0.6, 1.6); }, { passive: true });
-    addEventListener('keydown', (e) => { if (!this.on || this.held || e.target.matches?.('input,select,textarea')) return; this.keys[e.code] = true; if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyE' || e.code === 'Enter') this.use(0); if (e.code === 'KeyF') this.use(1); if (e.code === 'KeyV' || e.code === 'KeyC') this.view(); });
-    addEventListener('keyup', (e) => (this.keys[e.code] = false)); addEventListener('blur', () => (this.keys = {}));
+    addEventListener('keydown', (e) => { if (!this.on || this.held || e.target.matches?.('input,select,textarea') || !mayPress(e)) return; this.keys[e.code] = true; if (/^Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyE' || e.code === 'Enter') this.use(0); if (e.code === 'KeyF') this.use(1); if (e.code === 'KeyV' || e.code === 'KeyC') this.view(); });
+    addEventListener('keyup', (e) => (this.keys[e.code] = false)); onKeysLost(() => { this.keys = {}; if (keysLost()) T.look = null; });
   }
   turn(dx, dy) { if (dx || dy) this.trail = 0; this.lookY -= dx; this.lookP = clamp(this.lookP - dy, -1.1, 0.95); }
   view(third = !this.third) { this.third = third; this.onview?.(third); }
@@ -75,7 +83,7 @@ export class Walk {
 
   // ---------- every frame ----------
   frame(dt) {
-    const T = this.t, k = this.keys, gp = navigator.getGamepads?.()[0], dz = (v) => (Math.abs(v) < 0.14 ? 0 : v), M = this.man; let mx = T.mx, my = T.my;
+    if (keysLost()) this.keys = {}; const T = this.t, k = this.keys, gp = navigator.getGamepads?.()[0], dz = (v) => (Math.abs(v) < 0.14 ? 0 : v), M = this.man; let mx = T.mx, my = T.my;
     if (k.KeyW || k.ArrowUp) my += 1; if (k.KeyS || k.ArrowDown) my -= 1; if (k.KeyD) mx += 1; if (k.KeyA) mx -= 1; if (k.ArrowRight) this.lookY -= dt * 2; if (k.ArrowLeft) this.lookY += dt * 2;
     if (gp) { mx += dz(gp.axes[0] || 0); my -= dz(gp.axes[1] || 0); this.turn(dz(gp.axes[2] || 0) * dt * 2.6, dz(gp.axes[3] || 0) * dt * 1.8); const b = gp.buttons[0]?.pressed; if (b && !this.padB) this.use(0); this.padB = b; }
     const l = Math.min(1, Math.hypot(mx, my)), run = T.run || k.ShiftLeft || k.ShiftRight || gp?.buttons[10]?.pressed, max = this.swim?.speed(Math.min(1, Math.hypot(mx, my)), run) || (run ? 3.3 : 1.62); if (Math.hypot(mx, my) > 1) { const q = Math.hypot(mx, my); mx /= q; my /= q; }
