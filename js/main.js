@@ -602,7 +602,7 @@ function carMaterials(mesh) { // sets the car up for local reflections and lists
 const ahead = (what) => { const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); const done = renderer.compileAsync(what, camera, scene); renderer.setRenderTarget(rt); return done; }; // prepares the programs of something before it is drawn
 Bot.prepare = async (mesh) => {
   for (const t of carMaterials(mesh)) { renderer.initTexture(t); await new Promise((r) => setTimeout(r, 30)); }
-  await ahead(mesh);
+  await Promise.race([ahead(mesh), new Promise((r) => setTimeout(r, 8000))]); // a graphics chip that loses track must not leave a car out for good
   if (probes.cur) setEnv(mesh, probes.cur.rt.texture);
 };
 function setEnv(mesh, map) { mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) if (t.isMeshStandardMaterial) t.envMap = map; }); }
