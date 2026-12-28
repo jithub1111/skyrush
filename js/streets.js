@@ -80,7 +80,7 @@ export class Streets extends Traffic {
   }
   begin(p) { this.seed ||= 4711; for (const c of this.all) { c.v0 ||= 9 + this.rnd() * 6; c.pos = new V3(); c.vel = new V3(); c.f = new V3(0, 0, 1); c.q = new THREE.Quaternion(); c.mass = 1500; c.fw = function () { return this.f; }; this.renew(c, p, false); } }
   update(dt, idx, cars, me, onHit) {
-    this.near.length = 0; if (!this.on || !this.all) return; this.clock += dt; const L = [light(this.clock, 0), light(this.clock, 1)], P = me.pos; U.fx.value[2] = L[1]; U.fx.value[3] = L[0]; this.list.length = 0; if (!this.begun) { this.begun = true; this.begin(P); }
+    this.near.length = 0; if (!this.on || !this.all) return; this.clock += dt; const L = [light(this.clock, 0), light(this.clock, 1)], P = (this.foot || me).pos, inWay = this.foot ? [...cars, this.foot] : cars; /* foot: the player walking about, see stroll.js */ U.fx.value[2] = L[1]; U.fx.value[3] = L[0]; this.list.length = 0; if (!this.begun) { this.begun = true; this.begin(P); }
     // rows of cars by lane, to find who is in front
     const rows = new Map(); for (const c of this.all) { if (c.dead || c.hit || c.turn) continue; const k = (c.ax ? 1e6 : 0) + (c.ln + 50) * 100 + (c.dir > 0 ? 50 : 0) + (c.off > 3 ? 1 : 0); let r = rows.get(k); if (!r) rows.set(k, (r = [])); r.push(c); } for (const r of rows.values()) r.sort((a, b) => (a.o - b.o) * a.dir);
     for (const r of rows.values()) for (let i = 0; i < r.length; i++) r[i].front = r[i + 1] || null;
@@ -104,7 +104,7 @@ export class Streets extends Traffic {
           const at = J / B, ax = !c.ax, dir = c.ax ? -s * c.dir : s * c.dir, to = { ax, ln: at, dir, off: c.off, o: c.ln * B + dir * 9.5, next: null }, l0 = this.lane(c), l1 = this.lane(to), a = c.ax ? [c.o, l0] : [l0, c.o], b = ax ? [to.o, l1] : [l1, to.o], m = c.ax ? [l1, l0] : [l0, l1]; c.turn = { p: [...a, ...m, ...b], s: 0, l: (Math.hypot(b[0] - a[0], b[1] - a[1]) + Math.hypot(m[0] - a[0], m[1] - a[1]) + Math.hypot(b[0] - m[0], b[1] - m[1])) / 2, to }; }
         else if (d < 1 && c.next) c.next = null;
       }
-      if (close) for (const o of cars) { _a.subVectors(o.pos, c.pos); const z = _a.dot(c.f), x = Math.abs(_a.x * c.f.z - _a.z * c.f.x); if (z > 0 && z < 6 + c.v * 1.6 && x < 2.1 && Math.abs(_a.y) < 3) vmax = Math.min(vmax, Math.max(0, o.vel.dot(c.f) + (z - 7.5) * 0.7)); } // nobody drives into you
+      if (close) for (const o of inWay) { _a.subVectors(o.pos, c.pos); const z = _a.dot(c.f), x = Math.abs(_a.x * c.f.z - _a.z * c.f.x); if (z > 0 && z < 6 + c.v * 1.6 && x < 2.1 && Math.abs(_a.y) < 3) vmax = Math.min(vmax, Math.max(0, o.vel.dot(c.f) + (z - 7.5) * 0.7)); } // nobody drives into you
       c.brake = vmax < c.v - 0.8 || c.v < 0.4; c.v = Math.max(0, c.v + Math.max(-8 * dt, Math.min(2.6 * dt, vmax - c.v))); if (!c.turn) c.o += c.v * c.dir * dt; this.spot(c);
       if (close) { c.f.set(Math.sin(c.y), 0, Math.cos(c.y)); c.pos.set(c.x, 0.55 + c.g, c.z); c.vel.copy(c.f).multiplyScalar(c.v); c.q.setFromAxisAngle(UP, c.y); if (c.up) c.q.multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), -c.up)); this.list.push(c); }
     }

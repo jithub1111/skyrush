@@ -24,7 +24,7 @@ import { flight } from './air.js';
 import { Net, WEB, NetCar, pack, skin, newCode, clean, CODE } from './net.js';
 import { loadFleet } from './fleet.js';
 import { Folk } from './folk.js';
-import { Life } from './life.js';
+import { Life } from './life.js'; import { Stroll } from './stroll.js';
 import { Traffic, openRoad } from './traffic.js';
 import { Parked } from './parked.js';
 import { setupApp, fillScreen, installed } from './app.js';
@@ -336,7 +336,7 @@ function updateAudio(inp, dt = 1 / 60) {
   if (!audio) return; const racing = mode === 'race' && !(race?.intro > 0) || mode === 'replay' && !replay.paused || leave.on && leave.t > 0.25; ear.p.copy(camera.position); ear.r.setFromMatrixColumn(camera.matrixWorld, 0); const M = audio.music, w = world3;
   if (mode === 'race') { const s = path.samples[race.idx], half = path.W / 2, lat = Math.abs(_v.subVectors(car.pos, s.p).dot(s.R)); w.pipe = !!s.pipe; w.echo = env.p.night > 0.2 && car.pos.y < 25; w.wet = env.p.wet; w.kerb = car.contacts > 1 && !s.pipe && lat > half - 1.5 && lat < half + 0.4; const near = Math.min(...[0, ...path.cps].map((i) => path.samples[i].p.distanceTo(car.pos))); w.crowd = race.count > 0 || race.done ? 1 : Math.max(0, 1 - near / 110) * 0.7; w.siren = chase.on && !race.done ? chase.siren() : police.units.length && !race.done ? Math.max(0, 1 - (police.close ?? 200) / 260) : life.siren();
     M.energy += ((race.count > 0 ? 0.3 : race.done ? 0.35 : Math.min(1, 0.5 + car.speed / 160 + (skills.s.mult > 2 ? 0.12 : 0) + (car.nitroOn ? 0.1 : 0))) - M.energy) * Math.min(1, dt * 0.8); M.muffle = race.rew > 0; } else { M.muffle = mode === 'paused'; M.energy += ((mode === 'garage' ? 0.24 : 0.14) - M.energy) * Math.min(1, dt); }
-  if (mode === 'replay') { _v.subVectors(car.pos, camera.position); const d = Math.max(1, _v.length()); w.near = Math.max(0.12, 1 / (1 + (d / 26) ** 1.4)); w.dop = 1 / (1 + Math.max(-0.35, Math.min(0.35, _v.dot(car.vel) / d / 343))); } else { w.near = 1; w.dop = 1; }
+  if (mode === 'replay') { _v.subVectors(car.pos, camera.position); const d = Math.max(1, _v.length()); w.near = Math.max(0.12, 1 / (1 + (d / 26) ** 1.4)); w.dop = 1 / (1 + Math.max(-0.35, Math.min(0.35, _v.dot(car.vel) / d / 343))); } else { w.near = stroll.on ? 0.001 : 1; w.dop = 1; }
   audio.update(profile.sound && racing, car, inp, w, dt);
 }
 const cue = (...a) => { if (audio && profile.sound) audio.tone(...a); };
@@ -344,7 +344,7 @@ const cue = (...a) => { if (audio && profile.sound) audio.tone(...a); };
 // ---------- screens ----------
 let mode = 'menu', held = false, heldAt = 0;
 const screens = ['map', 'offer', 'menu', 'mp', 'tracks', 'career', 'photo', 'garage', 'walk', 'leave', 'settings', 'hud', 'pause', 'results', 'replay', 'ed'];
-function show(name) { if (name !== 'hud') document.body.classList.remove('cine'); if (name !== 'garage' && name !== 'walk') showroom.show(null, false); if (name !== 'walk') walk.stop(); screens.forEach((s) => $(s).classList.toggle('on', s === name)); }
+function show(name) { if (name !== 'hud') document.body.classList.remove('cine'); if (name !== 'garage' && name !== 'walk') showroom.show(null, false); if (name !== 'walk') walk.stop(); screens.forEach((s) => $(s).classList.toggle('on', s === name)); if (app.stroll?.on) { const stroll = app.stroll; stroll.held = name !== 'hud'; if (name === 'hud') $('walk').classList.add('on'); else if (/^(menu|garage|tracks|results)$/.test(name)) stroll.drop(); } }
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
 function go(where) {
   if (up && ['race', 'paused', 'photo', 'results', 'replay'].includes(mode)) place.clear(); hold(false); initAudio();
@@ -639,7 +639,7 @@ function startRace(track, opts = {}) {
 app.startRace = startRace;
 // ---------- free roam ----------
 function startRoam(id = null, at = null, how = {}) { // id: the first goal, at: the track to start in front of (or the gate of the house), how: { slot } in a row with friends, { by } next to one of them
-  cityAt = Date.now(); const joint = crewWanted(), by = joint && (how.by || (!at && crew.out()[0]?.peer)), near = by && net.of(by), k = joint && mpCfgNow(); if (joint) { app.setTime(SKIES[k.m] ? k.m : profile.time || 'night'); if (near) id = at = TOUR[near.s?.[18]] || near.ci?.d; else if (!id) { id = crew.on ? roam.dest : crew.dest() || k.t; at ||= id; } if (!TOUR.includes(id)) id = TOUR[0]; if (!homeOf(at) && !'%&'.includes(at?.[0])) at = id; }
+  cityAt = Date.now(); setTimeout(() => { if (race?.roam && !walk.man) bring(profile.who); }, 7000); const joint = crewWanted(), by = joint && (how.by || (!at && crew.out()[0]?.peer)), near = by && net.of(by), k = joint && mpCfgNow(); if (joint) { app.setTime(SKIES[k.m] ? k.m : profile.time || 'night'); if (near) id = at = TOUR[near.s?.[18]] || near.ci?.d; else if (!id) { id = crew.on ? roam.dest : crew.dest() || k.t; at ||= id; } if (!TOUR.includes(id)) id = TOUR[0]; if (!homeOf(at) && !'%&'.includes(at?.[0])) at = id; }
   chase.stop(); setDuty(null); sharpen(); initAudio(); clearBots(); traffic.stop(); police.stop(); roam.close(); const goal = id || Roam.next(profile.roamed || TOUR.at(-1));
   race = { roam: true, live: false, type: 'time', opts: {}, order: [0], next: 0, idx: 0, lastCp: 0, t: 0, lap: 1, laps: 1, count: 0, intro: 0, done: false, splits: [], lapTimes: [], bestSplits: [], rewinds: rewindsFull(), rew: 0, rate: 1, rev: 0, hits: 0, wrong: 0, place: 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, msgT: 0, bots, s: {}, ghost: null, crew: joint };
   roam.open(goal); kerb.reset(); car.configure(liveSpec(), tune()); car.assist = 1; car.nitro = 1; takedowns.start([], car, null); car.paint = custom().color; car.wrecked = false; skills.reset(); skills.only = ''; clips.stop(); drifts.close(); drifts.open(); life.open(); if (!crew.on) car.bonus = 0; race.T = targets('time', path, 1, 0); race.plan ||= planSpeeds(path, liveSpec(), 0.93 * tune().grip, racingLine(path));
@@ -685,7 +685,15 @@ const life = (app.life = new Life({ scene, car, city, skills, folk, get glow() {
   pay(n, title, line) { career.spend(-n); flash(title, 2.6, line); if (audio && profile.sound) audio.music.sting(true); buzz(120); }, party() { if (env.p.night > 0.2) show3d.celebrate(car.pos, car.fw(_v), 7); },
   fade(f) { $('fade').classList.add('on'); setTimeout(() => { if (mode === 'race' && race?.roam) f(); $('fade').classList.remove('on'); }, 420); }, start() { race.count = 3.2; race.beep = race.shown = null; race.rev = 0.16; race.t = 0; } }));
 useLife((id) => life.find(id));
-const useNow = () => { if (chase.on) { chase.use(); return; } if (mode !== 'race' || !race?.roam || race.count > 0) return; const a = life.act() || roam.act(); if (a) { cue([523, 784], 0.3, 0.12, 0.1); a.go(); } };
+// on foot in the city, see stroll.js
+const stroll = (app.stroll = new Stroll({ scene, camera, el: $('walk'), car, world, env, home: walk, folk, get spec() { return carSpec; }, get mesh() { return carMesh; }, cars() { const L = [car, ...bots.filter((b) => !b.gone && !b.ghost).map((b) => b.car), ...roam.streets.list, ...life.bodies()]; if (stroll.on || stroll.busy || mode === 'race') kerb.round({ x: stroll.wx, z: stroll.wz }, 14, (c) => { if (!c.off) L.push(c); }); return L; },
+  fade: (on) => $('fade').classList.toggle('on', on), sound: (k) => { if (audio && profile.sound) audio.door(k); }, step: (out) => audio && profile.sound && audio.step(out), flash: (...a) => flash(...a), async person() { if (!walk.man) { flash('One moment', 1.2); await bring(profile.who); } return walk.man; },
+  onout() { stroll.race = race; stroll.car0 = car.pos.clone(); car.ridden = false; document.body.classList.add('onfoot'); $('msg').innerHTML = ''; $('wHint').classList.remove('off'); show('hud'); }, onin() { car.ridden = true; roam.streets.foot = null; document.body.classList.remove('onfoot'); $('walk').classList.remove('on'); snapCam = true; } }));
+const act = () => (stroll.on ? null : life.act() || roam.act() || (!race.live && !life.duel && stroll.still > 0.4 && stroll.can ? { name: carSpec.bike ? 'GET OFF' : 'GET OUT', go: () => stroll.leaveCar() } : null));
+function onFoot(dt) { // the picture while the player walks; the car stands where it was left
+  if (race !== stroll.race || car.pos.distanceToSquared(stroll.car0) > 64) { stroll.drop(); chaseCam(dt); return; } stroll.walkFrame(dt); if (!stroll.on) { chaseCam(dt); return; } roam.streets.foot = stroll.body_; fx.eye = camera.position;
+}
+const useNow = () => { if (chase.on) { chase.use(); return; } if (mode !== 'race' || !race?.roam || race.count > 0) return; const a = act(); if (a) { cue([523, 784], 0.3, 0.12, 0.1); a.go(); } };
 const bigMap = app.bigMap = new Map2($('map'), { roam, life, car, esc, fmt, drifts, parks: city.lots, fw: () => car.fw(new THREE.Vector3()), owned, turf, race(e) { if (roam.live) roam.stop(''); turfRace(e); }, crew: () => crew, go(id, jump, all) { if (id[0] === '~') { openMap(false); jumpTo(null, null, { by: id.slice(1) }); return; } if (crew.on) { if (all) crew.lead(id); else if (!jump) crew.alone = true; } const home = id[0] === '@' ? homeOf(id.slice(1)) : id[0] === '!' ? turfSpot(id) : id[0] === '%' ? driftSpot(id) : id[0] === '&' ? life.find(id) : null; if (id[0] === '&' && !home) return; if (roam.live) roam.stop(''); if (jump && home && id[0] === '@' && owned(home.id)) { openMap(false); goHome(home.id); return; } if (jump) { openMap(false); jumpTo(home ? null : id, home ? home.id : id); return; } roam.aim(home ? null : id, home ? home.id : false); openMap(false); flash(home ? home.name : PRESETS.find((t) => t.id === id).name, 1.4, 'Follow the blue line'); } });
 function jumpTo(id, at, how) { $('fade').classList.add('on'); setTimeout(() => { startRoam(id, at, how); $('fade').classList.remove('on'); }, 420); }
 function openMap(on) { if (on) { if (!race?.roam || mode !== 'race' && mode !== 'paused') return; mode = 'paused'; show('map'); bigMap.open(); } else if (mode === 'paused') { mode = 'race'; show('hud'); } }
@@ -701,7 +709,7 @@ addEventListener('pointerdown', () => { if (mode === 'race' && race?.intro > 0 &
 // what the event rules may see and do
 const X = { car, skills, police: null, get bots() { return bots; }, get path() { return path; }, get idx() { return race.idx; }, fmt, cue: (...a) => cue(...a), flash: (...a) => flash(...a), progress: () => playerProgress(), finish: () => finish(), split: (h) => split(h), fail: (why, place) => finish(why, place), trap(v, par) { pop(`${profile.units === 'mph' ? Math.round(v / 1.609) + ' mph' : v + ' km/h'}`, v >= par ? 'Flying' : 'Trap'); cue([880, 1320], 0.2, 0.18); } };
 function respawn() {
-  if (mode !== 'race' || !race || race.done || race.count > 0) return; skills.lose(); if (race.roam && !race.live) { roam.rescue(); return; } if (chase.on && chase.role === 'cop' && Math.abs(chase.away) > 120 && chase.close()) return;
+  if (mode !== 'race' || !race || race.done || race.count > 0 || stroll.on) return; skills.lose(); if (race.roam && !race.live) { roam.rescue(); return; } if (chase.on && chase.role === 'cop' && Math.abs(chase.away) > 120 && chase.close()) return;
   placeAt(race.lastCp, race.lastCp > 45 ? 22 : 0); race.idx = race.lastCp; car.lastSample = path.samples[race.lastCp]; flash('Respawned', 0.8);
 }
 // ---------- rewind ----------
@@ -902,7 +910,7 @@ function raceStep(dt, inp) {
   if (race.mp && race.t > 420) { finish(race.chase ? '' : 'Out of time'); return; }
   if (!race.test) events.step(race, X, dt); if (race.done) return;
   if (duty) { beat(dt, inp); return; }
-  if (race.roam) { life.step(dt); if (race.live) { drifts.step(dt, true); roam.work(dt); } else { roam.step(dt, inp); if (mode === 'race') drifts.step(dt, race.live || !!life.duel); return; } }
+  if (race.roam) { life.quiet = stroll.on; life.step(dt); if (race.live) { drifts.step(dt, true); roam.work(dt); } else { roam.step(dt, inp); if (mode === 'race') drifts.step(dt, race.live || !!life.duel); return; } }
   rewind.record(dt, W);
   // checkpoints
   const S = path.samples, tgt = S[race.order[race.next]];
@@ -1042,7 +1050,7 @@ function drawHud(dt) {
   set($('spd'), Math.round(v)); set($('unit'), profile.units === 'mph' ? 'mph' : 'km/h');
   set($('gear'), car.vf < -0.5 ? 'R' : car.gear); $('revs').style.strokeDashoffset = (100 - car.rpm * 100).toFixed(1); $('revs').classList.toggle('red', car.rpm > 0.93); $('hud').classList.toggle('grid', race.count > 0 && !race.test);
   if (chase.on) { const u = chase.button(), B = $('tUse'); set(B, u.name); B.style.setProperty('--fill', `${Math.round(Math.max(0, Math.min(1, u.fill)) * 100)}%`); B.classList.toggle('none', !u.ready); B.classList.toggle('jump', u.go === 'jump'); }
-  if (race.roam) { const a = race.count > 0 ? null : life.act() || roam.act(), B = $('tUse'), on = a ? '' : 'none'; if (B.style.display !== on) B.style.display = on; if (a) { set(B, a.name); B.style.setProperty('--fill', '100%'); B.classList.remove('none'); B.classList.toggle('jump', !!a.hot); } }
+  if (race.roam) { stroll.still = car.speed < 0.6 ? stroll.still + dt : 0; const a = race.count > 0 ? null : act(), B = $('tUse'), on = a ? '' : 'none'; if (B.style.display !== on) B.style.display = on; if (a) { set(B, a.name); B.style.setProperty('--fill', '100%'); B.classList.remove('none'); B.classList.toggle('jump', !!a.hot); } }
   set($('hTime'), fmt(race.t)); set($('rewN'), race.rewinds); $('tRew').classList.toggle('none', race.rewinds < 1);
   const pos = race.chase || race.crew ? 0 : race.place || racePosition(), P = $('hPos'), key = pos ? pos + '/' + (bots.length + 1) : ''; if (P._v !== key) { const up = P._v && parseInt(P._v) > pos && race.count <= 0 && !race.done; P._v = key; P.innerHTML = pos ? `${pos}<i>/${bots.length + 1}</i>` : ''; if (up) { P.classList.remove('up'); void P.offsetWidth; P.classList.add('up'); if (race.t > 4 && race.t > (race.passT || 0)) { race.passT = race.t + 6; skills.add('Overtake', 120); } } }
   set($('hLap'), race.laps > 1 ? `Lap ${race.lap}/${race.laps}` : `${Math.min(100, Math.round(100 * race.idx / Math.max(1, path.closed ? path.samples.length : path.finish)))}%`);
@@ -1058,7 +1066,7 @@ function drawHud(dt) {
   const st = race.test ? null : race.roam ? roamStatus() : events.status(race, X), E = $('evt'); E.classList.toggle('on', !!st && race.count <= 0); if (st) { const [l, vv, b, su] = E.children; set(l, st.label); set(vv, st.value || ''); set(su, st.sub || ''); b.firstElementChild.style.width = Math.max(0, Math.min(100, st.bar * 100)).toFixed(0) + '%'; E.classList.toggle('hot', !!st.hot); }
   // skill chain
   const s = skills.s, live = skills.live, C = $('chain'); if (live > 30) { C.className = 'on'; set(C.children[0], live.toLocaleString('en')); const m = `×${s.mult.toFixed(1).replace('.0', '')}`, u = C.children[1]; if (u._v !== m) { set(u, m); u.classList.remove('bump'); void u.offsetWidth; u.classList.add('bump'); } C.children[2].style.transform = `scaleX(${Math.max(0, Math.min(1, s.t / 3.2)).toFixed(2)})`; chainT = 0; } else if (C.classList.contains('on') && (chainT += dt) > 1.1) C.classList.remove('on');
-  if (race.roam) { if ((miniN = !miniN)) smallMap(mctx, mini.width, roam, car, car.fw(_fw), roam.streets.list, city.lots, crew.list(), life.spots()); } else if (miniBase) {
+  if (race.roam) { if ((miniN = !miniN)) smallMap(mctx, mini.width, roam, stroll.on ? stroll.body_ : car, stroll.on ? _fw.set(Math.sin(stroll.yaw), 0, Math.cos(stroll.yaw)) : car.fw(_fw), roam.streets.list, city.lots, crew.list(), life.spots()); } else if (miniBase) {
     mctx.clearRect(0, 0, mini.width, mini.height); mctx.drawImage(miniBase, 0, 0); const dot = (p, col, rr) => { const [x, y] = miniTf(p); mctx.fillStyle = col; mctx.beginPath(); mctx.arc(x, y, rr, 0, 7); mctx.fill(); };
     if (race.traps) for (const i of race.traps) dot(path.samples[i].p, '#ffc53d', 7); if (!duty) dot(path.samples[race.order[race.next]].p, '#3df59a', 9); const flick = performance.now() / 160 | 0; if (chase.on) for (const o of chase.things) dot(path.samples[o.i].p, o.kind === 1 ? '#ffc53d' : '#b18cff', 8);
     bots.forEach((b, i) => { if (!b.gone && !b.parked) dot(b.car.pos, b.cop ? (flick % 2 === i % 2 ? '#ff3344' : '#3a86ff') : b.mark || b.custom.color, b === chase.target ? 11 : 8); }); police.units.forEach((b, i) => dot(b.car.pos, (performance.now() / 160 | 0) % 2 === i % 2 ? '#ff3344' : '#3a86ff', 9));
@@ -1220,14 +1228,14 @@ function frame(now) {
   if (mode === 'results' && camera.aspect < 0.8) { const h = $('results').querySelector('.side').getBoundingClientRect().top; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.5 - h * 0.56, innerWidth, innerHeight); } else if (mode === 'results') { const r = $('results').querySelector('.side').getBoundingClientRect(); camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight); } else if (mode !== 'garage' && !(mode === 'menu' && ($('menu').classList.contains('on') || $('mp').classList.contains('on'))) && camera.view?.enabled) camera.clearViewOffset();
   inCab = false;
   if (mode === 'race') {
-    const inp = app.auto ? app.auto() : readInput(dt); lastInp = inp;
+    const inp = stroll.on ? HOLD : app.auto ? app.auto() : readInput(dt); lastInp = inp;
     raceStep(dt, inp); styleStep(dt); const rolling = [...bots, ...police.units]; shown = race.rew > 0 || race.intro > 0 ? [] : [car, ...rolling.map((b) => b.car)]; const al = Math.min(1, acc / DT); shown.forEach((c) => c.showAt(al)); for (const b of rolling) if (!b.parked && !b.gone) syncCarMesh(b.mesh, b.car); syncCarMesh(carMesh, car);
-    if (race.intro > 0) director.intro(INTRO - race.intro, path, race.idx, car); else if (race.done) director.orbit(dt, car, path.samples[race.idx], path.W); else chaseCam(dt * race.rate);
+    if (race.intro > 0) director.intro(INTRO - race.intro, path, race.idx, car); else if (race.done) director.orbit(dt, car, path.samples[race.idx], path.W); else if (stroll.on) onFoot(dt); else chaseCam(dt * race.rate);
     guide.update(path, race.plan, race.idx, car.speed, race.done || race.intro > 0 || race.roam && !race.live || path.samples[race.idx].pipe ? 0 : profile.line, env.p.night, camMode === 1 || camMode > 2 ? 2 : 9);
     if (race.roam) roam.line.frame(dt, roam.gps ? roam.gps[roam.at].d : 0, env.p.night);
     drawHud(dt); updateAudio(race.done ? lastInp : inp, dt); effects(dt * race.rate); ghostUpdate();
-    { const out = camMode !== 3 && !inCab || revCam > 0.5 || race.done || race.intro > 0, B = carMesh.userData.bike; carMesh.visible = out || !!B; if (B) B.eyes = !out; }
-    env.follow(car.pos, car.speed > 3 ? _d.copy(car.vel).normalize() : car.fw(_d));
+    { const out = stroll.on || camMode !== 3 && !inCab || revCam > 0.5 || race.done || race.intro > 0, B = carMesh.userData.bike; carMesh.visible = out || !!B; if (B) B.eyes = !out; }
+    if (stroll.on) env.follow(stroll.pos || car.pos); else env.follow(car.pos, car.speed > 3 ? _d.copy(car.vel).normalize() : car.fw(_d));
     if (curMats) { const pz = 0.5 + 0.5 * Math.sin(now / 160); curMats.cpNext.emissiveIntensity = 1.6 + pz * 1.2; curMats.lbeam.uniforms.k.value = 0.1 + pz * 0.06; }
   } else if (mode === 'replay') { replayFrame(dt); replayBar();
   } else if (mode === 'results' && replay.on) { replayFrame(dt); // the best moments run behind the results
@@ -1274,7 +1282,7 @@ function frame(now) {
   fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
   fu.exposure.value = gar ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = gar ? 0 : env.p.sunI + fl * 3.2; if (gar || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
   fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * 0.075 + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
-  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else composer.render(dt); } autoResolution(rawMs);
+  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); composer.render(dt); } } autoResolution(rawMs);
 }
 applyQuality();
 if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); } // the wet night city shows the new lighting best

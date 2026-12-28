@@ -205,12 +205,13 @@ export class Life {
     const to = this.street(this.ahead(60, (r() - 0.5) * 120)) || this.street(this.ahead(-200)), l = to && this.line({ ...p, h: Math.atan2(P.x - p.x, P.z - p.z) }, { ...to, h: null }); if (!l) return false; const z = this.area(p.x, p.z) || this.area(P.x, P.z), G = GANGS[z ? z.gang : 'voltage'], used = this.racers.map((q) => q.name), name = G.crew.filter((n) => !used.includes(n))[Math.floor(r() * 2)] || G.crew[0];
     const act = this.actor(G.cars[Math.floor(r() * G.cars.length)], G.color), b = new Runner({ a: act, spec: act.spec, x: p.x, z: p.z }); b.drive(l, { u: 1, loop: true, top: 16, home: 2.2, v: 12 }); this.racers.push({ id: '&racer' + ++this.n, b, G, name, t: 0 }); return true;
   }
+  bodies() { return [...[...this.live.values()].flatMap((e) => e.cars), ...this.racers.map((q) => q.b), ...(this.chase ? [this.chase.run, ...this.chase.cops] : [])].filter((b) => b.a?.mesh?.visible); } // what a walker bumps into
   runRacers(dt) {
     const P = this.x.car.pos, S = this.x.streets, bs = this.racers.map((q) => q.b); for (const q of [...this.racers]) {
       if (this.duel?.R === q) continue; const b = q.b, d = (q.d = Math.hypot(b.x - P.x, b.z - P.z)); q.t += dt; if (b.on && b.left < 140) { const e = b.line.at(-1), h = e.h + (Math.random() - 0.5) * 3, to = this.street({ x: e.x + Math.sin(h) * 420, z: e.z + Math.cos(h) * 420 }), n = to && this.line({ x: e.x, z: e.z, h: e.h }, { ...to, h: null }); if (n) for (const p of n.slice(1)) b.line.push({ ...p, d: p.d + e.d }); else if (b.left < 20) q.off = true; }
       b.top = this.call?.q === q ? 24 : 16; b.go(dt, S.all, [this.x.car, ...bs]); if (d < 60) { const v = b.against(this.x.car, this.x.hit); if (v > 6) b.wreck(T.n, 0); else if (v && b.on) { b.rest = true; b.hit = 0; b.vel.set(0, 0, 0); b.v *= 0.9; } } if (!b.on && b.rest && (q.stop = (q.stop || 0) + dt) > 4) { if (d > 60) q.off = true; else if (b.line) { b.i = 0; const l = this.line({ x: b.x, z: b.z, h: b.h }, { ...b.line.at(-1), h: null }); if (l) { b.drive(l, { u: 0.5, loop: true, top: 16, home: 2.2, v: 0 }); q.stop = 0; } else q.off = true; } }
       if (d < 45 && !q.told && this.told !== q.name) { q.told = true; this.told = q.name; this.x.pop(q.name, q.G.name); } if (d > 640 || q.off && d > 60) { this.racers.splice(this.racers.indexOf(q), 1); this.free(b); if (this.call?.q === q) this.call = null; } }
-    const race = this.x.race, calm = !race.live && !race.zone && !this.duel; if (this.racers.length < (PHONE ? 2 : 3) && (this.nextR -= dt) <= 0) this.nextR = this.startRacer() ? 9 : 1.5;
+    const race = this.x.race, calm = !race.live && !race.zone && !this.duel && !this.quiet; if (this.racers.length < (PHONE ? 2 : 3) && (this.nextR -= dt) <= 0) this.nextR = this.startRacer() ? 9 : 1.5;
     if (this.call) { this.call.t -= dt; if (this.call.t <= 0 || !calm || this.call.q.d > 260) this.call = null; } else if (calm && (this.nextC -= dt) <= 0) { const q = this.racers.filter((o) => o.d < 170 && o.b.on && o.b.a.mesh).sort((a, b) => a.d - b.d)[0]; this.nextC = q ? 80 + Math.random() * 60 : 3; if (q && this.level) { this.call = { q, t: 12 }; this.x.flash(`${q.name} challenges you`, 2.6, `${q.G.name}. Press RACE to take it`); this.x.cue([523, 659, 523], 0.12, 0.14, 0.09); this.x.buzz(60); } }
   }
   get level() { const P = this.x.car.pos; return this.x.car.contacts > 2 && P.y < floor(P.x, P.z) + 2.2 && !this.x.roam.onRoad; } // down on the streets, where a race can start
@@ -232,7 +233,7 @@ export class Life {
     for (const e of [...this.live.values()]) this.near(e, dt); if (this.chase) this.runChase(dt); if (this.duel) this.runDuel(dt);
     if (!race.crew) this.runRacers(dt);
     // something new every minute or two
-    if (!race.live && !race.zone && !this.duel && !race.crew && (this.next -= dt) <= 0) this.next = !this.chase && P.y < floor(P.x, P.z) + 3 && this.startChase() ? 110 + Math.random() * 80 : 6;
+    if (!race.live && !race.zone && !this.duel && !race.crew && !this.quiet && (this.next -= dt) <= 0) this.next = !this.chase && P.y < floor(P.x, P.z) + 3 && this.startChase() ? 110 + Math.random() * 80 : 6;
     this.wet(dt); this.pigeons(dt);
   }
   // the button on the display: { name, go }
