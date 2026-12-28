@@ -10,7 +10,9 @@ import { asphaltTex } from './track.js';
 import { at, regions } from './land.js';
 import { setOcclusion, OCC_SIZE, U } from './env.js';
 import { Sight, shadowFirst, own, release } from './cull.js';
+import { Trim, gridOf } from './trim.js';
 
+const LANE = 4.2; // half the width of the alleys between the buildings of a block
 const BLOCK = 100, N = 16, HALF = BLOCK * N, TILE = 400, NT = (2 * HALF) / TILE;
 const PAL = [
   ['#8f979e', '#7e8a94', '#a4a7a8', '#6f7b85'], // glass towers (metal frame colour)
@@ -41,8 +43,8 @@ export class City {
     trees.forEach(([t, l], i) => { this.geo['trunk' + i] = t; this.geo['leaf' + i] = l; this.matOf['trunk' + i] = 'bark'; this.matOf['leaf' + i] = 'leaf'; });
     this.lo = { lamp: lampGeometry(true), signal: this.geo.signal }; KINDS.forEach((_, i) => { const k = 'car' + i; this.geo[k] = standIn(i, 'lite'); this.lo[k] = standIn(i, 'lo'); this.matOf[k] = 'prop'; });
     [11, 29, 53].forEach((s, i) => { const [t, l] = treeGeometry(s, 24, 1.7); this.lo['trunk' + i] = t; this.lo['leaf' + i] = l; });
-    for (const k of ['shelter', 'bench', 'planter', 'kiosk', 'cafe']) this.lo[k] = this.geo[k];
-    this.sight = new Sight(); this.wide = false; this.marks = new Landmarks(this.group); this.tiles = []; this.sets = {}; this.touched = new Set(); /* batches with a parked car that has been moved, see parked.js */ this.baking = () => false; this.traffic = this.makeTraffic();
+    for (const k of ['dump', 'crates', 'esc', 'esb', 'bulbs', 'shelter', 'bench', 'planter', 'kiosk', 'cafe']) this.lo[k] = this.geo[k];
+    this.sight = new Sight(); this.wide = false; this.marks = new Landmarks(this.group); this.tiles = []; this.sets = {}; this.touched = new Set(); /* batches with a parked car that has been moved, see parked.js */ this.baking = () => false; this.traffic = this.makeTraffic(); this.trim = new Trim(this.group, this.mats.prop, matchMedia('(pointer:coarse)').matches);
   }
   holes(L) { // L: squares [x, z, half] cut out of the ground, for houses that bring their own ground with cellars and pools. null: whole again
     if (this.cut === L) return; this.cut = L; this.flat ||= this.ground.geometry; if (this.ground.geometry !== this.flat) this.ground.geometry.dispose(); this.ground.geometry = this.flat; if (!L?.length) return;
@@ -67,20 +69,21 @@ export class City {
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0.7 })); m.castShadow = false; this.group.add(m); return m;
   }
   plan() { // decide what stands where, once
-    const r = rng(1337), ra = rng(99), rs = rng(2718), rq = rng(31337), rk = rng(8128), B = this.blds = [], P = this.props = [];
+    const r = rng(1337), ra = rng(99), rs = rng(2718), rq = rng(31337), rk = rng(8128), rs2 = rng(60613), B = this.blds = [], P = this.props = [];
     const pick = (a) => a[Math.floor(r() * a.length)];
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz - 500), mid = d < 1150;
       const park = r() < 0.06 + Math.min(0.4, d / 4500);
+      const shut = []; // what stands in front of an alley, if the block has one there
       // pavement furniture on all four sides
       for (let s = 0; s < 4; s++) {
         const ca = [1, 0, -1, 0][s], sa = [0, 1, 0, -1][s], at = (along, out) => [cx + ca * out - sa * along, cz + sa * out + ca * along]; // out: metres from the block centre
         const yaw = Math.atan2(ca, sa); // facing the street
         if (d < 1500) for (const a of [-37.5, -12.5, 12.5, 37.5]) { const [x, z] = at(a, 39.2); P.push({ k: 'lamp', x, z, y: yaw, s: 1 }); }
         if (d < 1400) for (const a of [-31, -19, -6, 6, 19, 31]) if (r() < 0.62) { const [x, z] = at(a + r() * 3 - 1.5, 38.3); P.push({ k: 'tree', x, z, y: r() * 6.28, s: 0.72 + r() * 0.36, v: Math.floor(r() * 3) }); }
-        if (mid) for (let a = -30; a < 32; a += 6) if (r() < 0.42) { const [x, z] = at(a + r() * 0.6, 41.55 + r() * 0.2); if (r() >= 0.55) r(); P.push({ k: 'car' + kindOf(rk()), h: -0.05, x, z, y: yaw - Math.PI / 2 + (r() < 0.02 ? 0.1 : 0), s: 1, c: pick(CAR_COLORS) }); }
+        if (mid) for (let a = -30; a < 32; a += 6) if (r() < 0.42) { const [x, z] = at(a + r() * 0.6, 41.55 + r() * 0.2); if (r() >= 0.55) r(); const car = { k: 'car' + kindOf(rk()), h: -0.05, x, z, y: yaw - Math.PI / 2 + (r() < 0.02 ? 0.1 : 0), s: 1, c: pick(CAR_COLORS) }; if (Math.abs(a) < 5) shut.push([s, car]); else P.push(car); }
         if (mid) { // life on the pavement: shelters, benches, planters, kiosks and cafe tables
-          const put = (k, a, o, c, y = yaw) => { const [x, z] = at(a, o); P.push({ k, x, z, y, s: 1, c }); };
+          const put = (k, a, o, c, y = yaw) => { const [x, z] = at(a, o), q = { k, x, z, y, s: 1, c }; if (Math.abs(a) < 6.5) shut.push([s, q]); else P.push(q); };
           if (rs() < 0.3) put('shelter', -25 + rs() * 4, 39.0); if (rs() < 0.16) put('kiosk', 25 + rs() * 3, 38.75, pick2(rs, ['#1f5a4a', '#7a2230', '#24405f', '#8a5a1f']), yaw + Math.PI); for (const a of [-9, 9]) if (rs() < 0.45) put('bench', a + rs() * 2, 38.9); for (const a of [-15, 3, 15]) if (rs() < 0.42) put('planter', a, 39.1);
           if (rs() < 0.3) { const a0 = -28 + rs() * 40, c = pick2(rs, ['#b3392c', '#e9e2d2', '#2d5a48', '#d08a2a']); for (let k = 0; k < 4; k++) put('cafe', a0 + k * 2.7, 37.9, c, rs() * 6); } }
         if (mid) { const [x, z] = at(38.6, 38.6); P.push({ k: 'signal', x, z, y: yaw - Math.PI / 2, s: 1 }); }
@@ -88,11 +91,16 @@ export class City {
       if (park) { this.lots[((j + N) * 2 * N + i + N) * 4] = 255; for (let k = 0; k < 24; k++) P.push({ k: 'tree', x: cx + (r() - 0.5) * 62, z: cz + (r() - 0.5) * 62, y: r() * 6.28, s: 0.8 + r() * 0.7, v: Math.floor(r() * 3), bl: i * 100 + j }); continue; }
       const split = r(), lots = split < 0.25 ? [[0, 0, 72, 72]] : split < 0.62 ? [[-18.5, 0, 35.5, 72], [18.5, 0, 35.5, 72]] : [[-18.5, -18.5, 35.5, 35.5], [18.5, -18.5, 35.5, 35.5], [-18.5, 18.5, 35.5, 35.5], [18.5, 18.5, 35.5, 35.5]];
       const tall = 165 * Math.exp(-((d / 560) ** 2));
+      const open = [lots.length > 2, lots.length > 1, lots.length > 2, lots.length > 1]; for (const [s, q] of shut) if (!open[s]) P.push(q);
+      if (mid) for (const along of lots.length > 2 ? [0, 1] : lots.length > 1 ? [1] : []) for (const e of [-1, 1]) for (let o = 9; o < 33; o += 8) { // alleys: things along the walls, bulbs across. along: 1 runs in z
+        const side = rq() < 0.5 ? -1 : 1, t = e * (o + rq() * 3), w = side * (LANE - 0.62), q = rq(), yaw = along ? -side * Math.PI / 2 : side < 0 ? 0 : Math.PI, pt = (a, b) => (along ? [cx + a, cz + b] : [cx + b, cz + a]); const [x, z] = pt(w, t);
+        if (q < 0.34) P.push({ k: 'dump', x, z, y: yaw, s: 1, bl: i * 100 + j, c: ['#2f5a45', '#27486b', '#5b3a2a', '#474c50'][Math.floor(rq() * 4)], box: along ? [0.65, 1.1, 1.35] : [1.1, 0.65, 1.35] }); else if (q < 0.55) P.push({ k: 'crates', x: along ? x + side * 0.2 : x, z: along ? z : z + side * 0.2, y: yaw, s: 1, bl: i * 100 + j });
+        if (rs2() < 0.42) { const [x, z] = pt(0, e * (o + 2)); P.push({ k: 'bulbs', x, z, h: 5.1 + rs2() * 0.8, y: along ? 0 : Math.PI / 2, s: 1, bl: i * 100 + j }); } }
       for (const [ox, oz, w, l] of lots) {
         const h = 12 + r() * 20 + (r() < 0.75 ? tall * (0.3 + r() * 0.75) : 0);
         const st = h > 70 ? pick([0, 0, 0, 0, 1, 4, 5, 5, 6]) : h > 34 ? pick([0, 1, 5, 6, 6, 3, 4, 2]) : pick([1, 2, 2, 2, 3, 4]);
         let shp = h > 48 ? pick2(rs, st === 0 ? [0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7] : st === 5 ? [0, 0, 1, 4, 7] : st === 3 ? [0, 0, 7] : [0, 0, 1, 3, 6, 7]) : h > 22 && st !== 2 && rs() < 0.35 ? pick2(rs, [1, 7, 3]) : 0; if (shp === 5 && h < 90) shp = 3;
-        const big = st === 0 ? 0.72 + r() * 0.24 : 0.88 + r() * 0.12, bw0 = w * big, bl0 = l * (st === 0 ? 0.72 + r() * 0.24 : 0.88 + r() * 0.12), ev = SHAPES[shp]?.even ? Math.min(bw0, bl0) : 0, bw = ev || bw0, bl = ev || bl0, x = cx + ox, z = cz + oz, sd = r(), c = pick(PAL[st]);
+        const beside = (o, wd, c0) => { const a = Math.abs(o), in0 = Math.max(LANE, a - wd / 2), w1 = a + wd / 2 - in0; return o ? [w1, c0 + Math.sign(o) * (in0 + w1 / 2)] : [wd, c0]; }; const big = st === 0 ? 0.72 + r() * 0.24 : 0.88 + r() * 0.12, bw0 = w * big, bl0 = l * (st === 0 ? 0.72 + r() * 0.24 : 0.88 + r() * 0.12), ev = SHAPES[shp]?.even ? Math.min(bw0, bl0) : 0, [bw1, x] = beside(ox, ev || bw0, cx), [bl1, z] = beside(oz, ev || bl0, cz), bw = ev ? Math.min(bw1, bl1) : bw1, bl = ev ? bw : bl1, sd = r(), c = pick(PAL[st]);
         const b = { x0: x - bw / 2, x1: x + bw / 2, z0: z - bl / 2, z1: z + bl / 2, y0: 0, h, st, sd, c, shp, bl: i * 100 + j, sub: [] }; B.push(b);
         // setbacks: towers step in as they rise
         let tx = bw, tz = bl, ty = h, last = b;
@@ -104,6 +112,8 @@ export class City {
           if (ra() < 0.42 && h > 18) { const wd = Math.min(len * 0.62, 9 + ra() * 6), y = 7 + ra() * Math.min(16, h - 17); add(off + (ra() - 0.5) * (len - wd) * 0.6, y, wd, wd * 0.5, 0.35, 0.4); }
           if (rs() < 0.7) { const n = Math.max(1, Math.floor(len / 6.2)), sw = len / n, kd = ax ? (sg > 0 ? 1 : 3) : (sg > 0 ? 0 : 2), ac = pick2(rs, ['#7d1f24', '#1f4a3d', '#26364f', '#c7bda6', '#b86a1e', '#2b2d31']); for (let q = 0; q < n; q++) if (rs() < 0.62) { const u = off - len / 2 + (q + 0.5) * sw; b.parts.push(ax ? ['awn' + kd, wall, 2.75, u, 1.35, 0.85, sw * 0.8, ac] : ['awn' + kd, u, 2.75, wall, sw * 0.8, 0.85, 1.35, ac]); } } // shop awnings
           for (let q = 0; q < 2; q++) if (ra() < 0.5 && h > 14) { const ht = 5 + ra() * 4; add(off + (q ? 0.42 : -0.42) * len, 5.4 + ra() * 2, 0.25, ht, 0.95, ht * 0.25); } }
+        if (mid && !shp && (st === 2 || st === 1 && h < 34) && h > 12) for (const [ax, sg, wall, off, len] of [[1, -1, b.x0, z, bl], [1, 1, b.x1, z, bl], [0, -1, b.z0, x, bw], [0, 1, b.z1, x, bw]]) { // fire escapes, mostly on the alley side
+          const c0 = ax ? cx : cz, inner = Math.abs(wall - c0) < 10; if (rs2() > (inner ? 0.75 : 0.16) || len < 14) continue; const g = gridOf(st, h, len), n = Math.floor(rs2() * Math.max(1, g.cols - 1)) + 0.5, u = off - len / 2 + g.mg + Math.min(g.cols - 0.5, Math.max(0.5, n)) * g.bw + g.bw / 2, a = Math.max(off - len / 2 + 2.4, Math.min(off + len / 2 - 2.4, u)); for (let f = 0; f < g.rows; f++) b.parts.push([f % 2 ? 'esb' : 'esc', ax ? wall : a, 4.8 + f * g.fh + 0.12, ax ? a : wall, 1, g.fh / 3.5, 1, '#fff', ax ? sg * Math.PI / 2 : sg > 0 ? 0 : Math.PI]); }
         // roof-top plant, tanks and masts
         const flat = !shp || shp === 7; if (flat || SHAPES[shp].top === 1 && shp !== 6) this.roof(last, rq, tx, tz, ty, mid); for (let u = 0, nu = (flat ? 1 : 0) * (1 + Math.floor(r() * 3)); u < nu; u++) { const uw = 2 + r() * Math.min(8, tx * 0.28), ul = 2 + r() * Math.min(8, tz * 0.28), ux = x + (r() - 0.5) * (tx - uw - 3), uz = z + (r() - 0.5) * (tz - ul - 3); last.sub.push({ x0: ux - uw / 2, x1: ux + uw / 2, z0: uz - ul / 2, z1: uz + ul / 2, y0: ty, h: ty + 1.6 + r() * 3.4, st: 9, sd: r(), c: '#888', sub: [] }); }
         if (ty > 95 && ty <= 100 && r() < 0.6) last.parts.push(['metal', x, ty, z, 0.5, 14 + r() * 26, 0.5, '#9a9ea2']);
@@ -166,6 +176,7 @@ export class City {
     this.marks.update(dt); if (!cam) return;
     for (const t of this.tiles) { const d = Math.hypot(cam.x - t.x, cam.y * 1.2, cam.z - t.z) - TILE * 0.7; t.parts.visible = t.far || d < this.near * 1.2; }
     this.fill(cam, this.baking(), E);
+    this.trim.update(cam);
   }
   // what is too small to be seen in the reflections on a car
   small() { const l = this.trafficMesh.flat(); for (const k in this.sets) if (!/^(leaf|trunk)/.test(k)) l.push(...this.sets[k].mesh); for (const t of this.tiles) if (!t.far) l.push(t.parts); return l; }
@@ -175,7 +186,7 @@ export class City {
   fill(cam, all, E) {
     const L = this.last; let only = null; if (L && L.all === all && L.near === this.near && L.E === E && !(E && this.turned) && L.v.distanceToSquared(cam) < 144) { if (!this.touched.size) return; only = this.touched; } else this.last = { all, near: this.near, E, v: new THREE.Vector3().copy(cam) }; this.turned = false; if (all) E = null;
     const g2 = this.fine ** 2, c2 = this.sharp ** 2;
-    for (const k in this.sets) { if (only && !only.has(k)) continue; const s = this.sets[k], f2 = k.startsWith('car') ? c2 : g2, [hi, lo] = s.mesh, n2 = all && /^(leaf|trunk|tank|shelter|kiosk)/.test(k) ? 1e12 : this.near ** 2, r2 = /^(car|planter|cafe|bench|awn)/.test(k) || !all && k.startsWith('kiosk') ? Math.min(n2, 270 * 270) : n2 * (/^(hvac|solar|dish)/.test(k) ? 0.6 : 1); let h = 0, l = 0, hs = 0, ls = 0, w = 0; const M = s.mat, K = s.col, loCast = f2 === c2, rad = /^(leaf|trunk|shelter)/.test(k) ? 9 : 5;
+    for (const k in this.sets) { if (only && !only.has(k)) continue; const s = this.sets[k], f2 = k.startsWith('car') ? c2 : g2, [hi, lo] = s.mesh, n2 = all && /^(leaf|trunk|tank|shelter|kiosk)/.test(k) ? 1e12 : this.near ** 2, r2 = /^(car|planter|cafe|bench|awn|dump|crates|bulbs|es[cb])/.test(k) || !all && k.startsWith('kiosk') ? Math.min(n2, 270 * 270) : n2 * (/^(hvac|solar|dish)/.test(k) ? 0.6 : 1); let h = 0, l = 0, hs = 0, ls = 0, w = 0; const M = s.mat, K = s.col, loCast = f2 === c2, rad = /^(leaf|trunk|shelter)/.test(k) ? 9 : 5;
       const put = (m, o, i) => { const A = m.instanceMatrix.array, B = m.instanceColor.array; for (let q = 0; q < 16; q++) A[o * 16 + q] = M[i * 16 + q]; B[o * 3] = K[i * 3]; B[o * 3 + 1] = K[i * 3 + 1]; B[o * 3 + 2] = K[i * 3 + 2]; const e = s.dent && m.geometry.attributes.aDent; if (e) for (let q = 0; q < 4; q++) { e.array[o * 4 + q] = s.dent[i * 8 + q]; m.geometry.attributes.aDent2.array[o * 4 + q] = s.dent[i * 8 + 4 + q]; } };
       for (let i = 0; i < s.n; i++) { const x = M[i * 16 + 12], y = M[i * 16 + 13], z = M[i * 16 + 14], dx = x - cam.x, dz = z - cam.z, d = dx * dx + dz * dz + cam.y * cam.y; if (d > r2) continue; const fine = d < f2;
         if (E) { const lit = (fine || loCast) && E.lights(x, y, z); if (!lit) { if (E.sees(x, y + 3, z, rad)) WAIT[w++] = fine ? i : -1 - i; continue; } if (fine) hs++; else ls++; }
@@ -203,12 +214,12 @@ export class City {
     }
     const hit = (x0, x1, z0, z1, h, ex = 0) => { for (let i = Math.floor((x0 - 20) / 20); i <= Math.floor((x1 + 20) / 20); i++) for (let j = Math.floor((z0 - 20) / 20); j <= Math.floor((z1 + 20) / 20); j++) { const a = grid.get(i * 10007 + j); if (a) for (const [x, y, z, m0] of a) { const m = m0 + ex; if (x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m && y < h + 7) return true; } } return false; };
     const solid = [], S = {}, T = Array.from({ length: NT * NT }, () => ({})), tile = (x, z) => T[Math.min(NT - 1, Math.max(0, Math.floor((x + HALF) / TILE))) * NT + Math.min(NT - 1, Math.max(0, Math.floor((z + HALF) / TILE)))];
-    const G = {}, DET = /^(hvac|tank|pad|dish|solar|awn)/, ONE = /^(bld\d|cap_|pyr|dome|cone|glo)/; // small details join the distance-sorted props; shaped towers and crowns are drawn city-wide in one go per shape
+    const G = {}, DET = /^(hvac|tank|pad|dish|solar|awn|es[cb])/, ONE = /^(bld\d|cap_|pyr|dome|cone|glo)/; // small details join the distance-sorted props; shaped towers and crowns are drawn city-wide in one go per shape
     const put = (t, k, v) => (t[k] || (t[k] = [])).push(v), kept = [];
     const place = (b) => {
       if (hit(b.x0, b.x1, b.z0, b.z1, b.h, 1)) return; // the parts on top go with it
       const t = tile((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2); put(b.shp ? G : t, 'bld' + (b.shp || ''), b); solid.push(b); kept.push(b);
-      b.parts?.forEach((p) => (DET.test(p[0]) ? put(S, p[0], { x: p[1], h: p[2], z: p[3], y: 0, sv: [p[4], p[5], p[6]], c: p[7] }) : put(ONE.test(p[0]) ? G : t, p[0], p))); b.sub.forEach(place);
+      b.parts?.forEach((p) => (DET.test(p[0]) ? put(S, p[0], { x: p[1], h: p[2], z: p[3], y: p[8] || 0, sv: [p[4], p[5], p[6]], c: p[7] }) : put(ONE.test(p[0]) ? G : t, p[0], p))); b.sub.forEach(place);
     };
     yield; const lm0 = this.marks.place(path, (a, b, c, d, h) => !hit(a, b, c, d, h, 3), keep?.marks); if (keep) for (const b of keep.blocks) lm0.blocks.add(b); solid.push(...lm0.solid); const tips = lm0.beacons;
     { let n = 0; for (const b of this.blds) { if (!lm0.blocks.has(b.bl)) place(b); if (++n % 150 === 0) yield; } }
@@ -216,6 +227,7 @@ export class City {
     let bcn; { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tips, 3)); bcn = new THREE.Points(g, this.bcnM ||= beaconMaterial()); bcn.frustumCulled = false; bcn.renderOrder = 5; }
     yield; const spr = this.makeSprawl(hit, solid, !!keep?.west || !!path?.track.west); let np = 0;
     for (const p of this.props) { if (++np % 2500 === 0) yield; if (p.bl != null && lm0.blocks.has(p.bl) || keep?.clear(p.x, p.z, p.k)) continue; const e = p.k === 'tree' ? 2.2 * p.s : p.k === 'signal' ? 3 : 0.8; if (hit(p.x - e, p.x + e, p.z - e, p.z + e, p.k === 'tree' ? 8 : 6)) continue;
+      if (p.box) solid.push({ x0: p.x - p.box[0], x1: p.x + p.box[0], z0: p.z - p.box[1], z1: p.z + p.box[1], h: p.box[2] });
       if (p.k === 'tree') { put(S, 'trunk' + p.v, p); put(S, 'leaf' + p.v, p); } else put(S, p.k, p);
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), v = new THREE.Vector3(), sc = new THREE.Vector3();
@@ -244,7 +256,7 @@ export class City {
     const old = { sets: this.sets, tiles: this.tiles }, jobs = [];
     // tile by tile: the new one in, the old one out
     const swap = () => {
-      this.sets = sets; this.blocked = blocked; this.pave = pave; this.last = null; for (const k in old.sets) for (const m of old.sets[k].mesh) { this.group.remove(m); m.dispose(); if (m.geometry.lent) release(m.geometry); } for (const k in sets) this.group.add(...sets[k].mesh);
+      this.sets = sets; this.blocked = blocked; this.pave = pave; this.last = null; this.trim.set(kept); for (const k in old.sets) for (const m of old.sets[k].mesh) { this.group.remove(m); m.dispose(); if (m.geometry.lent) release(m.geometry); } for (const k in sets) this.group.add(...sets[k].mesh);
       if (this.bcn) { this.group.remove(this.bcn); this.bcn.geometry.dispose(); } this.group.add(this.bcn = bcn); this.lamps(); setOcclusion(occ, 400);
     };
     tiles.forEach((o, i) => jobs.push(() => { this.group.add(o.big, o.parts); if (old.tiles[i]) this.drop(old.tiles[i]); this.tiles[i] = o; })); jobs.push(swap);

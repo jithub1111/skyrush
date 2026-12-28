@@ -3,6 +3,7 @@
 // and a slow car really does fall off the top of a loop.
 import * as THREE from 'three';
 import { raycastTrack, trackContacts } from './track.js';
+import { depth, corners } from './skyline.js';
 import { airControl } from './air.js'; import { lean } from './lean.js';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
@@ -31,26 +32,29 @@ export class World {
       const t = A.y / -dir.y;
       if (t > -0.35 && t < best) { best = t; out.t = t; out.n.set(0, 1, 0); out.s = null; found = true; }
       for (const b of this.near(A)) {
-        if (A.x < b.x0 || A.x > b.x1 || A.z < b.z0 || A.z > b.z1 || A.y < b.h - 0.5) continue;
+        if (A.x < b.x0 || A.x > b.x1 || A.z < b.z0 || A.z > b.z1 || A.y < b.h - 0.5 || depth(b, A.x, b.h - 0.01, A.z, _n) < 0) continue;
         const tt = (A.y - b.h) / -dir.y;
         if (tt > -0.35 && tt < best) { best = tt; out.t = tt; out.n.set(0, 1, 0); out.s = null; found = true; }
       }
     }
     return found;
   }
+  // upright corners of buildings that poke into a car between the points of its hull: x, z of the corner in the car's own frame, half width and length
+  corners(pos, q, hw, hl, cb) {
+    for (const b of this.near(pos)) { if (pos.y - 0.4 > b.h || pos.x < b.x0 - 4 || pos.x > b.x1 + 4 || pos.z < b.z0 - 4 || pos.z > b.z1 + 4) continue; for (const [x, z] of corners(b)) { const p = _c.set(x, pos.y, z).sub(pos).applyQuaternion(q); if (Math.abs(p.x) < hw && Math.abs(p.z) < hl) cb(p, Math.min(hw - Math.abs(p.x), hl - Math.abs(p.z))); } }
+  }
   contacts(P, cb, C) {
     if (this.land?.at(P.x, P.z)) { const y = this.land.height(P.x, P.z, _g, P.y); if (P.y < y) cb(_g, (y - P.y) * _g.y, null); this.land.push(P, (x, y1, z) => _n.set(x, y1, z), cb); }
     else if (P.y < 0) cb(UPV, -P.y, null);
     for (const b of this.near(P)) {
       if (P.x < b.x0 || P.x > b.x1 || P.z < b.z0 || P.z > b.z1 || P.y > b.h) continue;
-      const d = [[P.x - b.x0, -1, 0], [b.x1 - P.x, 1, 0], [P.z - b.z0, 0, -1], [b.z1 - P.z, 0, 1], [b.h - P.y, 0, 0]];
-      d.sort((a, c) => a[0] - c[0]); const m = d[0];
-      if (m[1] === 0 && m[2] === 0) cb(UPV, m[0], null); else cb(_n.set(m[1], 0, m[2]), m[0], null);
+      const d = depth(b, P.x, P.y, P.z, _n), up = b.h - P.y; if (d < 0) continue;
+      if (up < d) cb(UPV, up, null); else { _n.y = 0; cb(_n, d, null); }
     }
     if (this.path) trackContacts(this.path, P, cb, C);
   }
 }
-const UPV = new V3(0, 1, 0), _n = new V3(), _g = new V3();
+const UPV = new V3(0, 1, 0), _n = new V3(), _g = new V3(), _c = new V3();
 
 const GEARS = [15, 25, 36, 48, 62, 78, 105]; // top speed of each gear, m/s
 export const DEFAULT_TUNE = { power: 1, stiff: 1, damp: 1, height: 0, downforce: 1, steer: 1, grip: 1 };
@@ -250,9 +254,7 @@ export class Car {
     const wq = _q.set(this.w.x * dt * 0.5, this.w.y * dt * 0.5, this.w.z * dt * 0.5, 0).multiply(this.q);
     this.q.x += wq.x; this.q.y += wq.y; this.q.z += wq.z; this.q.w += wq.w; this.q.normalize();
     // hull collisions (impulses, never damage)
-    for (const h of this.hull) {
-      const P = _P.copy(h).applyQuaternion(this.q).add(this.pos);
-      world.contacts(P, (n, depth) => {
+    const P = _P, bump = (n, depth) => {
         if (depth <= 0) return;
         // side walls push mostly through the middle of the car: it glances off instead of being spun round
         const side = Math.abs(n.dot(up)) < 0.5, r = _r2.subVectors(P, this.pos).multiplyScalar(side ? 0.3 : 1); if (side) this.shock = 0.9;
@@ -268,8 +270,9 @@ export class Car {
         const vt = _v2.crossVectors(this.w, r).add(this.vel); vt.addScaledVector(n, -vt.dot(n));
         const vtl = vt.length();
         if (vtl > 1e-3) { const jt = Math.min(vtl / k * 0.5, (side ? 0.16 : 0.35) * j); this.applyImpulseAt(vt.multiplyScalar(-jt / vtl), r); }
-      }, this.pos);
-    }
+      };
+    for (const h of this.hull) { P.copy(h).applyQuaternion(this.q).add(this.pos); world.contacts(P, bump, this.pos); }
+    { const hw = this.hull[0].x, w2 = Math.abs(hw), l2 = Math.abs(this.hull[0].z); world.corners(this.pos, _qi.copy(this.q).invert(), w2, l2, (p, d) => { const side = w2 - Math.abs(p.x) < l2 - Math.abs(p.z); P.copy(p).applyQuaternion(this.q).add(this.pos); bump(_cn.set(side ? -Math.sign(p.x) : 0, 0, side ? 0 : -Math.sign(p.z)).applyQuaternion(this.q), d); }); }
     // g-force felt in car frame
     const acc = _t1.subVectors(this.vel, this.prevVel).divideScalar(dt); acc.y += G;
     this.gf.lerp(_t2.set(acc.dot(left) / G, acc.dot(up) / G, acc.dot(fw) / G), Math.min(1, dt * 6));
@@ -338,5 +341,5 @@ export class Car {
   fw(out = new V3()) { return out.set(0, 0, 1).applyQuaternion(this.q); }
 }
 const _up = new V3(), _fw = new V3(), _lf = new V3(), _F = new V3(), _T = new V3(), _A = new V3(), _dir = new V3(), _r = new V3(), _v = new V3(), _wf = new V3(), _ws = new V3(), _f = new V3();
-const _rt = new V3(), _t1 = new V3(), _t2 = new V3(), _t3 = new V3(), _wb = new V3(), _P = new V3(), _r2 = new V3(), _v2 = new V3(), _q = new Q(), _qi = new Q();
+const _cn = new V3(), _rt = new V3(), _t1 = new V3(), _t2 = new V3(), _t3 = new V3(), _wb = new V3(), _P = new V3(), _r2 = new V3(), _v2 = new V3(), _q = new Q(), _qi = new Q();
 const _hit = { t: 0, n: new V3(), s: null };
