@@ -64,7 +64,7 @@ export class Walk {
       }
       for (const c of this.cars()) { const hx = c.z - 0.35, hz = c.w - 0.45, px = clamp(this.x, c.x - hx, c.x + hx), pz = clamp(this.z, c.y - hz, c.y + hz), dx = this.x - px, dz = this.z - pz, l = Math.hypot(dx, dz) || 1, r = R + 0.4; if (l < r) { this.x = px + dx / l * r; this.z = pz + dz / l * r; } } // cars: a box with round corners
     }
-    this.x = clamp(this.x, -18.6, 18.6); this.z = clamp(this.z, -25.6, 26.8); sw?.wall();
+    if (!sw?.free?.() && !this.house.shore?.holds(this)) { this.x = clamp(this.x, -18.6, 18.6); this.z = clamp(this.z, -25.6, 26.8); } sw?.wall();
   }
   solids() { return this.house.here.solids; }
   cars() { return this.house.level === 1 ? [] : this.house.level ? this.house.roofCars.filter(Boolean) : this.house.uCars.value.filter((c) => c.z > 0.1); }
@@ -87,8 +87,8 @@ export class Walk {
       this.x += this.vx * dt; this.z += this.vz * dt; this.out(); const d = Math.hypot(this.x - ox, this.z - oz); want = d / Math.max(dt, 1e-4); if (l > 0.1) { const f = Math.atan2(wx, wz); this.face += (near(f, this.face) - this.face) * (1 - Math.exp(-dt * (this.swim?.w > 0.3 ? 3.2 : 9))); } if (d > 0.001) { this.gone += dt; if (this.gone > 5) this.hint.classList.add('off'); }
       this.follow(dt, l, wx, wz, want, run); if (M) { if (this.swim?.in) this.swim.go(want, dt, l, run); else { M.v = want; M.go(want, dt); } } else { this.walked = (this.walked || 0) + d; if (this.walked > 0.76) { this.walked = 0; this.step?.(this.outside()); } }
     }
-    const D = this.house; D.door = 0; for (const q of D.up3 || []) q.on = !D.level && this.z > 0 && (D.keep || this.x > q.a - 1.2 && this.x < q.b + 1.2 && Math.abs(this.z - 10.75) < 2.6) ? 1 : 0; D.slide = D.level || Math.abs(this.z + 10.5) > 2.4 ? 0 : Math.abs(this.x + 4.5) < 2.3 ? 1 : Math.abs(this.x - 7.45) < 2.2 ? 2 : 0; this.onplace?.(D.level ? -1 : this.z < -10.7 ? 1 : 0); const g = 1 - Math.exp(-dt * 5), S = this.seat; if (S && !M) { this.x += (S[0] - this.x) * g; this.z += (S[2] - this.z) * g; }
-    this.swim?.frame(dt); this.swim?.rim(dt); if (M) this.body(dt); this.look(dt, g); if (this.act?.fin) return this.act.finish(); if (!this.act?.frame) this.offer(); else if (this.near !== 'busy') { this.near = 'busy'; this.box.classList.remove('on'); }
+    const D = this.house; D.door = 0; for (const q of D.up3 || []) q.on = !D.level && this.z > 0 && (D.keep || this.x > q.a - 1.2 && this.x < q.b + 1.2 && Math.abs(this.z - 10.75) < 2.6) ? 1 : 0; D.slide = D.level || Math.abs(this.z + 10.5) > 2.4 ? 0 : Math.abs(this.x + 4.5) < 2.3 ? 1 : Math.abs(this.x - 7.45) < 2.2 ? 2 : 0; this.onplace?.(D.level ? -1 : D.shore?.out || this.swim?.away ? 2 : this.z < -10.7 ? 1 : 0); const g = 1 - Math.exp(-dt * 5), S = this.seat; if (S && !M) { this.x += (S[0] - this.x) * g; this.z += (S[2] - this.z) * g; }
+    this.swim?.frame(dt); this.swim?.rim(dt); this.swim?.lounger?.update(dt, this); this.house.shore?.update(dt, this); this.swim?.view?.(dt, this.t.look === null && !this.keys.ArrowLeft && !this.keys.ArrowRight); if (M) this.body(dt); this.look(dt, g); if (this.act?.fin) return this.act.finish(); if (!this.act?.frame) this.offer(); else if (this.near !== 'busy') { this.near = 'busy'; this.box.classList.remove('on'); }
     this.el.classList.toggle('scene', !!this.act?.frame);
   }
   follow(dt, l, wx, wz, v, run) { // after a second on the way the camera swings round behind you by itself; a finger that looks around takes it over again
@@ -97,7 +97,7 @@ export class Walk {
   }
   outside() { return this.house.riding ? 0 : this.house.level > 1 ? 1 : this.z < -10.6 || this.z > 10.8 ? 1 : 0; }
   body(dt) { // the person, with feet that stay on the floor and a shadow under them
-    const M = this.man, r = M.root, F = this.house.uB.uFt.value; r.position.set(this.x, this.y + (this.lift || 0), this.z); r.rotation.y = this.face; this.act?.pose?.(); this.piano?.update(dt); this.drink?.update(dt); M.update(dt);
+    const M = this.man, r = M.root, F = this.house.uB.uFt.value; r.position.set(this.x, this.y + (this.lift || 0), this.z); r.rotation.y = this.face; this.act?.pose?.(); this.piano?.update(dt); this.drink?.update(dt); M.update(dt); this.swim?.pose?.update(dt);
     if (this.settle > 0 && Math.abs(this.lift) > 0.004) { r.updateMatrixWorld(true); for (const [k, b] of [['footL', 'L_Foot'], ['footR', 'R_Foot']]) { const i = (M.ik[k] ||= { p: new V3(), w: 0 }); M.at(b, i.p); i.p.y -= this.lift; i.w = 1; } M.reach(); M.ik.footL.w = M.ik.footR.w = 0; }
     const P = this.house.pos, a = M.at('L_Foot', _a), b = M.at('R_Foot', _b), on = (p) => clamp(1 - (p.y - P.y - this.y - 0.1) / 0.16, 0, 1); F[0].set(this.x, this.z, 1); F[1].set(a.x - P.x, a.z - P.z, on(a)); F[2].set(b.x - P.x, b.z - P.z, on(b)); this.house.uB.uFy.value = this.y;
     for (const [i, v] of [[1, F[1].z], [2, F[2].z]]) { const was = this['f' + i]; if (v > 0.86 && was < 0.86 && !this.seat && M.v > 0.3) this.step?.(this.outside()); this['f' + i] = v; } // a step sounds when the foot comes down
@@ -110,7 +110,7 @@ export class Walk {
     if (third) {
       this.mid ??= 1.42; this.mid += ((S ? S[1] + 0.12 : 1.42) - this.mid) * g; const sx = -Math.cos(this.yaw), sz = Math.sin(this.yaw), side = tall ? 0.12 : 0.38; head.set(this.x + sx * side, this.y + this.mid + (this.swim?.sink || 0), this.z + sz * side); if (M.root.visible === false) M.root.visible = true;
       const max = (tall ? 3.0 : 2.55) * (this.zoom || 1), can = Math.max(0.35, this.clear(_b.copy(head), _q3.copy(d).negate(), max)); this.dist += (can - this.dist) * (can < this.dist ? 1 - Math.exp(-dt * 22) : 1 - Math.exp(-dt * 3)); C.position.copy(head).addScaledVector(d, -this.dist);
-    } else { if (M && this.act?.k && !this.act.eyes) { M.at('Head', _b).sub(P); head.set(_b.x, _b.y + 0.1, _b.z).addScaledVector(d, 0.12); } C.position.copy(head); }
+    } else { if (M && this.swim?.float) { M.at('Head', _b).sub(P); head.lerp(_b.set(_b.x, _b.y + 0.12, _b.z), ease(this.swim.pose.w)); } else if (M && this.act?.k && !this.act.eyes) { M.at('Head', _b).sub(P); head.set(_b.x, _b.y + 0.1, _b.z).addScaledVector(d, 0.12); } C.position.copy(head); }
     if (M) M.hide = !third && !this.act?.eyes; C.position.add(P); C.up.set(0, 1, 0); C.lookAt(_b.copy(C.position).add(d)); if (C.view?.enabled) C.clearViewOffset(); C.fov = tall ? 72 : clamp(72 - (C.aspect - 1.3) * 12, 52, 72); C.updateProjectionMatrix();
   }
   offer() { // what can be done here: the closest thing the player looks at

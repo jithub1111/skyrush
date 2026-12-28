@@ -13,7 +13,8 @@ export function pores() {
 // kinds of cloth: threads per centimetre, how deep, roughness, how much soft fluff at the edge, shine
 const CLOTH = { jersey: [5, 0.5, 0.88, 0.5, 0, 1], denim: [5.5, 0.9, 0.86, 0.25, 0, 2], twill: [7, 0.55, 0.84, 0.25, 0, 2], cotton: [8, 0.45, 0.85, 0.3, 0, 3], canvas: [4.5, 0.8, 0.86, 0.2, 0, 3], wool: [6, 0.5, 0.9, 0.7, 0, 4], fleece: [3, 0.7, 0.95, 1.0, 0, 5], leather: [2.6, 0.8, 0.42, 0.0, 1, 6], satin: [0, 0, 0.36, 0.1, 1, 0], none: [0, 0, 0.6, 0, 0, 0] };
 export const GLSL = /* glsl */`varying float vAo; varying vec3 vPw; uniform vec3 uKc, uRim; uniform float uKa; uniform sampler2D uGrain; ${CAST}
-uniform vec2 uFit, uWet; varying float vRy; float gGloss, gSkin, gDrip; vec3 grey(vec3 c, float k){ return mix(vec3(dot(c, vec3(0.35, 0.5, 0.15))), c, k); }
+uniform vec2 uFit, uWet; uniform float uSea; varying float vRy; float gGloss, gSkin, gDrip; vec3 sea(vec3 c){ float d = uSea - vPw.y; if (d <= 0.0) return c; return c * exp(-d * vec3(2.6, 0.70, 0.22)) * vec3(0.62, 0.86, 1.0) + vec3(0.004, 0.11, 0.42) * (1.0 - exp(-d * 1.8)) * 0.55; } // in the lagoon the water takes the red first
+ vec3 grey(vec3 c, float k){ return mix(vec3(dot(c, vec3(0.35, 0.5, 0.15))), c, k); }
 void soak(vec2 p){ gDrip = uWet.y > 0.004 ? uWet.y * smoothstep(uWet.x + 3.0, uWet.x - 3.0, vRy + (texture2D(uGrain, p * 0.05).a - 0.5) * 9.0) : 0.0; } // who comes out of the pool is wet up to where the water stood
 vec2 beads(vec2 p){ vec4 g = texture2D(uGrain, p * 0.16); float k = smoothstep(0.55, 0.75, texture2D(uGrain, p * 0.031 + 0.3).a) * gDrip; return (g.xy - 0.5) * 0.9 * k; }
 // light on one point. s: how much it is skin, th: how thin the body is here
@@ -25,7 +26,7 @@ vec3 body(vec3 base, vec3 N, vec3 G, vec3 V, float rough, float s, float th, flo
   vec3 H = normalize(Lk + V); float nh = clamp(dot(N, H), 0.0, 1.0), f = 0.04 + 0.96 * pow(1.0 - clamp(dot(V, H), 0.0, 1.0), 5.0), a = max(0.03, rough * rough), d1 = a * a / max(1e-4, 3.1416 * pow(nh * nh * (a * a - 1.0) + 1.0, 2.0)), b = max(0.02, a * 0.32), d2 = b * b / max(1e-4, 3.1416 * pow(nh * nh * (b * b - 1.0) + 1.0, 2.0)), vis = 0.25 / mix(1.0, max(nl, 0.0) * nv * 4.0 + 0.1, 0.6);
   c += mir * clamp(pow(nv + o, 1.6) - 1.0 + o, 0.0, 1.0) + key * min(mix(d1, d2, 0.16 * s) * vis * f * max(nl, 0.0), 5.0) * lit * o;
   c += s * th * th * base * key * vec3(1.6, 0.34, 0.16) * (0.15 + 1.4 * pow(clamp(dot(V, -normalize(Lk + G * 0.35)), 0.0, 1.0), 2.0)) + s * th * amb * vec3(0.45, 0.05, 0.01); // ears, the wings of the nose, fingers
-  float edge = pow(1.0 - clamp(dot(G, V), 0.0, 1.0), 3.0); c += (uRim * (0.35 + 0.65 * base / max(max(base.r, base.g), 0.05)) * smoothstep(-0.25, 0.9, dot(G, Lr)) * edge * 1.6 + amb * edge * (0.35 * fluff + 0.25 * s)) * o; return c; }
+  float edge = pow(1.0 - clamp(dot(G, V), 0.0, 1.0), 3.0); c += (uRim * (0.35 + 0.65 * base / max(max(base.r, base.g), 0.05)) * smoothstep(-0.25, 0.9, dot(G, Lr)) * edge * 1.6 + amb * edge * (0.35 * fluff + 0.25 * s)) * o; return sea(c); }
 `;
 export const VERT = (more, set) => (s) => s.replace('#include <common>', `#include <common>\nattribute float ao; varying float vAo, vRy; varying vec3 vPw; ${more}`).replace('#include <project_vertex>', `#include <project_vertex>\nvAo = ao; vRy = position.y; vPw = (modelMatrix * vec4(transformed, 1.0)).xyz; ${set}`);
 const NORMAL = (more) => `{ vec3 n = texture2D(normalMap, vNormalMapUv).xyz; gGloss = n.z; n.xy = (n.xy * 2.0 - 1.0) * normalScale; ${more} n.z = sqrt(max(0.05, 1.0 - dot(n.xy, n.xy))); normal = normalize(tbn * n); }`;
@@ -33,7 +34,7 @@ const SHINE = /* glsl */`vec3 strands(vec3 base, vec3 N, vec3 G, vec3 V, float s
   vec3 Lk = normalize((viewMatrix * vec4(uKd, 0.0)).xyz), key = uKc * uKa, dn = normalize((viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz), T = normalize(dn - G * dot(G, dn) + 0.02); float o = vAo * vAo * 0.75 + vAo * 0.25, lit = fall(vPw + inverseTransformDirection(G, viewMatrix) * 0.02, 0.004, 0.05), nl = clamp(dot(N, Lk) * 0.6 + 0.4, 0.0, 1.0), nv = clamp(dot(N, V), 0.0, 1.0);
   vec3 H = normalize(Lk + V), Hu = normalize(normalize(vec3(0.1, 1.0, 0.45)) + V); float a = dot(normalize(T + N * (sh - 0.12)), H), b = dot(normalize(T + N * (sh + 0.14)), H), e = dot(normalize(T + N * (sh - 0.05)), Hu), s1 = pow(max(1.0 - a * a, 0.0), 60.0), s2 = pow(max(1.0 - b * b, 0.0), 14.0), s3 = pow(max(1.0 - e * e, 0.0), 22.0); vec3 tint = mix(vec3(0.62, 0.52, 0.44), base / max(max(base.r, max(base.g, base.b)), 0.004), 0.45);
   vec3 c = amb * o * (0.75 + 0.5 * sh) + base * key * nl * nl * lit * 0.9; c += key * lit * nl * (0.085 * s1 * vec3(1.0) + 0.16 * s2 * tint * (0.25 + base)) * o + mir.g * tint * 0.10 * o + length(amb) * 0.22 * s3 * (0.3 + 0.7 * smoothstep(0.0, 0.12, base.r)) * tint * o * (0.5 + sh);
-  float edge = pow(1.0 - nv, 2.5) * (0.12 + 0.88 * smoothstep(0.0, 0.16, max(base.r, base.g))); return c + (uRim.g * tint * smoothstep(-0.2, 0.9, dot(G, normalize(vec3(-0.75, 0.45, -0.55)))) * edge * 0.35 + amb * tint * edge * 0.35) * o; }
+  float edge = pow(1.0 - nv, 2.5) * (0.12 + 0.88 * smoothstep(0.0, 0.16, max(base.r, base.g))); return sea(c + (uRim.g * tint * smoothstep(-0.2, 0.9, dot(G, normalize(vec3(-0.75, 0.45, -0.55)))) * edge * 0.35 + amb * tint * edge * 0.35) * o); }
 `;
 function skinHead(m, U, D) {
   m.onBeforeCompile = (sh) => {

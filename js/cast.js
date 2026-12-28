@@ -1,7 +1,7 @@
 // The shadow of the person: seen once from the light, then every surface can ask whether something stands in the way. Soft where the thing is far off.
 import * as THREE from 'three';
 const V3 = THREE.Vector3, R = 1.18, FAR = 6;
-const U = { uSh: { value: null }, uShM: { value: new THREE.Matrix4() }, uKd: { value: new V3(0.3, 0.9, 0.25).normalize() }, uSk: { value: 0 } };
+const U = { uSh: { value: null }, uShM: { value: new THREE.Matrix4() }, uKd: { value: new V3(0.3, 0.9, 0.25).normalize() }, uSea: { value: -1e4 }, uSk: { value: 0 } };
 export const castU = U;
 export const CAST = /* glsl */`uniform sampler2D uSh; uniform mat4 uShM; uniform vec3 uKd; uniform float uSk;
 float fall(vec3 p, float bias, float soft) { // 1 where the light arrives
