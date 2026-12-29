@@ -2,12 +2,12 @@
 import * as THREE from 'three';
 import { CAR_COLORS } from './props.js';
 import { KINDS, kindOf, standIn, dress } from './fleet.js';
-import { touch } from './collide.js'; import { struck } from './parked.js';
+import { touch } from './collide.js'; import { struck } from './parked.js'; import { recoil } from './crumple.js';
 import { markLanes } from './track.js';
 // headlamp seen head on: a bright core, a soft halo and the thin sideways streak a camera lens adds
 export function flareTex() { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); const dot = (r, s) => { const q = g.createRadialGradient(64, 64, 0, 64, 64, r); s.forEach(([p, k]) => q.addColorStop(p, `rgba(255,255,255,${k})`)); g.fillStyle = q; g.fillRect(0, 0, 128, 128); }; dot(30, [[0, 1], [0.25, 0.6], [1, 0]]); dot(64, [[0, 0.22], [0.5, 0.05], [1, 0]]); g.save(); g.translate(64, 64); g.scale(1, 0.035); g.translate(-64, -64); g.globalCompositeOperation = 'lighter'; dot(64, [[0, 1], [0.4, 0.4], [1, 0]]); g.restore(); return new THREE.CanvasTexture(c); }
 const V3 = THREE.Vector3, _p = new V3(), _u = new V3(), _r = new V3(), _t = new V3(), _m = new THREE.Matrix4(), _c = new THREE.Color(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
-const T = { n: new V3(), depth: 0, i: 0, j: 0 }, MAX = 26, SHARP = 40 ** 2; // cars nearer than 40 m are drawn in full detail
+const DECK = { p: new V3(), U: new V3(), R: new V3(), half: 0, wall: false }, T = { n: new V3(), depth: 0, i: 0, j: 0 }, MAX = 26, SHARP = 40 ** 2; // cars nearer than 40 m are drawn in full detail
 export const paintOf = (c) => Math.max(0, PAINT.indexOf(c));
 const NONE = [], ONE = new V3(1, 1, 1), PAINT = [...CAR_COLORS, '#e8ecf0'], COP = CAR_COLORS.length, RGB = PAINT.map((c) => new THREE.Color(c)), LAMPS = [[-0.6, 1], [0.6, 1], [-0.62, -1], [0.62, -1]];
 
@@ -15,13 +15,13 @@ const NONE = [], ONE = new V3(1, 1, 1), PAINT = [...CAR_COLORS, '#e8ecf0'], COP 
 // id: a new number each time a car is sent out, for whoever has to tell it from the car it was before.
 let ids = 0;
 class Unit {
-  constructor() { this.own = true; this.pos = new V3(); this.vel = new V3(); this.f = new V3(0, 0, 1); this.q = new THREE.Quaternion(); this.mass = 1500; this.reset(); }
-  reset() { this.id = ++ids; this.k = this.ci = this.s = this.lat = this.v = this.v0 = this.hit = this.wy = this.vy = this.h = this.roll = this.side = this.at = 0; this.dir = 1; this.seen = this.brake = this.cop = false; this.z0 = this.dent = null; this.pos.set(0, 0, 0); this.vel.set(0, 0, 0); this.f.set(0, 0, 1); this.q.identity(); return this; }
+  constructor() { this.own = true; this.pos = new V3(); this.vel = new V3(); this.f = new V3(0, 0, 1); this.w = new V3(); this.q = new THREE.Quaternion(); this.mass = 1500; this.reset(); }
+  reset() { this.id = ++ids; this.k = this.ci = this.s = this.lat = this.v = this.v0 = this.hit = this.rest = this.h = this.side = this.at = 0; this.dir = 1; this.seen = this.brake = this.cop = false; this.z0 = this.dent = null; this.pos.set(0, 0, 0); this.vel.set(0, 0, 0); this.f.set(0, 0, 1); this.w.set(0, 0, 0); this.q.identity(); return this; }
   get c() { return PAINT[this.ci]; }
   fw() { return this.f; }
 }
 // one moment of all cars as plain numbers. FULL: for the rewind (goes on driving from there), SHOW: for the replay (only to be looked at)
-const FULL = 30, SHOW = 18, vec = (a, o, v) => { a[o] = v.x; a[o + 1] = v.y; a[o + 2] = v.z; }, flags = (c) => (c.seen ? 1 : 0) | (c.brake ? 2 : 0) | (c.cop ? 4 : 0) | (c.z0 != null ? 8 : 0);
+const FULL = 31, SHOW = 18, vec = (a, o, v) => { a[o] = v.x; a[o + 1] = v.y; a[o + 2] = v.z; }, flags = (c) => (c.seen ? 1 : 0) | (c.brake ? 2 : 0) | (c.cop ? 4 : 0) | (c.z0 != null ? 8 : 0);
 const dents = (l) => { let d = null; for (let i = 0; i < l.length; i++) if (l[i].dent) (d ||= []).push([i, l[i].dent]); return d; };
 
 // metres of ordinary road ahead of every sample: no loops, tubes, jumps or steep banking
@@ -50,12 +50,12 @@ export class Traffic {
   take() { return this.pool.pop()?.reset() || new Unit(); }
   save() { // a used tape is written over, see done()
     const t = this.tapes.pop() || { a: [], d: null }, a = t.a, l = this.list; let o = 0;
-    for (const c of l) { a[o] = c.id; a[o + 1] = c.k; a[o + 2] = c.ci; a[o + 3] = c.s; a[o + 4] = c.lat; a[o + 5] = c.v; a[o + 6] = c.v0; a[o + 7] = c.dir; a[o + 8] = c.hit; a[o + 9] = c.wy; a[o + 10] = c.vy; a[o + 11] = c.h; a[o + 12] = c.roll; a[o + 13] = flags(c); a[o + 14] = c.side; a[o + 15] = c.at; a[o + 16] = c.z0 ?? 0; vec(a, o + 17, c.pos); vec(a, o + 20, c.vel); vec(a, o + 23, c.f); vec(a, o + 26, c.q); a[o + 29] = c.q.w; o += FULL; }
+    for (const c of l) { a[o] = c.id; a[o + 1] = c.k; a[o + 2] = c.ci; a[o + 3] = c.s; a[o + 4] = c.lat; a[o + 5] = c.v; a[o + 6] = c.v0; a[o + 7] = c.dir; a[o + 8] = c.hit; vec(a, o + 9, c.w); a[o + 12] = c.h; a[o + 30] = c.rest; a[o + 13] = flags(c); a[o + 14] = c.side; a[o + 15] = c.at; a[o + 16] = c.z0 ?? 0; vec(a, o + 17, c.pos); vec(a, o + 20, c.vel); vec(a, o + 23, c.f); vec(a, o + 26, c.q); a[o + 29] = c.q.w; o += FULL; }
     a.length = o; t.d = dents(l); return t;
   }
   load(t) {
-    if (!t?.a) return; this.empty(); const a = t.a; // anything else is a note kept by an older version of the game
-    for (let o = 0; o < a.length; o += FULL) { const c = this.take(), f = a[o + 13]; c.id = a[o]; c.k = a[o + 1]; c.ci = a[o + 2]; c.s = a[o + 3]; c.lat = a[o + 4]; c.v = a[o + 5]; c.v0 = a[o + 6]; c.dir = a[o + 7]; c.hit = a[o + 8]; c.wy = a[o + 9]; c.vy = a[o + 10]; c.h = a[o + 11]; c.roll = a[o + 12]; c.seen = !!(f & 1); c.brake = !!(f & 2); c.cop = !!(f & 4); c.side = a[o + 14]; c.at = a[o + 15]; c.z0 = f & 8 ? a[o + 16] : null; c.pos.fromArray(a, o + 17); c.vel.fromArray(a, o + 20); c.f.fromArray(a, o + 23); c.q.fromArray(a, o + 26); this.list.push(c); if (c.id > ids) ids = c.id; }
+    if (!t?.a || t.a.length % FULL) return; this.empty(); const a = t.a; // anything else is a note kept by an older version of the game
+    for (let o = 0; o < a.length; o += FULL) { const c = this.take(), f = a[o + 13]; c.id = a[o]; c.k = a[o + 1]; c.ci = a[o + 2]; c.s = a[o + 3]; c.lat = a[o + 4]; c.v = a[o + 5]; c.v0 = a[o + 6]; c.dir = a[o + 7]; c.hit = a[o + 8]; c.w.fromArray(a, o + 9); c.h = a[o + 12]; c.rest = a[o + 30]; c.seen = !!(f & 1); c.brake = !!(f & 2); c.cop = !!(f & 4); c.side = a[o + 14]; c.at = a[o + 15]; c.z0 = f & 8 ? a[o + 16] : null; c.pos.fromArray(a, o + 17); c.vel.fromArray(a, o + 20); c.f.fromArray(a, o + 23); c.q.fromArray(a, o + 26); this.list.push(c); if (c.id > ids) ids = c.id; }
     if (t.d) for (const [i, d] of t.d) this.list[i].dent = d;
   }
   done(t) { if (t?.a && this.tapes.length < 8) this.tapes.push(t); } // this moment is not needed any more
@@ -70,8 +70,14 @@ export class Traffic {
   make(o) { const c = this.take(); c.k = kindOf(this.rnd()); c.ci = Math.floor(this.rnd() * COP); c.v0 = 17 + this.rnd() * 8; Object.assign(c, o); this.pose(c); this.list.push(c); return c; }
   gap(s) { let d = s - this.idx; if (this.path.closed) { const n = this.path.samples.length; d = ((d % n) + n) % n; if (d > n * 0.6) d -= n; } return d; } // metres in front of the player
   at(s) { const n = this.path.samples.length; return this.path.closed ? ((Math.floor(s) % n) + n) % n : Math.max(0, Math.min(n - 1, Math.floor(s))); }
-  pose(c) { const s = this.path.samples[this.at(c.s)], f = c.s - Math.floor(c.s); c.pos.copy(s.p).addScaledVector(s.R, c.lat).addScaledVector(s.T, f).addScaledVector(s.U, 0.55 + c.h); if (!c.hit) { c.f.copy(s.T).multiplyScalar(c.dir); if (c.side) c.f.copy(s.R).multiplyScalar(c.side).addScaledVector(s.T, 0.35).normalize(); c.q.setFromRotationMatrix(_m.makeBasis(_r.crossVectors(s.U, c.f), s.U, c.f)); c.vel.copy(s.T).multiplyScalar(c.v * c.dir); } }
+  pose(c) { if (c.hit) return; const s = this.path.samples[this.at(c.s)], f = c.s - Math.floor(c.s); c.pos.copy(s.p).addScaledVector(s.R, c.lat).addScaledVector(s.T, f).addScaledVector(s.U, 0.55 + c.h); { c.f.copy(s.T).multiplyScalar(c.dir); if (c.side) c.f.copy(s.R).multiplyScalar(c.side).addScaledVector(s.T, 0.35).normalize(); c.q.setFromRotationMatrix(_m.makeBasis(_r.crossVectors(s.U, c.f), s.U, c.f)); c.vel.copy(s.T).multiplyScalar(c.v * c.dir); } }
   taken(d, lat) { for (const c of this.list) if (Math.abs(this.gap(c.s) - d) < (c.lat === lat ? 26 : 11)) return true; return false; }
+  // a car that slides across the road takes others with it
+  shunt(c) {
+    for (const o of this.list) { if (o === c || o.dead || c.pos.distanceToSquared(o.pos) > 30 || !touch(c.pos, o.pos, c.f, o.f, T)) continue; const rv = _u.subVectors(o.vel, c.vel).dot(T.n); c.pos.addScaledVector(T.n, -T.depth * 0.5); if (o.hit) { o.pos.addScaledVector(T.n, T.depth * 0.5); o.rest = 0; } if (rv > -2) continue; const J = -rv, i = T.i, j = T.j;
+      _r.copy(T.n); this.toss(o, _r, J * 0.55, j); o.at = j * 1.25; struck(o, _r, J); _r.negate(); this.toss(c, _r, J * 0.55, i); c.at = i * 1.25; struck(c, _r, J); }
+  }
+  toss(c, n, dv, end) { this.body?.toss(c, n, dv, end); }
   // idx: where the player is; cars: everyone who can hit traffic; me: the player's car. onHit(car, c, speed)
   update(dt, idx, cars, me, onHit) {
     this.near.length = 0; if (!this.on) return; this.t += dt; const S = this.path.samples, n = S.length, closed = this.path.closed; this.idx = idx;
@@ -83,8 +89,8 @@ export class Traffic {
     for (const c of this.list) {
       const s = S[this.at(c.s)], d = this.gap(c.s);
       if (c.hit) { // knocked out of its lane: slides, spins, hops and comes to rest
-        c.hit += dt; const drag = c.h > 0.02 ? 0.1 : 1.1; c.vel.multiplyScalar(Math.max(0, 1 - drag * dt)); const vs = c.vel.dot(s.T), vr = c.vel.dot(s.R); c.s += vs * dt; c.lat += vr * dt; const lim = this.path.W / 2 - 1; if (Math.abs(c.lat) > lim && (s.walls || s.rail)) { c.lat = Math.sign(c.lat) * lim; c.vel.addScaledVector(s.R, -vr * 1.4); }
-        c.vy -= 9.8 * dt; c.h += c.vy * dt; if (c.h < 0) { c.h = 0; c.vy = Math.abs(c.vy) * 0.25; c.wy *= 1 - 2.5 * dt; c.roll *= 1 - 4 * dt; } _q2.setFromAxisAngle(_u.copy(s.U), c.wy * dt); c.q.premultiply(_q2); c.f.applyQuaternion(_q2); if (c.h > 0.02 || Math.abs(c.roll) > 0.05) { _q2.setFromAxisAngle(_t.copy(c.f), c.roll * dt); c.q.premultiply(_q2); } this.pose(c); continue;
+        c.hit += dt; DECK.p.copy(s.p); DECK.U.copy(s.U); DECK.R.copy(s.R); DECK.half = this.path.W / 2; DECK.wall = !!(s.walls || s.rail || s.pipe); this.body?.roll(c, dt, DECK);
+        _p.subVectors(c.pos, s.p); c.s = Math.floor(c.s) + _p.dot(s.T); if (!closed) c.s = Math.max(0, Math.min(n - 1, c.s)); c.lat = _p.dot(s.R); c.h = _p.dot(s.U) - 0.55; if (c.vel.lengthSq() > 9) this.shunt(c); continue;
       }
       // drive: ease off for whatever is in front and before the open road ends
       let vmax = c.v0; const left = c.dir > 0 ? this.open[this.at(c.s)] : 999; if (left < 70) vmax = Math.max(0, (left - 12) * 0.35);
@@ -92,15 +98,15 @@ export class Traffic {
       c.brake = vmax < c.v - 1 || c.v0 === 0; c.v += Math.max(-9 * dt, Math.min(3 * dt, vmax - c.v)); c.s += c.v * c.dir * dt; this.pose(c);
     }
     for (const car of cars) for (const c of this.list) { if (car.pos.distanceToSquared(c.pos) > 30) continue; if (!touch(car.pos, c.pos, car.fw(_t), c.f, T, car.spec)) continue; const rv = _u.subVectors(c.vel, car.vel).dot(T.n); T.n.y *= 0.2; T.n.normalize(); car.pos.addScaledVector(T.n, -T.depth * 0.6); car.p0.addScaledVector(T.n, -T.depth * 0.6); if (rv >= 0) continue; const J = -rv, k = c.mass / (c.mass + car.mass);
-      car.vel.addScaledVector(T.n, -J * k * 0.85); car.shock = 0.9; c.vel.addScaledVector(T.n, J * (1 - k) * 1.5); if (J > 1.5 && (!c.hit || J > 5)) { c.hit ||= 0.001; c.vy = Math.min(5, J * 0.16); c.h += 0.01; const s = S[this.at(c.s)]; c.wy = (_r.crossVectors(c.f, T.n).dot(s.U)) * (T.j || 1) * Math.min(4, J * 0.22); c.roll = J > 14 ? (this.rnd() - 0.5) * 9 : 0; } c.at = T.j * 1.25; struck(c, T.n, J); onHit?.(car, c, J, T.n); if (car === me) c.seen = true; }
+      recoil(car, T.n, J, k, T.i); if (J > 1.5) this.toss(c, T.n, J * (1 - k) * 1.35, T.j); c.at = T.j * 1.25; struck(c, T.n, J); onHit?.(car, c, J, T.n); if (car === me) c.seen = true; }
     // near misses: the player goes past without touching
     for (const c of this.list) { const s = S[this.at(c.s)], z = _p.subVectors(me.pos, c.pos).dot(s.T), x = Math.abs(_p.dot(s.R)), y = Math.abs(_p.dot(s.U)); if (c.z0 != null && !c.seen && c.z0 < 0 && z >= 0 && y < 3) { c.seen = true; const v = me.vel.dot(s.T) - c.vel.dot(s.T); if (x < 3.4 && v > 9 && !c.hit) this.near.push({ gap: x - 2, v, oncoming: c.dir < 0 }); } c.z0 = z; }
-    let k = 0; for (const c of this.list) { const d = this.gap(c.s); if (d > -70 && d < 470 && (c.hit ? c.hit < 9 && c.h < 60 : true) && (closed || c.s > 2)) this.list[k++] = c; else this.pool.push(c); } this.list.length = k; // left behind: back to the pool
+    let k = 0; for (const c of this.list) { const d = this.gap(c.s); if (d > -70 && d < 470 && (c.hit ? (c.hit < 9 || d > -12) && c.h < 60 && c.h > -70 : true) && (closed || c.s > 2)) this.list[k++] = c; else this.pool.push(c); } this.list.length = k; // left behind: back to the pool
   }
   draw(cam, night) {
     const K = KINDS.length, n = this.n.fill(0), real = this.dress?.() || NONE; let cop = 0; let g = 0, on = this.on && this.list.length > 0; this.glow.visible = on && night > 0.2; this.glow.material.size = 2.0 + night * 1.2;
     for (const o of real) o.mesh.visible = false;
-    if (on) for (const c of this.list) { const s = this.path.samples[this.at(c.s)]; if (c.cop && cop < real.length) { const o = real[cop++]; o.mesh.visible = true; o.mesh.quaternion.copy(c.q); o.mesh.position.copy(c.pos).addScaledVector(c.hit && c.h > 0.05 ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, o.up - 0.55); continue; } const j = c.k + (cam.distanceToSquared(c.pos) < SHARP ? 0 : K), i = n[j]++; if (i >= MAX) continue; _p.copy(c.pos).addScaledVector(c.hit && c.h > 0.05 ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, this.sit ?? -0.545); _m.compose(_p, c.q, ONE); this.mesh[j].setMatrixAt(i, _m); this.mesh[j].setColorAt(i, RGB[c.ci]); { const e = this.mesh[j].geometry.attributes; if (e.aDent) for (let q = 0; q < 4; q++) { e.aDent.array[i * 4 + q] = q < 3 && c.dent ? c.dent[q] : 0; e.aDent2.array[i * 4 + q] = q < 3 && c.dent ? c.dent[4 + q] : 0; } }
+    if (on) for (const c of this.list) { const s = this.path.samples[this.at(c.s)]; if (c.cop && cop < real.length) { const o = real[cop++]; o.mesh.visible = true; o.mesh.quaternion.copy(c.q); o.mesh.position.copy(c.pos).addScaledVector(c.hit ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, o.up - 0.55); continue; } const j = c.k + (cam.distanceToSquared(c.pos) < SHARP ? 0 : K), i = n[j]++; if (i >= MAX) continue; _p.copy(c.pos).addScaledVector(c.hit ? _u.set(0, 1, 0).applyQuaternion(c.q) : s.U, this.sit ?? -0.545); _m.compose(_p, c.q, ONE); this.mesh[j].setMatrixAt(i, _m); this.mesh[j].setColorAt(i, RGB[c.ci]); { const e = this.mesh[j].geometry.attributes; if (e.aDent) for (let q = 0; q < 4; q++) { e.aDent.array[i * 4 + q] = q < 3 && c.dent ? c.dent[q] : 0; e.aDent2.array[i * 4 + q] = q < 3 && c.dent ? c.dent[4 + q] : 0; } }
       if (this.glow.visible) { _r.set(1, 0, 0).applyQuaternion(c.q); _t.subVectors(cam, c.pos).normalize(); const face = _t.dot(c.f), hd = Math.max(0, face) ** 1.5 * 2.4, tl = Math.max(0, -face) * (c.brake ? 2.4 : 0.9), fl = c.cop ? Math.floor(performance.now() / 110) % 4 : -1;
         for (const [side, end] of LAMPS) { const o = g++ * 3; _p.copy(c.pos).addScaledVector(c.f, end * (KINDS[c.k].h - 0.06)).addScaledVector(_r, side); if (fl >= 0) { _p.copy(c.pos).addScaledVector(_r, side * 0.8); _p.y += 1.05; } this.pp[o] = _p.x; this.pp[o + 1] = _p.y; this.pp[o + 2] = _p.z; if (fl >= 0) { const k = (side < 0) === fl < 2 && fl % 2 === 0 && end > 0 ? 5 : 0.0; this.pc[o] = side < 0 ? k : k * 0.05; this.pc[o + 1] = k * 0.06; this.pc[o + 2] = side < 0 ? k * 0.05 : k; } else { const k = end > 0 ? hd : tl; this.pc[o] = k; this.pc[o + 1] = end > 0 ? k * 0.92 : k * 0.05; this.pc[o + 2] = end > 0 ? k * 0.8 : k * 0.03; } } } }
     for (let i = 0; i < K * 2; i++) { const m = this.mesh[i]; m.count = Math.min(MAX, n[i]); m.visible = m.count > 0; if (m.visible) { m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; const e = m.geometry.attributes; if (e.aDent) e.aDent.needsUpdate = e.aDent2.needsUpdate = true; } }

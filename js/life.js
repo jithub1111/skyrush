@@ -16,6 +16,7 @@ import { turfSpots, zones, outline, GANGS } from './turf.js';
 import { ZONES, lineOf } from './drift.js';
 import { seg } from './streets.js';
 
+import { recoil } from './crumple.js';
 const V3 = THREE.Vector3, PHONE = matchMedia('(pointer:coarse)').matches, B = 100, _a = new V3(), _b = new V3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _c = new THREE.Color(), UP = new V3(0, 1, 0), X1 = new V3(1, 0, 0), ONE = new V3(1, 1, 1), T = { n: new V3(), depth: 0, i: 0, j: 0 };
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), floor = (x, z) => (Land.at(x, z) ? Land.height(x, z) : -0.05);
 export const KIND = {
@@ -66,7 +67,7 @@ class Body {
   knock(n, dv, j = 0) { this.rest = false; this.hit ||= 0.001; this.vel.addScaledVector(n, dv); this.vel.y = 0; this.wy += _a.crossVectors(this.f, n).y * (j || 1) * Math.min(3, dv * 0.35); }
   against(car, onHit) { // the player's car, or a friend's
     if (car.pos.distanceToSquared(this.pos) > 30 || !touch(car.pos, this.pos, car.fw(_b), this.f, T, car.spec)) return 0; const rv = _a.subVectors(this.vel, car.vel).dot(T.n); T.n.y *= 0.2; T.n.normalize(); car.pos.addScaledVector(T.n, -T.depth * 0.6); car.p0.addScaledVector(T.n, -T.depth * 0.6); if (rv >= 0) return 0;
-    const J = -rv, k = this.mass / (this.mass + car.mass); car.vel.addScaledVector(T.n, -J * k * 0.85); car.shock = 0.9; this.knock(T.n, J * (1 - k) * 1.3, T.j); onHit?.(car, this, J, T.n); return J;
+    const J = -rv, k = this.mass / (this.mass + car.mass); recoil(car, T.n, J, k, T.i); this.knock(T.n, J * (1 - k) * 1.3, T.j); onHit?.(car, this, J, T.n); return J;
   }
 }
 // a car that follows a line through the streets, slows down for corners, slides through them and goes round the traffic
@@ -190,7 +191,7 @@ export class Life {
     const C = this.chase, R = C.run, P = this.x.car.pos, S = this.x.streets, all = [R, ...C.cops], d = Math.hypot(R.x - P.x, R.z - P.z); C.t += dt; C.d = d; if ((C.gone = d > 620 ? (C.gone || 0) + dt : 0) > 2 || C.t > 260) { if (C.joined && !C.out) this.x.flash('They got away', 1.4); this.endChase(); return; }
     if (!C.out && R.left < 260) { const e = C.line.at(-1), q = this.ahead(900, (Math.random() - 0.5) * 900), n = this.line({ x: e.x, z: e.z, h: e.h }, { x: e.x + (q.x - P.x), z: e.z + (q.z - P.z), h: null }); if (n) for (const p of n.slice(1)) C.line.push({ ...p, d: p.d + e.d }); else if (R.left < 20) { this.endChase(); return; } }
     R.top = (d < 90 ? 37 : 31) * (1 - 0.35 * C.hurt); for (let i = 0; i < C.cops.length; i++) { const c = C.cops[i], gap = R.u - c.u - (C.out ? 7 + i * 7 : 11 + i * 9); c.top = C.out ? (gap < 1 ? 0 : 14) : clamp(R.v + gap * 0.5, 12, 41); if (C.out && gap < 2) c.still = true; c.go(dt, S.all, all); } R.go(dt, S.all, all.concat(this.x.car));
-    for (const b of all) { if (!b.on && b !== R) continue; for (const c of S.all) { if (c.dead || !c.near || !c.pos || b.pos.distanceToSquared(c.pos) > 24 || !touch(b.pos, c.pos, b.f, c.f, T)) continue; if (!c.hit) { c.hit = 0.001; c.turn = null; c.vy = 1.5; c.h += 0.01; c.wy = (Math.random() - 0.5) * 3; c.vel.copy(b.vel).multiplyScalar(0.55).addScaledVector(T.n, 3); c.vel.y = 0; b.v *= 0.8; } } }
+    for (const b of all) { if (!b.on && b !== R) continue; for (const c of S.all) { if (c.dead || !c.near || !c.pos || b.pos.distanceToSquared(c.pos) > 24 || !touch(b.pos, c.pos, b.f, c.f, T)) continue; if (!c.hit) { const J = Math.max(3, _a.subVectors(b.vel, c.vel).dot(T.n)); S.toss(c, T.n, J * 0.6 + 1, T.j); b.v *= 0.8; } } }
     if (d < 400) for (const b of all) if (b.on && Math.abs(b.yaw) > 0.2 && b.v > 9 && Math.random() < dt * 26) this.puffs.emit(_a.set(b.x - b.f.x * 1.4, b.g + 0.25, b.z - b.f.z * 1.4), _b.copy(b.vel).multiplyScalar(0.12), { life: 1.5, s0: 0.7, s1: 3.2, a: 0.3, c: [0.85, 0.86, 0.9], drag: 1 });
     if (d < 70 && !C.out && !C.joined) { C.joined = true; this.x.flash('Police chase', 1.8, 'Ram the runaway car to stop it'); }
     if (this.x.race.crew) return; const v = R.against(this.x.car, this.x.hit); C.touch -= dt; if (v > 0 && !C.out) { if (R.on) { R.rest = true; R.vel.set(0, 0, 0); R.wy = 0; R.v *= 0.9; R.lat += clamp((T.n.x * -Math.cos(R.dir) + T.n.z * Math.sin(R.dir)) * v * 0.12, -1.2, 1.2); } if (v > 1.5 && C.touch <= 0) { C.touch = 0.5; C.hurt = Math.min(1, C.hurt + 0.1 + v * 0.022); this.x.buzz(60); if (C.hurt >= 1) { C.out = C.t; R.vel.copy(R.f).multiplyScalar(R.v * 0.8); R.wreck(T.n, v * 0.6 + 2); R.wy = (Math.random() < 0.5 ? -1 : 1) * 2.6; R.smoke = 1; this.x.pay(1500, 'Runaway stopped', 'The police thank you: +1,500 credits'); this.x.skills.add('Runaway stopped', 500, 1); } else this.x.pop('Hit', `${Math.round(C.hurt * 100)}%`); } }

@@ -6,7 +6,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), ease = (r, dt) => 1 - Ma
 
 export class Replay {
   constructor() { this.clear(); }
-  clear() { this.T = []; this.F = []; this.R = []; this.P = []; this.ev = []; this.marks = []; this.now = 0; this.lag = 0; this.t = 0; this.on = false; this.actors = []; this.parts = null; }
+  clear() { this.T = []; this.F = []; this.R = []; this.P = []; this.H = []; this.ev = []; this.marks = []; this.now = 0; this.lag = 0; this.t = 0; this.on = false; this.actors = []; this.parts = null; }
   get length() { return this.T.length ? this.T[this.T.length - 1] : 0; }
   get ready() { return this.T.length > 45; }
   // ---------- recording ----------
@@ -14,10 +14,10 @@ export class Replay {
     this.now += dt; this.actors = actors; for (let i = 0; i < actors.length; i++) { const c = actors[i].car; if (c.hit && c.hit.v > 4) this.ev.push({ t: this.now, i, p: c.hit.p.clone(), n: c.hit.n.clone(), v: c.hit.v, s: c.hit.scrape }); else if (c.justLanded > 0.25) this.ev.push({ t: this.now, i, land: c.justLanded }); }
     if ((this.lag += dt) < STEP || this.now > LONGEST) return; this.lag = 0; const d = new Float32Array(actors.length * N);
     actors.forEach((a, i) => { const c = a.car, w = c.wheels, f = (c.boost > 0 || c.nitroOn ? 1 : 0) | (a.inp.brake > 0.1 ? 2 : 0) | (c.contacts > 0 ? 4 : 0) | (a.gone ? 8 : 0) | (c.dd ? 16 : 0) | (a.out ? 32 : 0); d.set([c.pos.x, c.pos.y, c.pos.z, c.q.x, c.q.y, c.q.z, c.q.w, c.vel.x, c.vel.y, c.vel.z, w[0].len, w[1].len, w[2].len, w[3].len, c.steer, c.rpm, Math.max(...w.map((x) => (x.contact ? x.slide || 0 : 0))), a.idx, f + 64 * c.gear], i * N); });
-    this.T.push(this.now); this.F.push(d); this.P.push(parked?.save()); this.R.push(traffic?.on ? traffic.film() : null);
+    this.T.push(this.now); this.F.push(d); this.P.push(parked?.save()); this.H.push(actors.map((a) => a.car.harm || null)); this.R.push(traffic?.on ? traffic.film() : null);
   }
   mark(name, w = 1) { this.marks.push({ t: this.now, name, w }); }
-  rewound(seconds) { this.now = Math.max(0, this.now - seconds); while (this.T.length && this.T[this.T.length - 1] > this.now) { this.T.pop(); this.F.pop(); this.R.pop(); this.P.pop(); } this.ev = this.ev.filter((e) => e.t < this.now); this.marks = this.marks.filter((e) => e.t < this.now); this.lag = 0; }
+  rewound(seconds) { this.now = Math.max(0, this.now - seconds); while (this.T.length && this.T[this.T.length - 1] > this.now) { this.T.pop(); this.F.pop(); this.R.pop(); this.P.pop(); this.H.pop(); } this.ev = this.ev.filter((e) => e.t < this.now); this.marks = this.marks.filter((e) => e.t < this.now); this.lag = 0; }
   // ---------- showing ----------
   start(parts) { this.on = true; this.parts = null; this.shot = null; this.turn = 0; this.k = 0; this.rate = 1; this.slow = 1; this.paused = false; this.pin = -1; this.dir = null;
     if (parts) { // the best moments, then the finish
@@ -36,7 +36,7 @@ export class Replay {
     this.actors.forEach((ac, i) => {
       const o = i * N, c = ac.car, jump = Math.hypot(b[o] - a[o], b[o + 1] - a[o + 1], b[o + 2] - a[o + 2]) > 14; const y = jump ? 0 : x, y2 = y * y, y3 = y2 * y;
       for (let j = 0; j < 3; j++) { const p0 = a[o + j], p1 = jump ? p0 : b[o + j], v0 = a[o + 7 + j] * h, v1 = b[o + 7 + j] * h; c.pos.setComponent(j, jump ? p0 : (2 * y3 - 3 * y2 + 1) * p0 + (y3 - 2 * y2 + y) * v0 + (3 * y2 - 2 * y3) * p1 + (y3 - y2) * v1); c.vel.setComponent(j, a[o + 7 + j] + (b[o + 7 + j] - a[o + 7 + j]) * y); }
-      _q.set(a[o + 3], a[o + 4], a[o + 5], a[o + 6]); _q2.set(b[o + 3], b[o + 4], b[o + 5], b[o + 6]); c.q.copy(jump ? _q : _q.slerp(_q2, y)); c.p0.copy(c.pos); c.q0.copy(c.q);
+      _q.set(a[o + 3], a[o + 4], a[o + 5], a[o + 6]); _q2.set(b[o + 3], b[o + 4], b[o + 5], b[o + 6]); c.q.copy(jump ? _q : _q.slerp(_q2, y)); c.p0.copy(c.pos); c.q0.copy(c.q); c.harm = this.H[k]?.[i] || null;
       const f = a[o + 18], bits = f & 63, s = path.samples[Math.min(path.samples.length - 1, a[o + 17] | 0)]; c.steer = a[o + 14] + (b[o + 14] - a[o + 14]) * y; c.rpm = a[o + 15] + (b[o + 15] - a[o + 15]) * y; c.gear = f >> 6; c.boost = 0; c.nitroOn = !!(bits & 1); c.dd = bits & 16 ? c.dd || 1 : 0; c.contacts = bits & 4 ? 4 : 0; c.speed = c.vel.length(); c.vf = c.vel.dot(c.fw(_f)); c.hit = null; c.justLanded = 0; c.lastSample = s; ac.showing = !(bits & 8); ac.view = { brake: bits & 2 ? 1 : 0, throttle: bits & 2 ? 0 : 1, steer: 0, nitro: !!(bits & 1) }; ac.wasOut = !!(bits & 32); ac.at = a[o + 17] | 0;
       if (c.spec.bike) { _q2.set(b[o + 3], b[o + 4], b[o + 5], b[o + 6]).multiply(_q.set(-a[o + 3], -a[o + 4], -a[o + 5], a[o + 6])); c.w.set(_q2.x, _q2.y, _q2.z).multiplyScalar(jump ? 0 : 2 * Math.sign(_q2.w || 1) / h); for (let n = this.seen === this.t || jump ? 25 : 1; n > 0; n--) lean(c, n > 1 ? 0.03 : Math.max(go, 0.0001)); }
       c.wheels.forEach((w, j) => { w.len = a[o + 10 + j] + (b[o + 10 + j] - a[o + 10 + j]) * y; w.contact = c.contacts > 0; w.n.copy(s.U); w.spin += c.vf / w.r * go; w.slide = !w.front || a[o + 16] > 0.6 ? a[o + 16] : 0; });

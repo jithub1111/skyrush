@@ -3,7 +3,7 @@
 // a glass greenhouse with body-coloured roof and pillars, detailed wheels and lights.
 import * as THREE from 'three';
 import { model } from './unpack.js'; import { lamps } from './lamps.js'; import { BIKES } from './bikes.js'; import { bikeParts, syncBike } from './bike.js'; import { loadRider } from './rider.js';
-import { lampMat, coatMat, fitLamps, glassMat, coverMat, PANES, wheelPart, wheelMat, fitWheels, addPlates, shellPanes, TINT, setTint } from './finish.js';
+import { fitHarm, showHarm } from './crumple.js'; import { lampMat, coatMat, fitLamps, glassMat, coverMat, PANES, wheelPart, wheelMat, fitWheels, addPlates, shellPanes, TINT, setTint } from './finish.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const base = { rest: 0.3, sag: 0.45, anchorY: -0.05, steer: 0.62, brake: 1.25, drag: 0.42 };
@@ -227,7 +227,7 @@ function buildModelCar(car, custom, lite) {
     f.w.quaternion.premultiply(d); f.w.position.applyQuaternion(d);
     f.pads.forEach((p) => { p.quaternion.premultiply(d); p.position.applyQuaternion(d); });
   }
-  underglow();
+  fitHarm(root, body, car.look.g); underglow();
   root.userData.paint = [...mats.values()].find((m) => (m.name || '').startsWith('Paint'));
   return root;
 }
@@ -524,7 +524,7 @@ function glowTex() {
 
 // sync mesh with physics state
 export function syncCarMesh(mesh, car) {
-  mesh.position.copy(car.pos); mesh.quaternion.copy(car.q); if (mesh.userData.bike) return syncBike(mesh, car);
+  mesh.position.copy(car.pos); mesh.quaternion.copy(car.q); if (mesh.userData.bike) return syncBike(mesh, car); showHarm(mesh, car);
   const ws = mesh.userData.wheels;
   car.wheels.forEach((w, i) => {
     const m = ws[i]; if (!m) return; m.piv.position.y = w.local.y - w.len;

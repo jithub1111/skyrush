@@ -2,7 +2,7 @@
 // spins and tumbles, bends where it was struck, sounds its alarm and stays where it ends up. Far behind the player it goes back to its kerb.
 import * as THREE from 'three';
 import { KINDS } from './fleet.js';
-import { touch } from './collide.js';
+import { touch } from './collide.js'; import { recoil } from './crumple.js';
 import { depth } from './skyline.js';
 import * as Land from './land.js';
 const V3 = THREE.Vector3, Q = THREE.Quaternion, UP = new V3(0, 1, 0), ONE = new V3(1, 1, 1), CELL = 20, SIT = 0.6, BASE = 0.55, MASS = 1500;
@@ -52,7 +52,7 @@ export class Parked {
     for (const car of cars) { if (car.pos.y > 4 || car.ghost) continue; this.round(car.pos, 5, (c) => {
       if (c.off || Math.abs(c.x - car.pos.x) > 5 || Math.abs(c.z - car.pos.z) > 5) return; this.body(c); if (!touch(car.pos, c.pos, car.fw(_b), c.f, T, car.spec)) return;
       T.n.y *= 0.2; T.n.normalize(); const rv = _a.subVectors(c.vel, car.vel).dot(T.n), k = MASS / (MASS + car.mass); car.pos.addScaledVector(T.n, -T.depth * 0.5); car.p0.addScaledVector(T.n, -T.depth * 0.5); this.wake(c); c.pos.addScaledVector(T.n, T.depth * 0.5); if (rv >= 0) return;
-      const J = -rv; car.vel.addScaledVector(T.n, -J * k * 0.85); if (J > 1.5) car.shock = 0.9; c.at = T.j * 1.25; struck(c, T.n, J); this.blow(c, T.n, J * (1 - k) * (J > 3 ? 1.35 : 1), T.j * 1.25, J > 3 ? 0.35 : 0); if (J > 3) c.alarm = 9; onHit?.(car, c, J, T.n); }); }
+      const J = -rv; recoil(car, T.n, J, k, T.i); c.at = T.j * 1.25; struck(c, T.n, J); this.blow(c, T.n, J * (1 - k) * (J > 3 ? 1.35 : 1), T.j * 1.25, J > 3 ? 0.35 : 0); if (J > 3) c.alarm = 9; onHit?.(car, c, J, T.n); }); }
     if (!this.loose.length) return; let away = false; const steps = Math.max(1, Math.ceil(dt * 90)), h = dt / steps;
     for (const c of this.loose) { c.t += dt; if (c.alarm > 0) { c.alarm -= dt; this.write(c); } if (c.rest > 0.5) { if (c.t > 25 && Math.max(Math.abs(c.x - P.x), Math.abs(c.z - P.z)) > 320) { this.home(c); away = true; } continue; }
       for (let i = 0; i < steps; i++) this.step(c, h); c.f.set(0, 0, 1).applyQuaternion(c.q); this.move(c);
@@ -62,10 +62,21 @@ export class Parked {
   }
   // a push of dv m/s along n, taken at one end (end metres along the car) and a little below its middle, so a hard one lifts and turns it
   blow(c, n, dv, end, lift) { c.vel.addScaledVector(n, dv); c.vel.y += Math.min(3.6, dv * lift); _r.copy(c.f).multiplyScalar(end * 0.8).addScaledVector(n, -0.5); _r.y -= 0.16; c.w.addScaledVector(_v.crossVectors(_r, n), dv / 2.1); c.w.clampLength(0, 7); c.rest = 0; }
+  // a car of the traffic is knocked loose: from now on roll() moves it, like a parked one. dv: speed it gets along n, taken at `end`
+  toss(c, n, dv, end) { (c.w ||= new V3()); if (!c.hit) { c.hit = 0.001; c.w.set(0, 0, 0); c.rest = 0; } this.blow(c, n, dv, end * 1.25, dv > 3 ? 0.3 : 0); }
+  // deck: the piece of a race track under it (p, U, R: a point, up and sideways; half: half its width; wall: is there one). Without it, the city and the hills
+  roll(c, dt, deck) { if (c.rest > 0.5) return; const n = Math.max(1, Math.ceil(dt * 90)), h = dt / n; for (let i = 0; i < n; i++) this.step(c, h, deck); c.f.set(0, 0, 1).applyQuaternion(c.q); c.rest = c.vel.lengthSq() < 0.06 && c.w.lengthSq() < 0.06 ? (c.rest || 0) + dt : 0; if (c.rest > 0.5) { c.vel.set(0, 0, 0); c.w.set(0, 0, 0); } }
+  onDeck(c, h, D) { // the same small step on a race track: its road may lie at any angle, end at the sides or have a wall there
+    const L = KINDS[c.k].h - 0.12; let deep = 0, out = 0;
+    for (let i = 0; i < 8; i++) { _r.set(i & 1 ? EM.x : -EM.x, i & 2 ? EM.top : -EM.y, i & 4 ? L : -L).applyQuaternion(c.q); _a.copy(c.pos).add(_r).sub(D.p); const y = _a.dot(D.U), x = _a.dot(D.R);
+      if (D.wall && Math.abs(x) > D.half && y > -0.5 && y < 2.5) { out = Math.abs(x) - D.half > Math.abs(out) ? Math.sign(x) * (Math.abs(x) - D.half) : out; const J = this.push(c, _n.copy(D.R).multiplyScalar(-Math.sign(x)), 0.35, 0.3, h); if (J > 3) { c.at = 0; struck(c, _n, J); } }
+      if (y < 0 && y > -1.5 && (D.wall || Math.abs(x) < D.half + 0.6)) { deep = Math.max(deep, -y); this.push(c, D.U, i & 2 ? 0.5 : 0.75, 0.12, h); } }
+    c.pos.addScaledVector(D.U, deep * 0.6).addScaledVector(D.R, -out); c.w.multiplyScalar(1 - 0.35 * h);
+  }
   // one small step of a loose car: a box that meets the ground and the walls with its eight corners
-  step(c, h) {
+  step(c, h, deck) {
     c.vel.y -= 9.81 * h; c.pos.addScaledVector(c.vel, h); const w = c.w.length(); if (w > 1e-4) c.q.premultiply(_q.setFromAxisAngle(_a.copy(c.w).divideScalar(w), w * h)).normalize();
-    const hills = !!Land.at(c.pos.x, c.pos.z), L = KINDS[c.k].h - 0.12; _iq.copy(c.q).invert(); let deep = 0, px = 0, pz = 0;
+    _iq.copy(c.q).invert(); if (deck) { this.onDeck(c, h, deck); return; } const hills = !!Land.at(c.pos.x, c.pos.z), L = KINDS[c.k].h - 0.12; let deep = 0, px = 0, pz = 0;
     for (let i = 0; i < 8; i++) { _r.set(i & 1 ? EM.x : -EM.x, i & 2 ? EM.top : -EM.y, i & 4 ? L : -L).applyQuaternion(c.q); const x = c.pos.x + _r.x, y = c.pos.y + _r.y, z = c.pos.z + _r.z, g = hills ? Land.height(x, z, _g) : (_g.set(0, 1, 0), 0);
       if (y < g) { deep = Math.max(deep, g - y); this.push(c, _g, i & 2 ? 0.5 : 0.75, 0.12, h); }
       if (y < 0.3 + g || c.pos.y > 1.5) for (const b of this.near(_a.set(x, y, z))) { _n.y = 0; const m = depth(b, x, y, z, _n); if (m < 0 || m > 1.6) continue; if (Math.abs(_n.x) * m > Math.abs(px)) px = _n.x * m; if (Math.abs(_n.z) * m > Math.abs(pz)) pz = _n.z * m; const J = this.push(c, _n, 0.35, 0.3, h); if (J > 3) { c.at = 0; struck(c, _n, J); } } }

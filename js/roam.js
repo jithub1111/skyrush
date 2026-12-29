@@ -119,7 +119,7 @@ export class Roam {
     else for (let n = 0; n < 9 && !best; n++) { const i = Math.round(P.x / 100) + [0, 0, 1, -1, 0, 1, -1, 1, -1][n], j = Math.round(P.z / 100) + [0, 1, 0, 0, -1, 1, 1, -1, -1][n]; if (this.streets.free(false, i, j) && nearestSample(this.x.path, _v.set(i * 100, 0.5, j * 100 + 30)) < 0) best = { x: i * 100, z: j * 100 + 30, h: 0 }; }
     best ||= homeOf('vista').street; this.put(best); this.x.flash('Back on the street', 0.9);
   }
-  put({ x, z, h, lot, side = lot ? 0 : 2.2 }, speed = 0) { const gx = x - Math.cos(h) * side, gz = z + Math.sin(h) * side; this.x.landAt?.(gx, gz); this.x.car.reset(_v.set(gx, 0.9 + ground({ x: gx, z: gz }), gz), _q.setFromAxisAngle(new V3(0, 1, 0), h), speed); this.x.snap(); this.gps = null; this.gpsT = 0; this.was = null; this.at = 0; }
+  put({ x, z, h, lot, side = lot ? 0 : 2.2 }, speed = 0) { const gx = x - Math.cos(h) * side, gz = z + Math.sin(h) * side; this.x.landAt?.(gx, gz); this.x.car.harm = null; this.x.car.reset(_v.set(gx, 0.9 + ground({ x: gx, z: gz }), gz), _q.setFromAxisAngle(new V3(0, 1, 0), h), speed); this.x.snap(); this.gps = null; this.gpsT = 0; this.was = null; this.at = 0; }
 
   // ---------- a timed run ----------
   begin() {

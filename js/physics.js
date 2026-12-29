@@ -2,6 +2,7 @@
 // so banked corners grip harder, loops hold only when centripetal force keeps the tyres loaded,
 // and a slow car really does fall off the top of a loop.
 import * as THREE from 'three';
+import { hurt, graze, nod, hardness, MASHED } from './crumple.js';
 import { raycastTrack, trackContacts } from './track.js';
 import { depth, corners } from './skyline.js';
 import { airControl } from './air.js'; import { lean } from './lean.js';
@@ -197,7 +198,7 @@ export class Car {
     if (this.settle > 0) { this.settle -= dt; if (this.contacts) { const n = this.lastSample?.U || UPV, e = _t1.crossVectors(up, n); T.addScaledVector(e.addScaledVector(up, -e.dot(up)), this.I.x * 60); for (const a of [fw, left]) T.addScaledVector(a, -this.w.dot(a) * this.I.x * 9); F.addScaledVector(n, -m * 9); } }
     this.slip = slip; this.load += (load / m - this.load) * Math.min(1, dt * 12);
     // stability: hold back body rock, and turn at the rate the steering asks for instead of snaking
-    this.shock = Math.max(0, this.shock - dt);
+    this.shock = Math.max(0, this.shock - dt); this.mashT = Math.max(0, (this.mashT || 0) - dt);
     if (this.contacts > 2) {
       T.addScaledVector(fw, -this.w.dot(fw) * this.I.z * 5).addScaledVector(left, -(this.w.dot(left) - this.pitchR) * this.I.x * 2);
       this.pitchR += (this.w.dot(left) - this.pitchR) * Math.min(1, dt * 6); // slow pitching (loops, crests) stays free
@@ -253,7 +254,7 @@ export class Car {
     this.w.copy(wb).applyQuaternion(this.q);
     const wq = _q.set(this.w.x * dt * 0.5, this.w.y * dt * 0.5, this.w.z * dt * 0.5, 0).multiply(this.q);
     this.q.x += wq.x; this.q.y += wq.y; this.q.z += wq.z; this.q.w += wq.w; this.q.normalize();
-    // hull collisions (impulses, never damage)
+    // hull collisions (impulses; the damage is only to the looks, see crumple.js)
     const P = _P, bump = (n, depth) => {
         if (depth <= 0) return;
         // side walls push mostly through the middle of the car: it glances off instead of being spun round
@@ -261,15 +262,16 @@ export class Car {
         const vP = _v2.crossVectors(this.w, r).add(this.vel);
         const vn = vP.dot(n);
         this.pos.addScaledVector(n, Math.min(depth, 0.5) * (side ? 0.3 : 0.6));
-        if (speed > 3) { const sc = Math.sqrt(Math.max(0, vP.lengthSq() - vn * vn)); if (!this.hit) this.hit = { p: new V3(), n: new V3(), v: 0, scrape: 0 }; const H = this.hit; if (-vn >= H.v) { H.v = -vn; H.p.copy(P); H.n.copy(n); } H.scrape = Math.max(H.scrape, sc); }
-        if (vn >= 0) return;
+        if (speed > 3) { const sc = Math.sqrt(Math.max(0, vP.lengthSq() - vn * vn)); if (!this.hit) this.hit = { p: new V3(), n: new V3(), v: 0, scrape: 0 }; const H = this.hit; if (-vn >= H.v) { H.v = -vn; H.p.copy(P); H.n.copy(n); } H.scrape = Math.max(H.scrape, sc); if (side && sc > 6) graze(this, n, sc, dt); }
+        if (vn >= 0) return; const hard = side ? hardness(-vn) : 0;
         const rn = _t1.crossVectors(r, n);
         const k = this.invM + n.dot(_t2.crossVectors(this.iw(rn), r));
-        const j = -(side ? 1.03 : 1.05) * vn / k;
+        const j = -(side ? 1.03 + 0.12 * hard : 1.05) * vn / k;
         this.applyImpulseAt(_t3.copy(n).multiplyScalar(j), r);
         const vt = _v2.crossVectors(this.w, r).add(this.vel); vt.addScaledVector(n, -vt.dot(n));
         const vtl = vt.length();
-        if (vtl > 1e-3) { const jt = Math.min(vtl / k * 0.5, (side ? 0.16 : 0.35) * j); this.applyImpulseAt(vt.multiplyScalar(-jt / vtl), r); }
+        if (vtl > 1e-3) { const jt = Math.min(vtl / k * 0.5, (side ? 0.19 + 0.16 * hard : 0.35) * j); this.applyImpulseAt(vt.multiplyScalar(-jt / vtl), r); }
+        if (-vn > 3.5) { if (hard && !(this.mashT > 0)) { this.mashT = 0.35; this.vel.multiplyScalar(1 - MASHED * Math.sqrt(hard)); nod(this, -this.fw(_t1).dot(n), hard); } hurt(this, P, n, -vn); } // folding metal takes speed with it
       };
     for (const h of this.hull) { P.copy(h).applyQuaternion(this.q).add(this.pos); world.contacts(P, bump, this.pos); }
     { const hw = this.hull[0].x, w2 = Math.abs(hw), l2 = Math.abs(this.hull[0].z); world.corners(this.pos, _qi.copy(this.q).invert(), w2, l2, (p, d) => { const side = w2 - Math.abs(p.x) < l2 - Math.abs(p.z); P.copy(p).applyQuaternion(this.q).add(this.pos); bump(_cn.set(side ? -Math.sign(p.x) : 0, 0, side ? 0 : -Math.sign(p.z)).applyQuaternion(this.q), d); }); }

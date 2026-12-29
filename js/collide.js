@@ -1,5 +1,6 @@
 // Car against car. Each car is a capsule: two rounded ends along its length, so side-by-side and nose-to-tail contact both feel right.
 import * as THREE from 'three';
+import { hurt, nod, hardness, MASHED } from './crumple.js';
 const V3 = THREE.Vector3, _a = new V3(), _b = new V3(), _n = new V3(), _v = new V3(), _fa = new V3(), _fb = new V3();
 const HALF = 0.99, slim = (s) => !!(s && s.bike);
 export function touch(a, b, fa, fb, out, sa, sb) { // deepest pair of ends; out.n points from a to b. sa, sb: what kind of car each is, as a motorcycle takes far less room
@@ -18,6 +19,7 @@ export function collideCars(cars, onHit) {
     const rv = _v.subVectors(b.vel, a.vel).dot(T.n); if (rv >= 0) continue; const J = -rv * 1.12;
     a.vel.addScaledVector(T.n, -J * ka); b.vel.addScaledVector(T.n, J * kb); a.shock = b.shock = Math.max(a.shock, 0.5);
     for (const [c, f, e, s] of [[a, _fa, T.i, -1], [b, _fb, T.j, 1]]) { c.up(_a); _b.crossVectors(f, T.n); c.w.addScaledVector(_a, Math.max(-0.5, Math.min(0.5, _b.dot(_a) * e * s * J * 0.05))); }
+    if (-rv > 3.5) { const h = hardness(-rv); _v.copy(a.pos).add(b.pos).multiplyScalar(0.5).addScaledVector(_fa, T.i * 0.6).addScaledVector(_fb, T.j * 0.6); nod(a, _fa.dot(T.n), h * 0.7); nod(b, -_fb.dot(T.n), h * 0.7); for (const c of [a, b]) c.vel.multiplyScalar(1 - MASHED * 0.5 * Math.sqrt(h)); hurt(b, _v, T.n, -rv * 0.7); hurt(a, _v, _n.copy(T.n).negate(), -rv * 0.7); }
     if (-rv > 1.5) onHit?.(a, b, -rv, T.n);
   }
 }
