@@ -2,7 +2,7 @@
 // Seen from behind the person or through their eyes. The house says where the walls and the seats are (plan.json); what can be done at a place comes from main.js.
 import * as THREE from 'three';
 // the main light on a person: colour, strength, where it comes from, how dark the shadow it throws on the floor is
-const INDOOR = { c: '#ffe9cf', i: 0.95, d: [0.42, 1, 0.3], s: 0.5 }, DUSK = { c: '#ffd9bd', i: 0.7, d: [-0.4, 0.85, 0.2], s: 0.42 }, CABIN = { c: '#fff0dd', i: 0.7, d: [0.1, 1, 0.15], s: 0.4 };
+const INDOOR = { c: '#ffe9cf', i: 0.95, d: [0.45, 0.85, 0.55], s: 0.5 }, DUSK = { c: '#ffd9bd', i: 0.7, d: [-0.4, 0.85, 0.2], s: 0.42 }, CABIN = { c: '#fff0dd', i: 0.7, d: [0.1, 1, 0.15], s: 0.4 };
 const TAU = Math.PI * 2, R = 0.27, EYE = 1.66, near = (a, b) => a - TAU * Math.round((a - b) / TAU), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (t) => t * t * (3 - 2 * t), V3 = THREE.Vector3, _a = new V3(), _b = new V3(), _c = new V3(), _q = new THREE.Quaternion();
 
 // Keys on a computer: a key that is let go outside the game never tells us. So all keys count as let go when the game loses the keyboard (also checked
