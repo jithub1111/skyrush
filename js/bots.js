@@ -26,7 +26,7 @@ export class Bot {
     this.spec = spec; this.name = NAMES[i % NAMES.length]; this.path = path; this.world = world; this.scene = scene;
     this.skill = skill; this.goal = [18, 2, -14][i % 3]; /* metres ahead of (or behind) the player it aims to run */ this.car = new Car(spec); this.idx = 0; this.lap = 1; this.done = false; this.finishT = 0;
     this.way = WAYS[this.name]; this.errT = 9 + Math.random() * 20; this.err = 0; this.guardT = 0; this.inp = { throttle: 0, brake: 0, steer: 0, handbrake: false, yaw: 0 }; this.thinkT = 0; this.stuckT = 0; this.lastGood = 0;
-    this.custom = { color: PAINT[i % PAINT.length], accent: '#16171a', rims: '#c9ced6', finish: 'metallic', neon: '#ff3df0', neonOn: false, spoiler: true, ...paint };
+    this.custom = { color: PAINT[i % PAINT.length], accent: '#16171a', rims: '#c9ced6', finish: 'metallic', neon: '#ff3df0', neonOn: false, spoiler: true, tint: [0.38, 0.75, 0.3, 1, 0.55][i % 5], ...paint };
     this.mesh = buildCarMesh(spec, this.custom); scene.add(this.mesh); this.car.paint = this.custom.color;
     if (spec.model && !modelReady(spec) && !liteReady(spec)) loadLite(spec).then(() => this.mesh.userData.shared || this.remesh()).catch(() => {});
     if (spec.model && !modelReady(spec)) loadCarModel(spec).then(() => this.remesh()).catch(() => {});

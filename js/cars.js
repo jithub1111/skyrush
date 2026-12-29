@@ -3,6 +3,7 @@
 // a glass greenhouse with body-coloured roof and pillars, detailed wheels and lights.
 import * as THREE from 'three';
 import { model } from './unpack.js'; import { lamps } from './lamps.js'; import { BIKES } from './bikes.js'; import { bikeParts, syncBike } from './bike.js'; import { loadRider } from './rider.js';
+import { lampMat, fitLamps, glassMat, coverMat, PANES, wheelPart, wheelMat, fitWheels, addPlates, shellPanes, TINT, setTint } from './finish.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const base = { rest: 0.3, sag: 0.45, anchorY: -0.05, steer: 0.62, brake: 1.25, drag: 0.42 };
@@ -164,24 +165,8 @@ function finishMat(m, custom, color) {
   else if (custom.finish === 'gloss') { m.roughness = 0.3; m.metalness = 0; m.clearcoat = 1; }
   else { m.roughness = 0.28; m.metalness = custom.finish === 'pearl' ? 0.35 : 0.6; m.clearcoat = 1; m.clearcoatRoughness = 0.03; if (custom.finish === 'pearl') { m.iridescence = 1; m.iridescenceIOR = 1.5; } }
 }
-// A lamp is more than a bright patch: behind its clear front lie rows of small mirror cups with a diode in each. What you see of them
-// shifts as you walk past, like in a real one. The place on the lamp comes from the car's own metres, so no picture is needed.
-function lampMat(m, red) {
-  m.color.set(red ? '#2a0306' : '#1b1d20'); m.roughness = 0.07; m.metalness = 0; m.emissive?.set(red ? '#ff1a2a' : '#fff6e8'); m.emissiveMap = null; m.map = null; const u = { uLamp: { value: red ? new THREE.Vector4(0.0125, 0.011, 0.020, 1) : new THREE.Vector4(0.0150, 0.0150, 0.026, 0) } };
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u); sh.vertexShader = 'attribute float soft; varying float vSoft; varying vec3 vLv, vLn, vLp;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n vSoft = soft; vLp = position; vLn = normal; vLv = (cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz) * mat3(modelMatrix);');
-    sh.fragmentShader = 'varying float vSoft; varying vec3 vLv, vLn, vLp; uniform vec4 uLamp;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `{
-      vec3 V = normalize(vLv), N = normalize(vLn); if (dot(N, V) < 0.0) N = -N; vec3 R = refract(-V, N, 0.67); bool side = abs(N.x) > abs(N.z) * 1.5, top = abs(N.y) > 0.86; float red = uLamp.w;
-      vec2 p = top ? vLp.xz : side ? vLp.zy : vLp.xy, d = (top ? R.xz / max(abs(R.y), 0.3) : side ? R.zy / max(abs(R.x), 0.3) : R.xy / max(abs(R.z), 0.3)) * uLamp.z; p.x = side || top ? p.x : abs(p.x); d.x *= side || top ? 1.0 : sign(vLp.x);
-      vec2 w = fwidth(p) / uLamp.xy; float far = smoothstep(0.55, 0.16, max(w.x, w.y)); vec2 g = (p + d) / uLamp.xy; g.x += 0.5 * mod(floor(g.y), 2.0) * red; vec2 c = fract(g) * 2.0 - 1.0, i = floor(g); float r = length(c), e = max(abs(c.x), abs(c.y));
-      float cup = smoothstep(1.0, 0.86, e), core = exp(-r * r * mix(8.0, 6.5, red)), ax = pow(clamp(abs(top ? V.y : side ? V.x : V.z), 0.0, 1.0), 2.0);
-      vec3 cn = normalize(vec3(c * 0.75, 1.0)); float glint = pow(clamp(dot(cn, normalize(vec3(V.x * sign(vLp.x), V.y, abs(V.z)) + vec3(0.25, 0.55, 0.6))), 0.0, 1.0), 26.0); // the wall of the cup that catches the room
-      float ribs = 0.86 + 0.14 * sin(p.x * 2100.0); vec3 lit = mix(vec3(0.05) + cup * smoothstep(0.35, 1.2, r) * vec3(0.20, 0.21, 0.23) + core * vec3(4.6, 4.8, 5.2) * (0.35 + 0.85 * ax) + glint * cup * 0.9, (vec3(0.20) * ribs + core * vec3(1.75, 1.75 + 2.4 * core, 1.75 + 1.7 * core) * (0.5 + 0.7 * ax) + glint * cup * 0.35), red);
-      vec3 even = mix(vec3(0.95) * (0.45 + 0.7 * ax), vec3(0.72) * (0.6 + 0.5 * ax), red); if (vSoft > 0.0) { float o = 1.02 - vSoft; far = 1.0; lit = vec3(1.0, 0.90, 0.74) * ((0.10 + 0.85 * exp(-o * o * 3.2)) * (0.78 + 0.22 * sin(vLp.x * 820.0 + 2.0 * sin(vLp.y * 160.0))) * (0.5 + 0.6 * ax) + 3.4 * exp(-o * o * 34.0)); } // a round lamp with a bulb and pressed glass
-      totalEmissiveRadiance *= mix(even, lit, far); }`);
-  };
-  m.customProgramCacheKey = () => 'lamp'; return m;
-}
+export { setTint }; export const tintOf = (car, custom) => custom.tint ?? DARK[car.id] ?? TINT;
+const DARK = { monarch: 0.88 }, INNER = { brute: /^08_-_Default/, comet: /^INT_Windows/ }; // nothing was modelled behind the first one's windows; the inner sides of double panes are left out
 function buildModelCar(car, custom, lite) {
   const M = car.model, src = lite || MODELS[M.url].scene;
   const root = new THREE.Group(), body = src.clone(true); root.add(body);
@@ -189,7 +174,7 @@ function buildModelCar(car, custom, lite) {
   const mats = new Map(); // clone materials per car so paint can differ
   body.traverse((o) => {
     if (M.hide.includes(o.name)) o.visible = false;
-    if (!o.isMesh) return;
+    if (!o.isMesh) return; if (INNER[car.id]?.test(o.material.name)) { o.visible = false; o.geometry.fine = o.geometry.far = undefined; return; }
     o.receiveShadow = false; if (o.material === CAST) return; if (o.material.name.startsWith('Far')) { const two = o.material.name === 'Far2'; o.material = (mats['far' + two] ||= farMat(custom.rims, two)); return; }
     const list = Array.isArray(o.material) ? o.material : [o.material];
     const out = list.map((mt) => {
@@ -200,11 +185,15 @@ function buildModelCar(car, custom, lite) {
           pm.defines = { STANDARD: '', PHYSICAL: '' }; pm.name = n; c = pm;
         }
         if (n.startsWith('Paint')) { finishMat(c, custom, custom.color); c.envMapIntensity = 1.05; }
-        if (n === 'Glass' || c.transmission > 0) { c.transmission = 0; c.transparent = true; c.opacity = 0.38; c.color.set('#0b1016'); c.roughness = 0.02; c.metalness = 0.2; c.depthWrite = false; }
+        if (!car.bike && PANES.test(n) || c.transmission > 0) { glassMat(c, tintOf(car, custom), car.id); }
+        else if (n === 'Glass') { c.transparent = true; c.opacity = 0.38; c.color.set('#0b1016'); c.roughness = 0.02; c.metalness = 0.2; c.depthWrite = false; }
         if (n.startsWith('Rim')) { c.color.set(custom.rims); }
         if (n === 'Brakelight') { if ((c.map || c.emissiveMap) && car.id !== 'wasp') c.emissive?.set('#ff1a2a'); else lampMat(c, true); root.userData.brake = c; }
-        if (n === 'RedLens') { c.map = null; c.color.set('#8a0a12'); c.transparent = true; c.opacity = 0.42; c.roughness = 0.04; c.depthWrite = false; }
+        if (n === 'RedLens') coverMat(c, true); else if (n === 'Lens' && !car.bike) coverMat(c, false);
+        if (n === 'Signallight') { c.color.set('#5a2600'); c.emissiveIntensity = 0.06; } // not blinking now
         if (n === 'Headlight' || n.endsWith('runninglight')) { lampMat(c, false); c.emissiveIntensity = 2; }
+        if (car.id === 'ridge' && !n.startsWith('Far')) shellPanes(c, tintOf(car, custom)); if (n === 'Grille') c.roughness = Math.max(c.roughness, 0.6);
+        if (!car.bike) { const w = wheelPart(car.id, n); if (w) wheelMat(c, w, car.id !== 'toro'); }
         if (c.isMeshStandardMaterial) c.defines.LOCAL_PROBE = 1; // cars reflect what is around them, see probes in main.js
         mats.set(mt, c);
       }
@@ -215,6 +204,7 @@ function buildModelCar(car, custom, lite) {
   { // the lamps this model came without
     const G = lamps(car.id), U = root.userData; for (const k in G || {}) { const red = k === 'red', old = U.brake, m = red && old && !old.map && !old.emissiveMap ? old : lampMat(new THREE.MeshStandardMaterial({ name: red ? 'Brakelight' : 'Headlight', side: THREE.DoubleSide }), red); m.defines.LOCAL_PROBE = 1; m.side = THREE.DoubleSide; if (red) { if (old && old !== m) U.brake2 = m; else U.brake = m; } else m.emissiveIntensity = 2; const o = new THREE.Mesh(G[k], m); o.name = 'Lamps'; body.add(o); }
   }
+  fitLamps(car, body, lite); fitWheels(body); if (!car.bike) addPlates(car.id, body);
   root.userData.shared = true; root.userData.lite = !!lite; { const L = { near: [], far: [] }; body.traverse((o) => { if (o.isMesh && o.geometry.fine) L.near.push(o); else if (o.isMesh && o.geometry.far) L.far.push(o); }); if (L.near.length) { root.userData.levels = L; root.userData.level = 0; } }
   root.userData.paint = [...mats.values()].find((m) => (m.name || '').startsWith('Paint')); 
   const underglow = () => {

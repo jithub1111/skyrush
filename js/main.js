@@ -7,7 +7,7 @@ import { Environment, SKIES, U, even, SOUND } from './env.js'; // first: it patc
 import { useLanes, buildPath, buildTrackMeshes, trackMaterials, setGateMat } from './track.js';
 import { World, Car, DEFAULT_TUNE } from './physics.js';
 import { rideGhost } from './bike.js'; import { Mount } from './mount.js';
-import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, syncCarMesh, loadCarModel, loadLite, liteReady, modelReady, carLevel, castPass } from './cars.js';
+import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, setTint, tintOf, syncCarMesh, loadCarModel, loadLite, liteReady, modelReady, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
 import * as Land from './land.js';
 import { Turf, GANGS, allRaces as turfRaces, trackOf, turfSpot } from './turf.js';
@@ -444,7 +444,7 @@ showroom.repark = () => showroom.park(parked(), custom);
 function setPlace(i, id) { const l = parked(), j = id ? l.indexOf(id) : -1; if (j >= 0 && j !== i) l[j] = l[i]; l[i] = id; profile.bays = l; saveProfile(); showroom.repark(); cue([420, 640], 0.12, 0.1, 0.07); walk.near = '-'; return placesNow(); }
 function paintCar(id, patch) { const c = CARS.find((q) => q.id === id); profile.custom[id] = { ...custom(c), ...patch }; saveProfile(); showroom.repark(); if (id === carSpec.id) rebuildCar(); }
 const placesNow = () => parked().map((id, i) => ({ name: PLACES[i], id })).slice(0, showroom.plan?.roof ? 8 : 5);
-function showCars(go, box = 'wCarsB') { bays($(box), { places: placesNow(), cars: CARS, mine: carSpec.id, esc, set: setPlace, go, drive: driveNow, main: (i) => { swapCar(i); showCars(i, box); }, look: (id) => custom(CARS.find((c) => c.id === id)), paint: paintCar, paints: PAINTS, finishes: FINISHES }); if (box === 'wCarsB') { $('wDecor').classList.remove('on'); $('wFloors').classList.remove('on'); $('wCars').classList.add('on'); $('wCars').scrollTop = 0; } }
+function showCars(go, box = 'wCarsB') { bays($(box), { places: placesNow(), cars: CARS, mine: carSpec.id, esc, set: setPlace, go, drive: driveNow, main: (i) => { swapCar(i); showCars(i, box); }, look: (id) => { const c = CARS.find((c) => c.id === id), l = custom(c); return { ...l, tint: tintOf(c, l) }; }, paint: paintCar, paints: PAINTS, finishes: FINISHES }); if (box === 'wCarsB') { $('wDecor').classList.remove('on'); $('wFloors').classList.remove('on'); $('wCars').classList.add('on'); $('wCars').scrollTop = 0; } }
 // ---------- on foot in the house ----------
 const carLine = (c) => { const r = rating(fitted(c, career.ups(c.id))); return `Class ${r.c} ${r.n}`; };
 const walk = new Walk({ camera, house: showroom, el: $('walk'), step: (out) => audio && profile.sound && audio.step(out), spots: () => {
@@ -532,12 +532,15 @@ function renderGarage() {
   $('paints').querySelectorAll('button').forEach((b) => (b.onclick = () => setCustom({ color: b.dataset.p })));
   $('pColor').value = c.color; $('pAccent').value = c.accent; $('pRims').value = c.rims; $('pNeonC').value = c.neon;
   $('pFinish').innerHTML = Object.entries(FINISHES).map(([k, v]) => `<option value="${k}"${k === c.finish ? ' selected' : ''}>${v}</option>`).join('');
+  $('pTintRow').style.display = carSpec.bike ? 'none' : ''; $('pTint').value = Math.round(tintOf(carSpec, c) * 100); tintLine();
   $('pSpoiler').checked = c.spoiler; $('pNeon').checked = c.neonOn;
   const t = tune();
   $('tuning').innerHTML = TUNES.map(([k, n, a, b, s, d]) => `<div class="tune"><label for="t_${k}">${n}</label><input type="range" id="t_${k}" min="${a}" max="${b}" step="${s}" value="${t[k]}"><span id="tv_${k}">${(+t[k]).toFixed(2)}</span><small>${d}</small></div>`).join('');
   TUNES.forEach(([k]) => ($(`t_${k}`).oninput = (e) => { const v = +e.target.value; $(`tv_${k}`).textContent = v.toFixed(2); profile.tune[carSpec.id] = { ...tune(), [k]: v }; saveProfile(); car.configure(liveSpec(), tune()); staticPose(); syncCarMesh(carMesh, car); showroom.show(carMesh, true); }));
 }
 function setCustom(patch) { profile.custom[carSpec.id] = { ...custom(), ...patch }; saveProfile(); rebuildCar(); renderGarage(); }
+const tintWord = (v) => (v >= 97 ? 'Black' : v <= 3 ? 'Clear' : v + '%'), tintLine = () => { $('pTintV').textContent = tintWord(+$('pTint').value); };
+$('pTint').oninput = (e) => { profile.custom[carSpec.id] = { ...custom(), tint: +e.target.value / 100 }; setTint(carMesh, +e.target.value / 100); tintLine(); }; $('pTint').onchange = () => saveProfile();
 $('pColor').oninput = (e) => setCustom({ color: e.target.value });
 $('pAccent').oninput = (e) => setCustom({ accent: e.target.value });
 $('pRims').oninput = (e) => setCustom({ rims: e.target.value });

@@ -55,8 +55,8 @@ export class Net {
 
 // what one car looks like on the wire, and back
 export const pack = (car, t, idx, lap, prog) => [Math.round(t), ...car.pos.toArray().map((x) => Math.round(x * 100)), ...car.q.toArray().map((x) => Math.round(x * 2000)), ...car.vel.toArray().map((x) => Math.round(x * 20)), ...car.w.toArray().map((x) => Math.round(x * 100)), Math.round(car.steer * 200), (car.contacts > 1 ? 1 : 0) | (car.nitroOn || car.boost > 0 ? 2 : 0) | (car.drift > 0.4 ? 4 : 0) | (car.braking ? 8 : 0), idx, lap, Math.round(prog), car.gear, Math.round(car.rpm * 100)];
-export const skin = (c) => [c.color, c.accent, c.rims, c.finish, c.neon, c.neonOn ? 1 : 0, c.spoiler ? 1 : 0];
-const unskin = (a, F) => { a = Array.isArray(a) ? a : []; return { color: hex(a[0], '#d7dde5'), accent: hex(a[1], '#16171a'), rims: hex(a[2], '#c9ced6'), finish: F.includes(a[3]) ? a[3] : 'metallic', neon: hex(a[4], '#00e5ff'), neonOn: !!a[5], spoiler: !!a[6] }; };
+export const skin = (c) => [c.color, c.accent, c.rims, c.finish, c.neon, c.neonOn ? 1 : 0, c.spoiler ? 1 : 0, c.tint == null ? null : Math.round(c.tint * 100)];
+const unskin = (a, F) => { a = Array.isArray(a) ? a : []; return { color: hex(a[0], '#d7dde5'), accent: hex(a[1], '#16171a'), rims: hex(a[2], '#c9ced6'), finish: F.includes(a[3]) ? a[3] : 'metallic', neon: hex(a[4], '#00e5ff'), neonOn: !!a[5], spoiler: !!a[6], ...(Number.isFinite(a[7]) && { tint: Math.min(1, Math.max(0, a[7] / 100)) }) }; };
 
 // another player's car. It answers to the same calls as a computer rival, so the race treats it the same way.
 export class NetCar extends Bot {
