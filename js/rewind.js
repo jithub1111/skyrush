@@ -15,12 +15,12 @@ export class Rewind {
   record(dt, w) { // w: { car, bots, race, extra } where extra() copies whatever the event needs
     this.t += dt; if (this.t < RATE) return; this.t %= RATE;
     this.buf.push(snap(w));
-    if (this.buf.length > KEEP) this.buf.shift();
+    if (this.buf.length > KEEP) w.done?.(this.buf.shift().extra);
   }
   // goes back by dt seconds of race time; false when there is nothing left
   back(dt, w) {
-    this.t += dt; let s = null; while (this.t >= RATE && this.buf.length > 1) { s = this.buf.pop(); this.t -= RATE; } if (!s) return this.buf.length > 1;
-    put(w, s);
+    this.t += dt; let s = null; while (this.t >= RATE && this.buf.length > 1) { if (s) w.done?.(s.extra); s = this.buf.pop(); this.t -= RATE; } if (!s) return this.buf.length > 1;
+    put(w, s); w.done?.(s.extra);
     return this.buf.length > 1;
   }
 }

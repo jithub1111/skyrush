@@ -1,7 +1,7 @@
 // The streets in free roam: cars that keep their lanes, stop at red lights, turn off at junctions and can be knocked about; and the blue line that
 // shows the way. Streets run every 100 m both ways; a stretch is named by its axis, its line and the junction it starts from.
 import * as THREE from 'three';
-import { Traffic } from './traffic.js';
+import { Traffic, paintOf } from './traffic.js';
 import { touch } from './collide.js'; import { struck } from './parked.js';
 import { U } from './env.js';
 import * as Land from './land.js';
@@ -56,10 +56,11 @@ export class Line { // the blue line on the road
 }
 
 // ---------- the cars ----------
+const OPT = [], fw = function () { return this.f; }; // the same for every car
 const FLAT = { p: new V3(), U: UP, T: new V3(0, 0, 1), R: new V3(-1, 0, 0) };
 export class Streets extends Traffic {
   hold = new Set();
-  open(city, path, solid) { this.sit = -0.6; this.path = { samples: [FLAT], closed: false, W: 16, track: {} }; this.city = city; this.on = true; this.list = []; this.near = []; this.blocks = []; this.dress = null; this.shut = closed(path, solid); city.driven = this; this.all = city.traffic.flat(); this.clock ||= 0; }
+  open(city, path, solid) { this.sit = -0.6; this.path = { samples: [FLAT], closed: false, W: 16, track: {} }; this.city = city; this.on = true; this.list.length = 0; this.near = []; this.blocks = []; this.dress = null; this.shut = closed(path, solid); city.driven = this; this.all = city.traffic.flat(); this.rows = this.all.slice(); for (const c of this.all) c.ci ??= paintOf(c.c); this.clock ||= 0; }
   reshut(path, solid) { this.shut = closed(path, solid); }
   get bar() { if (!this.hold.size) return this.shut; const m = new Map(this.shut); for (const k of this.hold) if (!m.has(k)) m.set(k, [0, B]); return m; } // for finding a way: closed stretches and those with a scene on them
   close() { if (this.city) { this.city.driven = null; for (const c of this.all) c.near = false; } U.fx.value[2] = U.fx.value[3] = 2; this.begun = false; this.city = null; this.stop(); }
@@ -73,17 +74,27 @@ export class Streets extends Traffic {
     const ln = Math.round((ax ? p.z : p.x) / B) + w, o = (ax ? p.x : p.z) + u; Object.assign(c, { ax, ln, o, dir: this.rnd() < 0.5 ? 1 : -1, off: this.rnd() < 0.55 || Land.street(ax ? 1 : 0, ln, Math.floor(o / B)) === 1 ? 1.9 : 5.4, turn: null, next: null, hit: 0, h: 0, vy: 0, wy: 0, roll: 0, v: c.v0, seen: false, z0: null, near: false, dent: null }); c.dead = !this.free(ax, ln, Math.floor(o / B)); this.spot(c);
   }
   // in the hills the streets bend and climb, see land.js
-  spot(c) { this.flat(c); c.g = 0; c.up = 0; if (!Land.at(c.x, c.z)) return; const [x, z] = Land.toLane(c.x, c.z), [x1, z1] = Land.toLane(c.x + Math.sin(c.y) * 2, c.z + Math.cos(c.y) * 2); c.x = x; c.z = z; c.g = Land.height(x, z); c.y = Math.atan2(x1 - x, z1 - z); c.up = Math.atan2(Land.height(x + Math.sin(c.y) * 1.4, z + Math.cos(c.y) * 1.4) - Land.height(x - Math.sin(c.y) * 1.4, z - Math.cos(c.y) * 1.4), 2.8); }
+  // Working that out is slow, so along a street a car remembers the two points it is between, 2 m apart, and works out only the next one when it gets there
+  spot(c) {
+    this.flat(c); c.g = 0; c.up = 0; if (!Land.at(c.x, c.z)) return; if (c.turn) { this.hill(c); return; }
+    const K = (c.way ||= { ln: NaN, ax: null, dir: 0, off: 0, i: NaN, a: [0, 0, 0, 0, 0], b: [0, 0, 0, 0, 0] }), o = c.o, i = Math.floor(o / 2), same = K.ln === c.ln && K.ax === c.ax && K.dir === c.dir && K.off === c.off;
+    if (!same || K.i !== i) { const a = K.a, b = K.b; if (same && i === K.i + 1) { K.a = b; K.b = a; this.knot(c, i + 1, a); } else if (same && i === K.i - 1) { K.a = b; K.b = a; this.knot(c, i, b); } else { this.knot(c, i, a); this.knot(c, i + 1, b); } K.ln = c.ln; K.ax = c.ax; K.dir = c.dir; K.off = c.off; K.i = i; c.o = o; }
+    const a = K.a, b = K.b, t = o / 2 - i; if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 5) { this.flat(c); this.hill(c); return; } // the edge of a region
+    c.x = a[0] + (b[0] - a[0]) * t; c.z = a[1] + (b[1] - a[1]) * t; c.g = a[2] + (b[2] - a[2]) * t; c.y = a[3] + wrap(b[3] - a[3]) * t; c.up = a[4] + (b[4] - a[4]) * t;
+  }
+  knot(c, i, a) { c.o = i * 2; this.flat(c); c.g = 0; c.up = 0; if (Land.at(c.x, c.z)) this.hill(c); a[0] = c.x; a[1] = c.z; a[2] = c.g; a[3] = c.y; a[4] = c.up; }
+  hill(c) { const [x, z] = Land.toLane(c.x, c.z), [x1, z1] = Land.toLane(c.x + Math.sin(c.y) * 2, c.z + Math.cos(c.y) * 2); c.x = x; c.z = z; c.g = Land.height(x, z); c.y = Math.atan2(x1 - x, z1 - z); c.up = Math.atan2(Land.height(x + Math.sin(c.y) * 1.4, z + Math.cos(c.y) * 1.4) - Land.height(x - Math.sin(c.y) * 1.4, z - Math.cos(c.y) * 1.4), 2.8); }
   flat(c) { // position and heading from the lane, or from the arc of a turn
     const t = c.turn; if (t) { const u = Math.min(1, t.s / t.l), w = 1 - u; c.x = w * w * t.p[0] + 2 * w * u * t.p[2] + u * u * t.p[4]; c.z = w * w * t.p[1] + 2 * w * u * t.p[3] + u * u * t.p[5]; const dx = w * (t.p[2] - t.p[0]) + u * (t.p[4] - t.p[2]), dz = w * (t.p[3] - t.p[1]) + u * (t.p[5] - t.p[3]); c.y = Math.atan2(dx, dz); return; }
     const l = this.lane(c); c.x = c.ax ? c.o : l; c.z = c.ax ? l : c.o; c.y = c.ax ? c.dir * Math.PI / 2 : c.dir > 0 ? 0 : Math.PI;
   }
-  begin(p) { this.seed ||= 4711; for (const c of this.all) { c.v0 ||= 9 + this.rnd() * 6; c.pos = new V3(); c.vel = new V3(); c.f = new V3(0, 0, 1); c.q = new THREE.Quaternion(); c.mass = 1500; c.fw = function () { return this.f; }; this.renew(c, p, false); } }
+  begin(p) { this.seed ||= 4711; for (const c of this.all) { c.v0 ||= 9 + this.rnd() * 6; c.pos ||= new V3(); c.vel ||= new V3(); c.f ||= new V3(); c.q ||= new THREE.Quaternion(); c.pos.set(0, 0, 0); c.vel.set(0, 0, 0); c.f.set(0, 0, 1); c.q.identity(); c.mass = 1500; c.fw = fw; c.arc ||= { p: [0, 0, 0, 0, 0, 0], s: 0, l: 1, ax: false, ln: 0, dir: 1, off: 0, o: 0 }; this.renew(c, p, false); } }
   update(dt, idx, cars, me, onHit) {
-    this.near.length = 0; if (!this.on || !this.all) return; this.clock += dt; const L = [light(this.clock, 0), light(this.clock, 1)], P = (this.foot || me).pos, inWay = this.foot ? [...cars, this.foot] : cars; /* foot: the player walking about, see stroll.js */ U.fx.value[2] = L[1]; U.fx.value[3] = L[0]; this.list.length = 0; if (!this.begun) { this.begun = true; this.begin(P); }
-    // rows of cars by lane, to find who is in front
-    const rows = new Map(); for (const c of this.all) { if (c.dead || c.hit || c.turn) continue; const k = (c.ax ? 1e6 : 0) + (c.ln + 50) * 100 + (c.dir > 0 ? 50 : 0) + (c.off > 3 ? 1 : 0); let r = rows.get(k); if (!r) rows.set(k, (r = [])); r.push(c); } for (const r of rows.values()) r.sort((a, b) => (a.o - b.o) * a.dir);
-    for (const r of rows.values()) for (let i = 0; i < r.length; i++) r[i].front = r[i + 1] || null;
+    this.near.length = 0; if (!this.on || !this.all) return; this.clock += dt; const L0 = light(this.clock, 0), L1 = light(this.clock, 1), P = (this.foot || me).pos, inWay = cars.length + (this.foot ? 1 : 0); /* foot: the player walking about, see stroll.js */ U.fx.value[2] = L1; U.fx.value[3] = L0; this.list.length = 0; if (!this.begun) { this.begun = true; this.begin(P); }
+    // Who is in front: all cars in one list, lane by lane. It stays in order from picture to picture, so only the few that changed places are moved
+    const W = this.rows; for (const c of W) { c.row = c.dead || c.hit || c.turn ? 1e9 : (c.ax ? 1e6 : 0) + (c.ln + 50) * 100 + (c.dir > 0 ? 50 : 0) + (c.off > 3 ? 1 : 0); c.on = c.o * c.dir; }
+    for (let i = 1; i < W.length; i++) { const c = W[i]; let j = i - 1; while (j >= 0 && (W[j].row > c.row || W[j].row === c.row && W[j].on > c.on)) { W[j + 1] = W[j]; j--; } W[j + 1] = c; }
+    for (let i = 0; i < W.length && W[i].row < 1e9; i++) W[i].front = W[i + 1]?.row === W[i].row ? W[i + 1] : null;
     for (const c of this.all) {
       const far = Math.max(Math.abs(c.x - P.x), Math.abs(c.z - P.z)); if (far > 560 || c.hit > 14 && far > 120) this.renew(c, P, true); if (c.dead) continue;
       const close = (c.near = far < 150);
@@ -91,20 +102,21 @@ export class Streets extends Traffic {
         c.hit += dt; const k = c.h > 0.02 ? 0.1 : 1.3; c.vel.multiplyScalar(Math.max(0, 1 - k * dt)); c.x += c.vel.x * dt; c.z += c.vel.z * dt; c.vy -= 9.8 * dt; c.h += c.vy * dt; if (c.h < 0) { c.h = 0; c.vy = Math.abs(c.vy) * 0.25; c.wy *= 1 - 2.5 * dt; } _q.setFromAxisAngle(UP, c.wy * dt); c.q.premultiply(_q); c.f.applyQuaternion(_q); if (Land.at(c.x, c.z)) c.g = Land.height(c.x, c.z); c.pos.set(c.x, 0.55 + c.h + (c.g || 0), c.z); if (this.wall?.(c)) c.pos.set(c.x, c.pos.y, c.z); if (close) this.list.push(c); else c.y = Math.atan2(c.f.x, c.f.z); continue;
       }
       let vmax = c.v0;
-      if (c.turn) { vmax = 6.5; c.turn.s += c.v * dt; if (c.turn.s >= c.turn.l) { Object.assign(c, c.turn.to); c.o += c.dir * (c.turn.s - c.turn.l); c.turn = null; } }
+      if (c.turn) { vmax = 6.5; c.turn.s += c.v * dt; const t = c.turn; if (t.s >= t.l) { c.ax = t.ax; c.ln = t.ln; c.dir = t.dir; c.off = t.off; c.next = null; c.o = t.o + c.dir * (t.s - t.l); c.turn = null; } }
       else {
         const J = (c.dir > 0 ? Math.ceil((c.o + 0.01) / B) : Math.floor((c.o - 0.01) / B)) * B, d = (J - c.o) * c.dir, stop = d - 13.5; // metres to the junction ahead, and to its stop line
-        const li = Land.at(c.x, c.z) ? 2 : L[c.ax ? 1 : 0]; if (stop > -1.5 && li < 2 && (li === 0 || stop > c.v * 1.1) && stop < c.v * c.v / 5 + 14) vmax = Math.min(vmax, Math.max(0, stop * 0.7));
+        const li = Land.at(c.x, c.z) ? 2 : c.ax ? L1 : L0; if (stop > -1.5 && li < 2 && (li === 0 || stop > c.v * 1.1) && stop < c.v * c.v / 5 + 14) vmax = Math.min(vmax, Math.max(0, stop * 0.7));
         if (c.front) { const g = (c.front.o - c.o) * c.dir - 5.6; if (g < 26) vmax = Math.min(vmax, Math.max(0, c.front.v + (g - 2.5) * 0.7)); }
-        if (d < 34 && !c.next) { // decide where to go before the junction
-          const at = Math.round(J / B), k = c.dir > 0 ? at : at - 1, opt = [], R = this.rnd(); if (this.free(c.ax, c.ln, k)) opt.push(0); for (const s of [1, -1]) { const right = s < 0, h2 = c.ax ? [0, -s * c.dir] : [s * c.dir, 0]; const ax = !c.ax, dir = ax ? h2[0] : h2[1]; if ((right ? c.off > 3 : c.off < 3) && this.free(ax, at, dir > 0 ? c.ln : c.ln - 1)) opt.push(s); }
-          c.next = [opt.length ? (opt[0] === 0 && R < 0.68 ? 0 : opt[Math.floor(this.rnd() * opt.length)]) : 9]; }
-        if (c.next && c.next[0] && d < 30) vmax = Math.min(vmax, 6 + Math.max(0, d - 10) * 0.5);
-        if (c.next && d <= 9.5 && c.next[0]) { const s = c.next[0]; c.next = null; if (s === 9) { this.renew(c, P, true); continue; } // onto the arc
-          const at = J / B, ax = !c.ax, dir = c.ax ? -s * c.dir : s * c.dir, to = { ax, ln: at, dir, off: c.off, o: c.ln * B + dir * 9.5, next: null }, l0 = this.lane(c), l1 = this.lane(to), a = c.ax ? [c.o, l0] : [l0, c.o], b = ax ? [to.o, l1] : [l1, to.o], m = c.ax ? [l1, l0] : [l0, l1]; c.turn = { p: [...a, ...m, ...b], s: 0, l: (Math.hypot(b[0] - a[0], b[1] - a[1]) + Math.hypot(m[0] - a[0], m[1] - a[1]) + Math.hypot(b[0] - m[0], b[1] - m[1])) / 2, to }; }
-        else if (d < 1 && c.next) c.next = null;
+        if (d < 34 && c.next == null) { // decide where to go before the junction
+          const at = Math.round(J / B), k = c.dir > 0 ? at : at - 1, opt = OPT, R = this.rnd(); opt.length = 0; if (this.free(c.ax, c.ln, k)) opt.push(0); for (let s = 1; s > -2; s -= 2) { const ax = !c.ax, dir = c.ax ? -s * c.dir : s * c.dir; if ((s < 0 ? c.off > 3 : c.off < 3) && this.free(ax, at, dir > 0 ? c.ln : c.ln - 1)) opt.push(s); }
+          c.next = opt.length ? (opt[0] === 0 && R < 0.68 ? 0 : opt[Math.floor(this.rnd() * opt.length)]) : 9; } // 0 straight on, 1 left, -1 right, 9 no way on
+        if (c.next && d < 30) vmax = Math.min(vmax, 6 + Math.max(0, d - 10) * 0.5);
+        if (c.next && d <= 9.5) { const s = c.next; c.next = null; if (s === 9) { this.renew(c, P, true); continue; } // onto the arc
+          const t = c.arc, p = t.p, l0 = this.lane(c); t.ax = !c.ax; t.ln = J / B; t.dir = c.ax ? -s * c.dir : s * c.dir; t.off = c.off; t.o = c.ln * B + t.dir * 9.5; t.s = 0; const l1 = this.lane(t); if (c.ax) { p[0] = c.o; p[1] = l0; p[2] = l1; p[3] = l0; p[4] = l1; p[5] = t.o; } else { p[0] = l0; p[1] = c.o; p[2] = l0; p[3] = l1; p[4] = t.o; p[5] = l1; }
+          t.l = (Math.hypot(p[4] - p[0], p[5] - p[1]) + Math.hypot(p[2] - p[0], p[3] - p[1]) + Math.hypot(p[4] - p[2], p[5] - p[3])) / 2; c.turn = t; }
+        else if (d < 1) c.next = null;
       }
-      if (close) for (const o of inWay) { _a.subVectors(o.pos, c.pos); const z = _a.dot(c.f), x = Math.abs(_a.x * c.f.z - _a.z * c.f.x); if (z > 0 && z < 6 + c.v * 1.6 && x < 2.1 && Math.abs(_a.y) < 3) vmax = Math.min(vmax, Math.max(0, o.vel.dot(c.f) + (z - 7.5) * 0.7)); } // nobody drives into you
+      if (close) for (let i = 0; i < inWay; i++) { const o = cars[i] || this.foot; _a.subVectors(o.pos, c.pos); const z = _a.dot(c.f), x = Math.abs(_a.x * c.f.z - _a.z * c.f.x); if (z > 0 && z < 6 + c.v * 1.6 && x < 2.1 && Math.abs(_a.y) < 3) vmax = Math.min(vmax, Math.max(0, o.vel.dot(c.f) + (z - 7.5) * 0.7)); } // nobody drives into you
       c.brake = vmax < c.v - 0.8 || c.v < 0.4; c.v = Math.max(0, c.v + Math.max(-8 * dt, Math.min(2.6 * dt, vmax - c.v))); if (!c.turn) c.o += c.v * c.dir * dt; this.spot(c);
       if (close) { c.f.set(Math.sin(c.y), 0, Math.cos(c.y)); c.pos.set(c.x, 0.55 + c.g, c.z); c.vel.copy(c.f).multiplyScalar(c.v); c.q.setFromAxisAngle(UP, c.y); if (c.up) c.q.multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), -c.up)); this.list.push(c); }
     }

@@ -14,7 +14,7 @@ export class Replay {
     this.now += dt; this.actors = actors; for (let i = 0; i < actors.length; i++) { const c = actors[i].car; if (c.hit && c.hit.v > 4) this.ev.push({ t: this.now, i, p: c.hit.p.clone(), n: c.hit.n.clone(), v: c.hit.v, s: c.hit.scrape }); else if (c.justLanded > 0.25) this.ev.push({ t: this.now, i, land: c.justLanded }); }
     if ((this.lag += dt) < STEP || this.now > LONGEST) return; this.lag = 0; const d = new Float32Array(actors.length * N);
     actors.forEach((a, i) => { const c = a.car, w = c.wheels, f = (c.boost > 0 || c.nitroOn ? 1 : 0) | (a.inp.brake > 0.1 ? 2 : 0) | (c.contacts > 0 ? 4 : 0) | (a.gone ? 8 : 0) | (c.dd ? 16 : 0) | (a.out ? 32 : 0); d.set([c.pos.x, c.pos.y, c.pos.z, c.q.x, c.q.y, c.q.z, c.q.w, c.vel.x, c.vel.y, c.vel.z, w[0].len, w[1].len, w[2].len, w[3].len, c.steer, c.rpm, Math.max(...w.map((x) => (x.contact ? x.slide || 0 : 0))), a.idx, f + 64 * c.gear], i * N); });
-    this.T.push(this.now); this.F.push(d); this.P.push(parked?.save()); this.R.push(traffic?.on ? traffic.list.map((c) => ({ o: c, k: c.k, c: c.c, s: c.s, h: c.h, hit: c.hit, brake: c.brake, cop: c.cop, dent: c.dent, dir: c.dir, pos: c.pos.clone(), q: c.q.clone(), f: c.f.clone() })) : null);
+    this.T.push(this.now); this.F.push(d); this.P.push(parked?.save()); this.R.push(traffic?.on ? traffic.film() : null);
   }
   mark(name, w = 1) { this.marks.push({ t: this.now, name, w }); }
   rewound(seconds) { this.now = Math.max(0, this.now - seconds); while (this.T.length && this.T[this.T.length - 1] > this.now) { this.T.pop(); this.F.pop(); this.R.pop(); this.P.pop(); } this.ev = this.ev.filter((e) => e.t < this.now); this.marks = this.marks.filter((e) => e.t < this.now); this.lag = 0; }
@@ -42,7 +42,7 @@ export class Replay {
       c.wheels.forEach((w, j) => { w.len = a[o + 10 + j] + (b[o + 10 + j] - a[o + 10 + j]) * y; w.contact = c.contacts > 0; w.n.copy(s.U); w.spin += c.vf / w.r * go; w.slide = !w.front || a[o + 16] > 0.6 ? a[o + 16] : 0; });
     });
     if (go > 0) for (const e of this.ev) if (e.t > this.seen && e.t <= this.t) { const c = this.actors[e.i]?.car; if (!c) continue; if (e.land) c.justLanded = e.land; else c.hit = { p: e.p, n: e.n, v: e.v, scrape: e.s }; } this.seen = this.t;
-    parked?.load(this.P[k]); const ra = this.R[k], rb = this.R[k + 1]; if (ra && traffic) traffic.list = ra.map((c) => { const n = rb?.find((z) => z.o === c.o), g = { ...c, pos: c.pos.clone(), q: c.q.clone(), vel: _a, fw() { return this.f; } }; if (n && n.pos.distanceToSquared(c.pos) < 100) { g.pos.lerp(n.pos, x); g.q.slerp(n.q, x); } return g; });
+    parked?.load(this.P[k]); const ra = this.R[k], rb = this.R[k + 1]; if (ra && traffic) traffic.show(ra, rb, x);
     this.me = me; return go;
   }
   // ---------- cameras ----------

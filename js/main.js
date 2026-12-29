@@ -716,7 +716,7 @@ function respawn() {
   placeAt(race.lastCp, race.lastCp > 45 ? 22 : 0); race.idx = race.lastCp; car.lastSample = path.samples[race.lastCp]; flash('Respawned', 0.8);
 }
 // ---------- rewind ----------
-const W = { car, get bots() { return [...bots, ...police.units]; }, get race() { return race; }, extra: () => ({ pk: kerb.save(), sk: { ...skills.s, count: { ...skills.s.count } }, tr: traffic.on ? traffic.save() : null, po: police.units.length ? police.save() : null, s: structuredClone(race.s), hits: race.hits }), restore(e) { kerb.load(e.pk); skills.s = { ...e.sk, count: { ...e.sk.count } }; if (e.tr) traffic.load(e.tr); if (e.po) police.load(e.po); race.s = structuredClone(e.s); race.hits = e.hits; } };
+const W = { car, get bots() { return [...bots, ...police.units]; }, get race() { return race; }, extra: () => ({ pk: kerb.save(), sk: { ...skills.s, count: { ...skills.s.count } }, tr: traffic.on ? traffic.save() : null, po: police.units.length ? police.save() : null, s: structuredClone(race.s), hits: race.hits }), restore(e) { kerb.load(e.pk); skills.s = { ...e.sk, count: { ...e.sk.count } }; if (e.tr) traffic.load(e.tr); if (e.po) police.load(e.po); race.s = structuredClone(e.s); race.hits = e.hits; }, done(e) { traffic.done(e.tr); } };
 function startRewind() {
   if (mode !== 'race' || !race || race.done || race.roam && !race.live || race.test || race.count > 0 || race.rew > 0 || race.rewinds < 1 || rewind.seconds < 1) return; race.rewinds--; race.rew = 1.1; $('rwd').classList.add('on'); $('msg').innerHTML = ''; audio?.whoosh(0.7);
 }
@@ -967,6 +967,7 @@ function knockout(b, how) { // a rival or a police unit has been wrecked by the 
   const c = b.car, i = replay.actors.findIndex((x) => x.car === c); if (i >= 0) replay.ev.push({ t: replay.now, i, p: c.hit.p.clone(), n: c.hit.n.clone(), v: 18, s: 40 });
 }
 const takedowns = (app.takedowns = new Takedowns(knockout));
+const slip = []; function slipstream() { slip.length = 0; for (const b of bots) if (!b.gone) slip.push(b.car); for (const c of traffic.list) if (c.dir > 0 && !c.hit) slip.push(c); return slip; } // whoever the player can follow closely
 function hitTraffic(c, t, v, n) { if (c !== car) return; if (v > 1.5) { const h = car.hit || (car.hit = { p: new THREE.Vector3(), n: new THREE.Vector3(), v: 0, scrape: 0 }); h.p.copy(car.pos).addScaledVector(n, 1.2); h.n.copy(n).negate(); h.v = Math.max(h.v, v * 0.62); h.scrape = Math.max(h.scrape, 12); } if (v > 4) { fx.debris.burst(c, { p: _hp.copy(t.pos).addScaledVector(n, -1), n }, Math.min(12, Math.round(v * 0.5)), t.s?.mat ? '#' + _hc.fromArray(t.s.col, t.i * 3).getHexString() : t.c); if (v > 6 && t.s?.mat) audio?.alarm(t.pos.distanceTo(car.pos)); } }
 const _hp = new THREE.Vector3(), _hc = new THREE.Color();
 // everyone in the race, in a fixed order, for the replay
@@ -1201,7 +1202,7 @@ function tailGap() { // in a slide: how many metres lie between the tail and a w
   gap = 9; for (const o of [0.4, 0.9, 1.5]) { world.contacts(_pt.copy(_tail).addScaledVector(_out, carSpec.look.w / 2 + o), (n) => { if (Math.abs(n.y) < 0.5) gap = Math.min(gap, o); }); if (gap < 9) break; } return gap;
 }
 function styleStep(dt) {
-  if (race.done || race.count > 0 || race.rew > 0 || race.intro > 0) return; skills.step(dt * race.rate, { rivals: [...bots.filter((b) => !b.gone).map((b) => b.car), ...traffic.list.filter((c) => c.dir > 0 && !c.hit)], near: roam.on && !traffic.on ? roam.streets.near : traffic.near, piece: path.track.pieces[car.lastSample?.piece]?.type, wall: tailGap() });
+  if (race.done || race.count > 0 || race.rew > 0 || race.intro > 0) return; skills.step(dt * race.rate, { rivals: slipstream(), near: roam.on && !traffic.on ? roam.streets.near : traffic.near, piece: path.track.pieces[car.lastSample?.piece]?.type, wall: tailGap() });
   clips.step(dt * race.rate, car, race.lap, (k) => { race.s.clips = (race.s.clips || 0) + 1; skills.extra('Clipping point', Math.round(80 + 170 * k)); cue([990, 1480], 0.08, 0.1, 0.04); buzz(22, 0.5); });
   if (car.spins !== spinsWas) { if (spinsWas != null && car.spun) { race.hits += race.roam ? 0 : 1; flash('Spun out', 1.2, (profile.spinTips = (profile.spinTips || 0) + 1) < 5 ? 'Let go of the handbrake a little sooner' : ''); saveProfile(); buzz(130, 1); cue([240, 180], 0.3, 0.12, 0.12); } spinsWas = car.spins; }
   const full = Math.floor(car.bonus + 0.001); if (full > (fullWas ?? full)) { pop('Boost bar full'); cue([660, 880, 1320], 0.12, 0.12, 0.05); buzz(35, 0.5); $('tNitro').classList.add('won'); setTimeout(() => $('tNitro').classList.remove('won'), 700); } fullWas = full;

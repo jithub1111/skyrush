@@ -7,6 +7,7 @@ import { Car } from './physics.js';
 import { racingLine, planSpeeds } from './raceline.js';
 import { buildCarMesh, syncCarMesh, modelReady, loadCarModel, loadLite, liteReady } from './cars.js';
 
+const NONE = [];
 const _l = new THREE.Vector3(), _t = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _d = new THREE.Vector3();
 const NAMES = ['Vex', 'Juno', 'Rook', 'Nova', 'Sable'];
 // everyone drives a little differently. react: seconds asleep at the lights, push: how late they brake, defend: how readily they cover
@@ -79,7 +80,7 @@ export class Bot {
     if (this.behind < -12 && !(this.need[this.idx] > v * 0.8)) allow = Math.min(allow, 85) * Math.max(0.62, 1 + (this.behind + 12) / 220); // well in front: lift a little and let the player back into it
     // pick a lane: start from the car's own line, and pull out to pass anyone slower in front
     const half = this.path.W / 2 - 2.3, me = _t.subVectors(car.pos, here.p).dot(here.R); const half0 = this.path.W / 2 - 2.3; let want = Math.max(-half0, Math.min(half0, this.lat[wrap(Math.round(12 + v * 0.35))] + (this.lane || 0) * 0.5)), block = false; const onLine = want;
-    if (this.rivals && !here.pipe) for (const o of this.traffic?.on ? [...this.rivals, ...this.traffic.list] : this.rivals) { _d.subVectors(o.pos, car.pos); const z = _d.dot(here.T), x = _d.dot(here.R), y = Math.abs(_d.dot(here.U)); if (y > 3) continue;
+    if (this.rivals && !here.pipe) for (let q = 0, A = this.rivals, L = this.traffic?.on ? this.traffic.list : NONE, n = A.length; q < n + L.length; q++) { const o = q < n ? A[q] : L[q - n]; _d.subVectors(o.pos, car.pos); const z = _d.dot(here.T), x = _d.dot(here.R), y = Math.abs(_d.dot(here.U)); if (y > 3) continue;
       const closing = v - o.vel.dot(here.T);
       if (z > 1 && z < 8 + Math.max(0, closing) * 1.6 && Math.abs(x) < 2.5) { const ox = me + x, side = ox > 0.6 ? -1 : ox < -0.6 ? 1 : (me >= ox ? 1 : -1); want = Math.max(-half, Math.min(half, ox + side * 3.1)); if (z < 6.5 && closing > 0 && Math.abs(x) < 1.6) block = true; }
       else if (Math.abs(z) <= 5 && Math.abs(x) < 3.2) want = Math.max(-half, Math.min(half, me - Math.sign(x || 1) * 1.2)); } // side by side: leave room
