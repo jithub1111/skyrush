@@ -17,6 +17,8 @@ const BOW = [['Spine', 0.33], ['Spine1', 0.33], ['Spine2', 0.33]], BACK = [['Pel
 const CURL = [0.30, 0.42, 0.26];
 const LOOPS = { walk: 1, stroll: 1, run: 1, idle: 1, look: 1, sit: 1, hold: 1, breast: 1, crawl: 1, back: 1 };
 
+const TIE = { zoe: [0, 164, -12.5], leo: [0, 162, -9], kim: [0, 171, -10], lea: [0, 173, -10] }; // where tied hair is held together, at rest: the strands run there
+
 const shots = async (d) => Object.fromEntries(await Promise.all(Object.entries(d.pics).map(async ([k, p]) => [k, await picture(p, k.endsWith('_n'))])));
 const outfit = async (id, set = 0) => { const o = await get(id === 'm_swim' ? 'm_trunk' : id), /* m_swim.json is the body under every garment of the men */ d = o.base ? await get(o.base) : o; return { id, set, d, over: o.base ? o : null, pics: await shots(d) }; };
 export const loadFit = (id, set) => outfit(id, set);
@@ -27,8 +29,8 @@ export class Person {
   constructor(who, d, mv, pics, fit, build) {
     this.who = who; this.d = d; this.pics = pics; const G = (this.root = new THREE.Group()), rig = (this.rig = new THREE.Group()); rig.scale.setScalar(0.01); G.add(rig); this.b = {}; this.rest = {};
     const bones = d.bones.map((b) => { const o = new THREE.Bone(); o.name = b.n; o.position.fromArray(b.t); o.quaternion.fromArray(b.q); this.b[b.n.slice(6) || 'root'] = o; this.rest[b.n.slice(6)] = o.quaternion.clone(); return o; }); d.bones.forEach((b, i) => (b.p < 0 ? rig : bones[b.p]).add(bones[i])); this.skel = new THREE.Skeleton(bones, d.inv.map((a) => new THREE.Matrix4().fromArray(a)));
-    this.U = { uKc: { value: new THREE.Color(1, 0.9, 0.78) }, uKa: { value: 1 }, uRim: { value: new THREE.Color(0.2, 0.25, 0.35) }, uTone: { value: new V3(1, 1, 1) }, uSway: { value: new V3() }, uFit: { value: new THREE.Vector2(1, 1) }, uWet: { value: new THREE.Vector2(0, 0) }, uSoft: { value: [new V3(), new V3(), new V3(), new V3()] }, uHy: { value: new THREE.Vector2(d.lo[1] + d.sz[1] * 0.25, d.lo[1] + d.sz[1] * 0.72) } };
-    this.headMats = headMats({ ...d, g: who.g }, pics, this.U, !matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory || 4) > 4); this.mold = new Mold(d.bones, d.inv, who.g); this.build = build || null; this.wear(fit);
+    this.U = { uKc: { value: new THREE.Color(1, 0.9, 0.78) }, uKa: { value: 1 }, uRim: { value: new THREE.Color(0.2, 0.25, 0.35) }, uTone: { value: new V3(1, 1, 1) }, uSway: { value: new V3() }, uFit: { value: new THREE.Vector2(1, 1) }, uWet: { value: new THREE.Vector2(0, 0) }, uMouth: { value: 0.05 }, uSoft: { value: [new V3(), new V3(), new V3(), new V3()] }, uHy: { value: new THREE.Vector2(d.lo[1] + d.sz[1] * 0.25, d.lo[1] + d.sz[1] * 0.72) } };
+    this.headMats = headMats({ ...d, g: who.g, tie: TIE[who.id] }, pics, this.U, !matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory || 4) > 4); this.mold = new Mold(d.bones, d.inv, who.g); this.build = build || null; this.wear(fit);
     this.mix = new THREE.AnimationMixer(rig); this.act = {}; this.sp = {};
     this.teach(mv);
     this.arm = { w: 0, t: 0, d: 0, s: 0 }; this.w = {}; this.want = {}; this.play('idle', 0); this.ik = {}; this.v = 0; this.mix.update(0);
@@ -107,7 +109,7 @@ export class Person {
     const I = this.parts[0].morphTargetInfluences; if (!I) return; const F = (L.f ||= { t: 1 + rnd() * 3, puff: 0, now: FACE.map(() => 0), to: {}, own: 0.75 + rnd() * 0.5, side: rnd() * 0.16 - 0.08 }), T = L.t;
     F.t -= dt; if (F.t < 0) { const r = rnd(); F.t = 1.6 + rnd() * 4; F.to = r < 0.34 ? {} : r < 0.58 ? { smile: 0.35 + rnd() * 0.3, squint: 0.35, browOut: 0.12 } : r < 0.72 ? { browIn: 0.28, browOut: 0.4 } : r < 0.84 ? { browDown: 0.4, squint: 0.35 } : r < 0.94 ? { press: 0.5, browOut: 0.1 } : { pucker: 0.35, browDown: 0.15 }; if (F.to.press || F.to.pucker) F.t = 0.7 + rnd(); }
     F.puff += (Math.max(0, Math.min(1, (Math.abs(this.v) - 2) / 1.2)) - F.puff) * (1 - Math.exp(-dt * (Math.abs(this.v) > 2 ? 0.7 : 0.22))); const m = { ...F.to, ...this.face }, p = F.puff, air = 0.5 + 0.5 * Math.sin(T * (1.5 + Math.min(2.6, this.v * 0.7))), w = 0.03 * Math.sin(T * 0.9) + 0.02 * Math.sin(T * 2.3 + 1), s = (0.16 * F.own + (m.smile || 0)) * (1 - 0.6 * p) + w;
-    const G = [s * (1 + F.side), s * (1 - F.side), (m.browIn || 0) + 0.10 * p + w, (m.browOut || 0) + Math.max(0, L.ep * -0.9), (m.browDown || 0) + 0.22 * p, 0.12 + (m.squint || 0) + 0.25 * p + 0.35 * shut, (m.jaw || 0) + p * (0.10 + 0.13 * air) + 0.012 * air, m.press || 0, m.pucker || 0, m.frown || 0]; for (let i = 0; i < G.length; i++) { F.now[i] += (G[i] - F.now[i]) * ease(i === 5 ? 14 : 5); I[i] = Math.max(0, F.now[i]); }
+    const G = [s * (1 + F.side), s * (1 - F.side), (m.browIn || 0) + 0.10 * p + w, (m.browOut || 0) + Math.max(0, L.ep * -0.9), (m.browDown || 0) + 0.22 * p, 0.12 + (m.squint || 0) + 0.25 * p + 0.35 * shut, (m.jaw || 0) + p * (0.10 + 0.13 * air) + 0.012 * air, m.press || 0, m.pucker || 0, m.frown || 0]; for (let i = 0; i < G.length; i++) { F.now[i] += (G[i] - F.now[i]) * ease(i === 5 ? 14 : 5); I[i] = Math.max(0, F.now[i]); } const j = Math.min(1, Math.max(0, (I[6] - 0.04) / 0.16)); this.U.uMouth.value = 0.05 + 0.95 * j * j; // teeth and tongue are in the dark until the mouth opens
   }
   plant(dt) { // a foot that has come down stays exactly where it is until it lifts again
     const S = (this.feet ||= { L: { on: 0, at: new V3(), off: new V3() }, R: { on: 0, at: new V3(), off: new V3() } }), ok = /^(idle|look|walk|stroll|run)$/.test(this.cur) && !(this.ik.footL?.w > 0.001 || this.ik.footR?.w > 0.001); this.root.updateMatrixWorld(true); const y = this.root.matrixWorld.elements[13];
