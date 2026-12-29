@@ -130,18 +130,12 @@ function applyQuality() {
   bloom.enabled = hi; wetPass.enabled = hi; wetPass.m.defines.STEPS = PHONE ? 15 : 22; wetPass.m.needsUpdate = true; wetPass.ao.defines.N = PHONE ? 6 : 9; wetPass.ao.needsUpdate = true; city.near = hi ? (PHONE ? 520 : 900) : 300; city.fine = hi ? (PHONE ? 75 : 130) : 45; for (const t of [composer.renderTarget1, composer.renderTarget2]) smooth(t); sized = false;
 }
 // The world is drawn into the second of the two pictures and every full-size effect into the first, so only the second needs its edges smoothed.
-const smooth = (t) => { const n = (profile.quality === 'high' && !lite || home.on > 1) && t !== composer.renderTarget1 ? (PHONE ? 2 : 4) : 0; if (t.samples !== n) { t.samples = n; t.dispose(); } };
+const smooth = (t) => { const n = profile.quality === 'high' && !lite && t !== composer.renderTarget1 ? (PHONE ? 2 : 4) : 0; if (t.samples !== n) { t.samples = n; t.dispose(); } };
 // Changing the size of the canvas wipes it. That only ever happens at the start of a frame, which then draws the picture
 // again before the screen shows it. Doing it after drawing, or between frames, shows as a black flash.
 let sized = false;
-// At home nothing races by, so a picture may take longer there and be sharper than on the road, most of all at the wardrobe, where people are seen from close.
-// It has its own measure: on 1 = walking about, 2 = at the wardrobe; s: how sharp, top: sharper than this was too slow
-const home = { on: 0, s: [1, ...(profile.sharp || (profile.quality === 'high' ? [0.85, 1] : [0.6, 0.75]))], top: [1, 1, 1], avg: 16, t: 0,
-  go(on) { if (on === this.on) return; this.on = on; this.avg = rhythm.ms; this.t = -900; sized = false; [composer.renderTarget1, composer.renderTarget2].forEach(smooth); },
-  frame(ms) { const k = this.on; if (!k || ms > 200) return; this.t += ms; if (this.t < 0) return; this.avg += (ms - this.avg) * 0.05; if (this.t < 1600) return; const s = this.s[k], slow = this.avg > rhythm.ms * (k > 1 ? 2.3 : 1.45); if (slow && s > 0.5) { this.top[k] = s - 0.05; this.s[k] = Math.max(0.5, s - 0.15); } else if (this.avg < rhythm.ms * 1.12 && s + 0.12 <= this.top[k]) this.s[k] = s + 0.12; else return; this.t = -400; sized = false; profile.sharp = this.s.slice(1); saveProfile(); },
-  ratio() { return Math.min(devicePixelRatio, PHONE ? 1.6 : 2) * this.s[this.on]; } };
 function resize() {
-  const w = innerWidth, h = innerHeight; sized = true; const road = Math.min(devicePixelRatio, profile.quality === 'high' ? (PHONE ? 1.6 : 2) : 1) * resScale; renderer.setPixelRatio(home.on ? Math.max(road, home.ratio()) : road); renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
+  const w = innerWidth, h = innerHeight; sized = true; renderer.setPixelRatio(Math.min(devicePixelRatio, profile.quality === 'high' ? (PHONE ? 1.6 : 2) : 1) * resScale); renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix(); finalPass.uniforms.aspect.value = w / h;
 }
 addEventListener('resize', () => { sized = false; });
@@ -1250,7 +1244,7 @@ function stillLife() { if (showroom.ready) showroom.alone(() => { shadow.draw(re
 function frame(now) {
   renderer.info.reset();
   requestAnimationFrame(frame);
-  home.go(mode === 'garage' && showroom.ready && !leave.on && walk.on ? (walk.act instanceof Closet ? 2 : 1) : 0); if (!sized) resize();
+  if (!sized) resize();
   const rawMs = now - last, dt = Math.max(0, Math.min(0.05, rawMs / 1000)); last = now; if (rhythm.idle(rawMs)) return;
   if (held) { mpFrame(dt); if (now - heldAt < 500) return; heldAt = now; stillLife(); return; } // paused at home: the picture is only kept alive
   if (mode === 'results' && camera.aspect < 0.8) { const h = $('results').querySelector('.side').getBoundingClientRect().top; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.5 - h * 0.56, innerWidth, innerHeight); } else if (mode === 'results') { const r = $('results').querySelector('.side').getBoundingClientRect(); camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight); } else if (mode !== 'garage' && !(mode === 'menu' && ($('menu').classList.contains('on') || $('mp').classList.contains('on'))) && camera.view?.enabled) camera.clearViewOffset();
@@ -1310,7 +1304,7 @@ function frame(now) {
   fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
   fu.exposure.value = gar ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = gar ? 0 : env.p.sunI + fl * 3.2; if (gar || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
   fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * 0.075 + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
-  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); composer.render(dt); } } autoResolution(rawMs); home.frame(rawMs);
+  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); composer.render(dt); } } autoResolution(rawMs);
 }
 applyQuality();
 if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); } // the wet night city shows the new lighting best

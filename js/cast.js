@@ -7,7 +7,7 @@ export const CAST = /* glsl */`uniform sampler2D uSh; uniform mat4 uShM; uniform
 float fall(vec3 p, float bias, float soft) { // 1 where the light arrives
   if (uSk < 0.01) return 1.0; vec4 q = uShM * vec4(p, 1.0); if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 || q.z > 1.0) return 1.0; float z = q.z - bias, b = 0.0, n = 0.0, a = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2832; vec2 e;
   for (int i = 0; i < 6; i++) { float r = sqrt((float(i) + 0.5) / 6.0) * soft, t = a + float(i) * 2.4; e = vec2(cos(t), sin(t)) * r; float d = texture2D(uSh, q.xy + e).r; if (d < z) { b += d; n += 1.0; } }
-  if (n < 0.5) return 1.0; float w = clamp((z - b / n) * ${(FAR * 0.30 / (2 * R)).toFixed(3)}, 0.004, soft), s = 0.0; for (int i = 0; i < 24; i++) { float r = sqrt((float(i) + 0.5) / 24.0) * w, t = a + float(i) * 2.4; e = vec2(cos(t), sin(t)) * r; s += step(z, texture2D(uSh, q.xy + e).r); } return s / 24.0;
+  if (n < 0.5) return 1.0; float w = clamp((z - b / n) * ${(FAR * 0.30 / (2 * R)).toFixed(3)}, 0.004, soft), s = 0.0; for (int i = 0; i < 16; i++) { float r = sqrt((float(i) + 0.5) / 16.0) * w, t = a + float(i) * 2.4; e = vec2(cos(t), sin(t)) * r; s += step(z, texture2D(uSh, q.xy + e).r); } return s / 16.0;
 }`;
 export class Cast {
   constructor() {
