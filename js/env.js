@@ -26,6 +26,7 @@ export const U = {
   head: { value: new Float32Array([0, -999, 0, 0]) }, headDir: { value: new Float32Array([0, 0, 1]) }, // headlights: position + strength, direction
   fx: { value: new Float32Array([0, 0, 2, 2]) }, // wetness, rain, traffic lights for the streets along x and along z (2 green, 1 amber, 0 red)
   fogP: { value: new Float32Array([0.0001, 1 / 420, 0, 0]) }, // density, height falloff, night amount, time
+  pra: { value: new Float32Array([0, 0, 0, 0]) }, prb: { value: new Float32Array([0, 1, 20, 1.6]) }, // the photograph the cars reflect: where it was taken and 1 while it slides past; the way of the road, metres to the walls, height over the road
 };
 const occTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); occTex.needsUpdate = true; occTex.clone = () => occTex;
 export const OCC_SIZE = 3600; // metres covered by the street-occlusion map
@@ -33,7 +34,7 @@ U.occ = { value: occTex };
 export function setOcclusion(data, n) { // data: per cell RG = sky visibility, local building height / 255
   occTex.dispose(); occTex.image = { data, width: n, height: n }; occTex.magFilter = occTex.minFilter = THREE.LinearFilter; occTex.needsUpdate = true;
 }
-for (const k in THREE.ShaderLib) { const u = THREE.ShaderLib[k].uniforms; if (u.fogColor) Object.assign(u, { uSunDir: U.sunDir, uHaze: U.haze, uHazeSun: U.hazeSun, uFogP: U.fogP, uOcc: U.occ, uHead: U.head, uHeadD: U.headDir, uFx: U.fx }); }
+for (const k in THREE.ShaderLib) { const u = THREE.ShaderLib[k].uniforms; if (u.fogColor) Object.assign(u, { uSunDir: U.sunDir, uHaze: U.haze, uHazeSun: U.hazeSun, uFogP: U.fogP, uOcc: U.occ, uHead: U.head, uHeadD: U.headDir, uFx: U.fx, uPrA: U.pra, uPrB: U.prb }); }
 
 // A shader can produce a value that is not a number. Blurred by the glow it would black out the whole picture, so it is dropped first.
 export const SOUND = 'vec3 sound(vec3 c) { c = mix(c, vec3(0.0), equal(floatBitsToUint(c) & uvec3(0x7f800000u), uvec3(0x7f800000u))); return clamp(c, 0.0, 200.0); }';
@@ -46,12 +47,28 @@ C.cube_uv_reflection_fragment = C.cube_uv_reflection_fragment.replace(/CUBEUV_TE
 export function clean(pmrem) { pmrem.compileCubemapShader(); const m = pmrem._cubemapMaterial, a = 'gl_FragColor = textureCube( envMap, vec3( flipEnvMap * vOutputDirection.x, vOutputDirection.yz ) );'; if (!m.fragmentShader.includes(a)) console.warn('reflections are not cleaned');
   m.fragmentShader = m.fragmentShader.replace('precision mediump float;', 'precision highp float;').replace('void main()', SOUND + '\nvoid main()').replace(a, a + ' gl_FragColor.rgb = sound(gl_FragColor.rgb);'); m.needsUpdate = true; return pmrem; }
 export function even(rt) { rt.texture.image = { width: 768, height: 1024, depth: 1 }; return rt; } // three.js makes one program per height it reads here
+// Reflections that slide along the bodywork as the car drives. One photograph serves a long piece of road; what it shows is laid on the road and on walls
+// beside it, and the car looks at that from where it stands. After SLIDE metres it starts over, and the two views are faded into each other.
+C.envmap_physical_pars_fragment = C.envmap_physical_pars_fragment.replace('#ifdef USE_ENVMAP', `#ifdef USE_ENVMAP
+#if defined( USE_FOG ) && defined( LOCAL_PROBE )
+  vec4 roomLight(sampler2D m, vec3 r, float rough); // see fog_pars_fragment below: it needs the place of the dot
+#else
+  #define roomLight textureCubeUV
+#endif`).replace(/textureCubeUV\( envMap, envMapRotation \* reflectVec, roughness \)/, 'roomLight( envMap, envMapRotation * reflectVec, roughness )');
 C.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogW;\n #ifdef LOCAL_PROBE\n varying vec3 vDropP;\n #endif\n#endif';
 C.fog_vertex = '#ifdef USE_FOG\n vFogW = mvPosition.xyz * mat3(viewMatrix);\n #ifdef LOCAL_PROBE\n vDropP = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));\n #endif\n#endif';
 C.fog_pars_fragment = `#ifdef USE_FOG
   uniform vec3 uSunDir, uHaze, uHazeSun; uniform vec4 uFogP, uHead, uFx; uniform vec3 uHeadD; uniform sampler2D uOcc; varying vec3 vFogW;
   #ifdef LOCAL_PROBE
   varying vec3 vDropP;
+  #ifdef ENVMAP_TYPE_CUBE_UV
+  uniform vec4 uPrA, uPrB;
+  vec3 slideTo(vec3 r, float s) { vec3 n = vec3(uPrB.y, 0.0, -uPrB.x); float a = abs(dot(r, n)), t = min(uPrB.z / max(a, 0.02), r.y < 0.0 ? uPrB.w / max(-r.y, 0.02) : 220.0); return normalize(r * min(t, 220.0) + vec3(uPrB.x, 0.0, uPrB.y) * s); }
+  vec4 roomLight(sampler2D m, vec3 r, float rough) {
+    if (uPrA.w < 0.5 || rough > 0.3) return textureCubeUV(m, r, rough);
+    vec3 d = vFogW + cameraPosition - uPrA.xyz; float L = 26.0, f = fract(dot(d.xz, uPrB.xy) / L), k = smoothstep(0.32, 0.68, abs(f - 0.5) * 2.0); r = normalize(r);
+    vec4 a = textureCubeUV(m, slideTo(r, (f - 0.5) * L), rough); if (k < 0.004) return a; return mix(a, textureCubeUV(m, slideTo(r, (f < 0.5 ? f : f - 1.0) * L), rough), k); }
+  #endif
   #endif
   vec2 cityOcc(vec3 p) { // x: how much sky this point sees, y: raw map value
     vec2 uv = p.xz / ${OCC_SIZE.toFixed(1)} + 0.5; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec2(1.0);
@@ -120,9 +137,14 @@ C.aomap_fragment += `
       sg += headGlow(wP, wN);
       #endif
       #ifdef LOCAL_PROBE
+      #ifdef CAR_PAINT
+      #define FILL 0.7 // lacquer lives from what it mirrors: less even light, so night colours stay deep
+      #else
+      #define FILL 1.0
+      #endif
       sg *= 0.38; { float rf = pow(1.0 - max(dot(-normalize(vFogW), wN), 0.0), 3.0); // fill and rim light so the car always stands out from the road
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(0.05, 0.05, 0.075), vec3(0.32, 0.32, 0.42), pow(clamp(wN.y * 0.5 + 0.5, 0.0, 1.0), 1.9)) * uFogP.z; reflectedLight.indirectSpecular += vec3(0.42, 0.55, 1.0) * rf * 0.5 * uFogP.z * smoothstep(-0.2, 0.6, wN.y) * (1.0 - roughnessFactor); }
-      reflectedLight.indirectSpecular += material.specularColor * mix(vec3(0.10, 0.10, 0.13), vec3(0.62, 0.64, 0.78), pow(clamp(wN.y * 0.5 + 0.5, 0.0, 1.0), 1.6)) * uFogP.z * 0.18; // the glow of the city in the paint itself
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(0.05, 0.05, 0.075), vec3(0.32, 0.32, 0.42), pow(clamp(wN.y * 0.5 + 0.5, 0.0, 1.0), 1.9)) * uFogP.z * FILL; reflectedLight.indirectSpecular += vec3(0.42, 0.55, 1.0) * rf * 0.5 * FILL * uFogP.z * smoothstep(-0.2, 0.6, wN.y) * (1.0 - roughnessFactor); }
+      reflectedLight.indirectSpecular += material.specularColor * mix(vec3(0.10, 0.10, 0.13), vec3(0.62, 0.64, 0.78), pow(clamp(wN.y * 0.5 + 0.5, 0.0, 1.0), 1.6)) * uFogP.z * 0.18 * FILL; // the glow of the city in the paint itself
       { vec3 cr = reflect(normalize(vFogW), wN); // lights overhead slide along the bodywork as the car passes under them
         if (cr.y > 0.12) { vec2 q = wP.xz + cr.xz * (6.5 / cr.y); vec2 w = (fract(q / vec2(15.0, 11.0)) - 0.5) * vec2(15.0, 11.0); float s = exp(-dot(w, w) * 1.5) + 0.10 * exp(-dot(w, w) * 0.16);
           float fr = 0.10 + 0.9 * pow(1.0 - max(dot(-normalize(vFogW), wN), 0.0), 4.0); reflectedLight.indirectSpecular += mix(vec3(1.0, 0.82, 0.6), neonHue(fract(floor(q.x / 15.0) * 0.37 + floor(q.y / 11.0) * 0.61)), 0.45) * s * fr * 11.0 * uFogP.z * (1.0 - roughnessFactor) * smoothstep(0.12, 0.35, cr.y); } }

@@ -3,7 +3,7 @@
 // a glass greenhouse with body-coloured roof and pillars, detailed wheels and lights.
 import * as THREE from 'three';
 import { model } from './unpack.js'; import { lamps } from './lamps.js'; import { BIKES } from './bikes.js'; import { bikeParts, syncBike } from './bike.js'; import { loadRider } from './rider.js';
-import { lampMat, fitLamps, glassMat, coverMat, PANES, wheelPart, wheelMat, fitWheels, addPlates, shellPanes, TINT, setTint } from './finish.js';
+import { lampMat, coatMat, fitLamps, glassMat, coverMat, PANES, wheelPart, wheelMat, fitWheels, addPlates, shellPanes, TINT, setTint } from './finish.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const base = { rest: 0.3, sag: 0.45, anchorY: -0.05, steer: 0.62, brake: 1.25, drag: 0.42 };
@@ -158,13 +158,7 @@ export function carLevel(mesh, d) {
   for (const o of L.near) { o.visible = k < 2; if (k < 2) o.geometry = o.geometry.fine[k]; }
   for (const o of L.far) { const g = k >= 2 && o.geometry.far[k - 2]; o.visible = !!g; if (g) { g.far = o.geometry.far; o.geometry = g; } }
 }
-function finishMat(m, custom, color) {
-  m.color.set(color);
-  if (custom.finish === 'matte') { m.roughness = 0.7; m.clearcoat = 0; m.metalness = 0.1; }
-  else if (custom.finish === 'chrome') { m.roughness = 0.05; m.metalness = 1; }
-  else if (custom.finish === 'gloss') { m.roughness = 0.3; m.metalness = 0; m.clearcoat = 1; }
-  else { m.roughness = 0.28; m.metalness = custom.finish === 'pearl' ? 0.35 : 0.6; m.clearcoat = 1; m.clearcoatRoughness = 0.03; if (custom.finish === 'pearl') { m.iridescence = 1; m.iridescenceIOR = 1.5; } }
-}
+function finishMat(m, custom, color) { m.color.set(color); coatMat(m, custom.finish); if (custom.finish === 'pearl') { m.iridescence = 0.6; m.iridescenceIOR = 1.5; } }
 export { setTint }; export const tintOf = (car, custom) => custom.tint ?? DARK[car.id] ?? TINT;
 const DARK = { monarch: 0.88 }, INNER = { brute: /^08_-_Default/, comet: /^INT_Windows/ }; // nothing was modelled behind the first one's windows; the inner sides of double panes are left out
 function buildModelCar(car, custom, lite) {
@@ -184,7 +178,7 @@ function buildModelCar(car, custom, lite) {
           const pm = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(pm, c);
           pm.defines = { STANDARD: '', PHYSICAL: '' }; pm.name = n; c = pm;
         }
-        if (n.startsWith('Paint')) { finishMat(c, custom, custom.color); c.envMapIntensity = 1.05; }
+        if (n.startsWith('Paint')) { finishMat(c, custom, custom.color); }
         if (!car.bike && PANES.test(n) || c.transmission > 0) { glassMat(c, tintOf(car, custom), car.id); }
         else if (n === 'Glass') { c.transparent = true; c.opacity = 0.38; c.color.set('#0b1016'); c.roughness = 0.02; c.metalness = 0.2; c.depthWrite = false; }
         if (n.startsWith('Rim')) { c.color.set(custom.rims); }
@@ -280,7 +274,7 @@ function paintMat(color, finish) {
   if (finish === 'gloss') { m.metalness = 0.0; m.roughness = 0.38; }
   if (finish === 'matte') { m.metalness = 0.1; m.roughness = 0.72; m.clearcoat = 0; m.envMapIntensity = 0.6; }
   if (finish === 'chrome') { m.metalness = 1; m.roughness = 0.05; m.clearcoat = 0.4; }
-  if (finish === 'pearl') { m.metalness = 0.3; m.iridescence = 1; m.iridescenceIOR = 1.5; m.iridescenceThicknessRange = [200, 600]; }
+  if (finish === 'pearl') { m.metalness = 0.3; m.iridescence = 0.6; m.iridescenceIOR = 1.5; m.iridescenceThicknessRange = [200, 600]; }
   return m;
 }
 

@@ -167,3 +167,33 @@ export function addPlates(id, body) {
   for (const [y, z, lean, w, h] of PLATES[id] || []) { const g = new THREE.BoxGeometry(w, h, 0.006), u = g.attributes.uv; for (let i = 0; i < u.count; i++) if (i < 16 || i > 19) u.setXY(i, 0.004, 0.5); g.fine = [g, g];
     const o = new THREE.Mesh(g, plate(id, w / h > 3)); o.name = 'L0'; o.position.set(0, y, z); o.rotation.set(lean, z < 0 ? Math.PI : 0, 0, 'YXZ'); body.add(o); }
 }
+
+// ---------- paint ----------
+// Real car paint in two layers: colour with metal flakes, which is lighter where it faces you and deeper where it turns away, under a sheet of clear lacquer.
+// The body also darkens towards its underside, and mirrors its own shadow on the road along the sills.
+export const FINISH = { metallic: [1, 0.74, 0.37], pearl: [1, 0.5, 0.36], gloss: [0.25, 0, 0.42], matte: [0, 0.1, 0.62], chrome: [0, 1, 0.04] };
+export function coatMat(m, finish) {
+  const F = FINISH[finish] || FINISH.metallic, u = (m.userData.paint = { uCoat: { value: new THREE.Vector3(F[0], finish === 'matte' ? 0 : 1, finish === 'metallic' || finish === 'pearl' || !FINISH[finish] ? 1 : 0) } });
+  m.metalness = F[1]; m.roughness = F[2]; m.clearcoat = finish === 'matte' ? 0 : finish === 'chrome' ? 0.3 : 1; m.clearcoatRoughness = 0.012; m.envMapIntensity = 1; m.defines.CAR_PAINT = 1;
+  m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp, vPn, vPv;').replace('#include <fog_vertex>', '#include <fog_vertex>\n vPp = position; vPn = normal; vPv = transpose(mat3(modelMatrix)) * (mvPosition.xyz * mat3(viewMatrix));');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vPp, vPn, vPv; uniform vec3 uCoat;
+float under(vec2 q, float s) { vec2 d = abs(q) - vec2(0.80, 2.05); return 1.0 - smoothstep(-s, s, max(d.x, d.y)); } // the car's own shadow on the road`)
+      .replace('#include <lights_physical_fragment>', `{ float nv = clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0); vec3 c = diffuseColor.rgb; float l = dot(c, vec3(0.3, 0.6, 0.1)); // flop
+   vec3 deep = max(mix(vec3(l), c, 1.22), 0.0) * 0.42; diffuseColor.rgb = mix(c, mix(deep, c * 1.12, smoothstep(0.05, 0.95, nv)), uCoat.x);
+   if (uCoat.z > 0.5) { float px = max(length(dFdx(vPp)), length(dFdy(vPp))), k = smoothstep(0.0042, 0.0012, px); if (k > 0.01) { vec3 q = floor(vPp * 460.0), h = fract(sin(vec3(dot(q, vec3(12.7, 78.2, 37.7)), dot(q, vec3(39.3, 11.1, 83.2)), dot(q, vec3(73.2, 52.2, 9.2)))) * 43758.5); normal = normalize(normal + (h - 0.5) * 0.15 * k); } } }
+ #include <lights_physical_fragment>
+ #ifdef USE_CLEARCOAT
+ material.clearcoatF0 = vec3(0.082);
+ #endif`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+ { vec3 n = normalize(vPn), r = reflect(normalize(vPv), n); float h = max(vPp.y, 0.02), low = smoothstep(0.75, 0.12, h), dn = max(-n.y, 0.0), ao = (1.0 - 0.45 * low) * (1.0 - 0.7 * dn);
+   float t = h / max(-r.y, 0.001), sh = r.y < 0.0 ? under(vPp.xz + r.xz * min(t, 6.0), 0.12 + 0.25 * min(t, 6.0)) : 0.0; float mir = 1.0 - 0.85 * sh;
+   reflectedLight.indirectDiffuse *= ao * 0.85; reflectedLight.indirectSpecular *= mix(mir, ao, 0.4);
+   #ifdef USE_CLEARCOAT
+   { float e = dot(clearcoatSpecularIndirect, vec3(0.3, 0.6, 0.1)); e /= e + 0.030 + 0.05 * float(uFogP.z < 0.2); clearcoatSpecularIndirect *= mir * mix(0.55, 1.9, e) * (1.0 + 1.3 * uFogP.z); } // lacquer mirrors with more contrast than a blurred photograph has
+   #endif
+ }`); };
+  m.customProgramCacheKey = () => 'paint1';
+}

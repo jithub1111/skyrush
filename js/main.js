@@ -170,16 +170,16 @@ trackMaterials();
 const probes = {
   list: [], old: [], cam: null, cur: null, on: null,
   // the cars keep the last picture until a new one is there: one that has been thrown away reads as black
-  reset() { for (const p of this.list) if (p.rt) { if (p === this.on) this.old.push(p.rt); else p.rt.dispose(); } this.list = []; this.cur = this.on = this.job = null; if (!path) return; const S = path.samples, n = PHONE ? 8 : 12; for (let i = 0; i < n; i++) { const s = S[Math.min(S.length - 1, Math.floor((i + 0.12) * S.length / n))]; this.list.push({ p: s.p.clone().addScaledVector(s.U, 1.6), rt: null }); } },
+  reset() { for (const p of this.list) if (p.rt) { if (p === this.on) this.old.push(p.rt); else p.rt.dispose(); } this.list = []; this.cur = this.on = this.job = null; if (!path) return; const S = path.samples, n = PHONE ? 8 : 12; for (let i = 0; i < n; i++) { const s = S[Math.min(S.length - 1, Math.floor((i + 0.12) * S.length / n))]; this.list.push({ p: s.p.clone().addScaledVector(s.U, 1.6), t: s.T || s.F, rt: null }); } },
   update() {
     const pose = mode === 'menu' && carMesh?.visible; if ((mode !== 'race' && !pose) || !env.lit || app.skip) return;
     let best = null, bd = 1e12; for (const p of this.list) { const d = p.p.distanceToSquared(car.pos); if (d < bd) { bd = d; best = p; } }
     const todo = this.job || (best && !best.rt ? best : pose ? null : this.list.find((p) => !p.rt)); if (todo) this.shoot(todo);
-    if (best?.rt && this.cur !== best) { this.cur = this.on = best; for (const m of [carMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh), ...life.actors.filter((a) => !a.plain).map((a) => a.mesh)]) this.apply(m); for (const rt of this.old) rt.dispose(); this.old.length = 0; }
+    if (best?.rt && this.cur !== best) { this.cur = this.on = best; const l = Math.hypot(best.t.x, best.t.z) || 1; U.pra.value.set([best.p.x, best.p.y, best.p.z, l > 0.3 ? 1 : 0]); U.prb.value.set([best.t.x / l, best.t.z / l, curTrack?.west ? 70 : 20, 1.6]); for (const m of [carMesh, ...bots.map((b) => b.mesh), ...police.units.map((b) => b.mesh), ...life.actors.filter((a) => !a.plain).map((a) => a.mesh)]) this.apply(m); for (const rt of this.old) rt.dispose(); this.old.length = 0; }
   },
   apply(mesh) { if (!mesh || !this.cur) return; mesh.traverse((o) => { if (!o.isMesh) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) { if (!m.defines.LOCAL_PROBE) { m.defines.LOCAL_PROBE = 1; m.needsUpdate = true; } m.envMap = this.cur.rt.texture; } }); },
   shoot(p) {
-    if (!this.cam) { this.crt = new THREE.WebGLCubeRenderTarget(PHONE ? 128 : 256, { type: THREE.HalfFloatType, generateMipmaps: false }); this.cam = new THREE.CubeCamera(1, 9000, this.crt); }
+    if (!this.cam) { this.crt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false }); this.cam = new THREE.CubeCamera(1, 9000, this.crt); }
     // one side of the cube per frame, so taking the pictures never holds up the race
     if (this.job !== p) { this.job = p; this.face = 0; this.cam.position.copy(p.p); this.cam.updateMatrixWorld(); if (this.cam.coordinateSystem !== renderer.coordinateSystem) { this.cam.coordinateSystem = renderer.coordinateSystem; this.cam.updateCoordinateSystem(); } this.cam.updateMatrixWorld(true); }
     if (this.face < 6) {
