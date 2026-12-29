@@ -8,7 +8,7 @@ export class Give {
     this.spots = [['Spine', [0, M.by, 12]], ['Spine2', [M.ax, M.ay, M.az]], ['Spine2', [-M.ax, M.ay, M.az]], ['Pelvis', [0, Y.hip - 3, -10]]].map(([n, p]) => { const i = index(n), inv = new THREE.Matrix4().fromArray(d.inv[i]), turn = new Q4(); inv.decompose(_a, turn, _b); return { bone: man.b[n], at: new V3(...p).applyMatrix4(inv), turn: turn.clone(), was: new V3(), v0: new V3(), x: new V3(), v: new V3(), hz: 3, die: 0.3, k: 0.3, most: 0.5 }; }); this.new = 2;
   }
   build(S) {
-    const w = S?.weight || 0, f = S?.fit || 0, c = S?.chest || 0, up = Math.max(0, w), hard = clamp(1 - 0.32 * f, 0.4, 1.35), her = this.man.who.g === 'f', [b, l, r, s] = this.spots, set = (o, hz, k, most) => { o.hz = hz; o.k = k * hard; o.most = most * hard; };
+    const w = Math.min(2, S?.weight || 0), f = S?.fit || 0, c = S?.chest || 0, up = Math.max(0, w), hard = clamp(1 - 0.32 * f, 0.4, 1.35), her = this.man.who.g === 'f', [b, l, r, s] = this.spots, set = (o, hz, k, most) => { o.hz = hz; o.k = k * hard; o.most = most * hard; };
     set(b, 3.5 - 0.45 * up, clamp(0.25 + 0.05 * w + 0.32 * up + 0.10 * Math.max(0, S?.waist || 0), 0.05, 1), 0.5 + 1.15 * up); const q = her ? Math.max(0, 0.55 + 0.22 * c + 0.12 * w) : 0.05 + 0.24 * up; for (const o of [l, r]) set(o, her ? 3.7 - 0.35 * Math.max(0, c) - 0.15 * up : 3.6 - 0.2 * up, q, her ? 0.85 + 0.42 * Math.max(0, c) + 0.2 * up : 0.15 + 0.5 * up); set(s, 3.8 - 0.35 * up, 0.16 + 0.2 * up + 0.06 * Math.max(0, S?.hips || 0), 0.35 + 0.55 * up);
   }
   update(dt) {
