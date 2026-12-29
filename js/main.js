@@ -967,6 +967,8 @@ function knockout(b, how) { // a rival or a police unit has been wrecked by the 
   const c = b.car, i = replay.actors.findIndex((x) => x.car === c); if (i >= 0) replay.ev.push({ t: replay.now, i, p: c.hit.p.clone(), n: c.hit.n.clone(), v: 18, s: 40 });
 }
 const takedowns = (app.takedowns = new Takedowns(knockout));
+// a race out of free roam has both: the cars of the streets and the traffic on its track. Whatever can be hit has to be drawn
+function drawCars(night) { if (race?.roam) roam.streets.draw(camera.position, night); traffic.draw(camera.position, night); }
 const slip = []; function slipstream() { slip.length = 0; for (const b of bots) if (!b.gone) slip.push(b.car); for (const c of traffic.list) if (c.dir > 0 && !c.hit) slip.push(c); return slip; } // whoever the player can follow closely
 function hitTraffic(c, t, v, n) { if (c !== car) return; if (v > 1.5) { const h = car.hit || (car.hit = { p: new THREE.Vector3(), n: new THREE.Vector3(), v: 0, scrape: 0 }); h.p.copy(car.pos).addScaledVector(n, 1.2); h.n.copy(n).negate(); h.v = Math.max(h.v, v * 0.62); h.scrape = Math.max(h.scrape, 12); } if (v > 4) { fx.debris.burst(c, { p: _hp.copy(t.pos).addScaledVector(n, -1), n }, Math.min(12, Math.round(v * 0.5)), t.s?.mat ? '#' + _hc.fromArray(t.s.col, t.i * 3).getHexString() : t.c); if (v > 6 && t.s?.mat) audio?.alarm(t.pos.distanceTo(car.pos)); } }
 const _hp = new THREE.Vector3(), _hc = new THREE.Color();
@@ -1108,7 +1110,7 @@ const ease = (r, dt) => 1 - Math.exp(-dt * r);
 function chaseCam0(dt) {
   car.fw(_fw); car.up(_up);
   const desiredUp = car.contacts > 0 ? _up : _d.set(0, 1, 0);
-  if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camAim.copy(_fw); camSoft.copy(_fw); camVf = car.vel.dot(_fw); camAcc = camPush = 0; camF.copy(_fw); camU.copy(_up); camPull = car.speed * 0.03; snapCam = false; }
+  if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camAim.copy(_fw); camSoft.copy(_fw); camVf = car.vel.dot(_fw); camAcc = camPush = camLift = 0; camF.copy(_fw); camU.copy(_up); camPull = car.speed * 0.03; snapCam = false; }
   camUp.lerp(desiredUp, ease(car.contacts > 0 ? 5 : 1.5, dt)).normalize();
   // the point the camera follows moves with the car's velocity and settles gently, so bumps and knocks do not reach the view
   camPt.addScaledVector(car.vel, dt); camPt.lerp(car.pos, ease(7, dt)); if (camPt.distanceToSquared(car.pos) > 1.4) camPt.sub(car.pos).setLength(1.18).add(car.pos);
@@ -1139,9 +1141,10 @@ function chaseCam0(dt) {
   }
   // the car pulls away from the camera when it accelerates and comes back to it under the brakes; knocks do not count
   { const a = dt > 0 && car.shock <= 0 && car.contacts > 0 ? Math.max(-22, Math.min(16, (vf - camVf) / Math.max(dt, 0.008))) : 0; camVf = vf; camAcc += (a - camAcc) * ease(4, dt); camPush += (Math.max(-0.95, Math.min(1.15, camAcc * (camAcc > 0 ? 0.095 : 0.05))) - camPush) * ease(3.2, dt); }
+  camLift += (liftTo - camLift) * ease(liftTo > camLift ? 5 : 1.5, dt);
   camPull += (Math.min(2.2, car.speed * 0.03) - camPull) * ease(2.5, dt); camSteer += (car.steer - camSteer) * ease(3, dt);
   camSlid += ((car.dd ? -car.driftA : 0) - camSlid) * ease(6, dt); camSlide += (camSlid - camSlide) * ease(6, dt); _side.crossVectors(camUp, dir); // off to the outside in a slide, further back and higher in a big jump
-  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camPush - camAir * 3.2).addScaledVector(camUp, hgt + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5); camera.up.copy(camUp); if (car.bk) camera.up.addScaledVector(_side, camRoll += (car.bk.lean * 0.13 - camRoll) * ease(3.5, dt)); // the picture leans a little with the bike
+  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camPush - camAir * 3.2).addScaledVector(camUp, hgt + camLift + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5); camera.up.copy(camUp); if (car.bk) camera.up.addScaledVector(_side, camRoll += (car.bk.lean * 0.13 - camRoll) * ease(3.5, dt)); // the picture leans a little with the bike
   camera.lookAt(camLook.copy(camPt).addScaledVector(camUp, 1.0).addScaledVector(dir, 4).addScaledVector(_side.crossVectors(camUp, dir), camSteer * 2.6 + camSlide * 1.4));
   camera.fov = THREE.MathUtils.lerp(camera.fov, 60 + Math.min(20, car.speed * 0.22) + (car.boost > 0 || car.nitroOn ? 6 : 0) + (car.kick > 0 ? 4 : 0) + punch * 7 + camAir * 5, 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
 }
@@ -1176,18 +1179,25 @@ function tags() { // rivals' names, fading out with distance
   for (const b of bots) if (b.tag) { const h = (b.live ? 34 : 29) * px; b.tag.scale.set(h * 4, h, 1); }
   for (const b of bots) if (b.tag && !b.live) { const d = b.car.pos.distanceTo(car.pos), far = chase.on ? 420 : 110, a = live && !b.gone && !b.parked ? Math.min(1, Math.max(0, (d - 4) / 5)) * Math.min(1, Math.max(0, (far - d) / 40)) : 0; b.tag.visible = a > 0.02; if (a > 0.02) { b.tag.material.opacity = a * 0.92; b.tag.position.copy(b.car.pos); b.tag.position.y += 1.75; } }
 }
-function clearView(m) { // a car that the camera is inside of, or that fills the whole view, is not drawn
-  _v.copy(camera.position); m.updateMatrixWorld(); m.worldToLocal(_v); const near = Math.abs(_v.x) < 1.35 && Math.abs(_v.z) < 3.3 && _v.y > -1 && _v.y < 2; if (near && m.visible) { m.visible = false; m.userData.hid = true; } else if (!near && m.userData.hid) { m.visible = true; m.userData.hid = false; }
+// A rival right behind sits under the chase camera. It stays in the picture, as it can push you: for a high one the camera goes up a little, and only a car
+// that the camera is really inside of is not drawn
+const ROOF = new Map(); function roofOf(m, id) { // metres above the middle of the car, looked up once per kind
+  let y = ROOF.get(id); if (y != null) return y; y = 0.6; const b = new THREE.Box3(), q = new THREE.Matrix4().copy(m.matrixWorld).invert(), k = new THREE.Matrix4(); m.traverse((o) => { if (!o.isMesh || !o.geometry?.attributes.position) return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); b.copy(o.geometry.boundingBox).applyMatrix4(k.multiplyMatrices(q, o.matrixWorld)); if (b.max.y > y && b.max.y < 3) y = b.max.y; }); ROOF.set(id, y); return y;
+}
+let camLift = 0, liftTo = 0;
+function clearView(m, id) {
+  _v.copy(camera.position); m.updateMatrixWorld(); m.worldToLocal(_v); const over = Math.abs(_v.x) < 1.35 && Math.abs(_v.z) < 3.3 && _v.y > -1 && _v.y < 3, top = over ? roofOf(m, id) : 0; if (over) liftTo = Math.max(liftTo, Math.min(1.2, top + 0.45 - _v.y + camLift));
+  const near = over && _v.y < top + 0.1 && Math.abs(_v.z) < 2.7 && Math.abs(_v.x) < 1.15; if (near && m.visible) { m.visible = false; m.userData.hid = true; } else if (!near && m.userData.hid) { m.visible = true; m.userData.hid = false; }
 }
 // How coarse the dots of this screen are next to a large monitor: a car on a phone may change to its lighter form earlier, by the same share of a dot.
 const grain = () => Math.max(1, Math.min(1.8, 850 / (renderer.domElement.height / 2 / Math.tan(camera.fov * Math.PI / 360))));
 function effects(dt) {
   feel(dt);
   carMesh.userData.glowC = custom().neonOn === false && profile.custom[carSpec.id]?.neonOn === false ? null : custom().neon; bots.forEach((b, i) => (b.mesh.userData.glowC = b.cop ? blues(i + 1) : BOT_GLOW[i % 5])); if (duty) carMesh.userData.glowC = blues(); chase.blink(camera.position, carMesh.userData.kit);
-  carLevel(carMesh, Math.min(17, carMesh.position.distanceTo(camera.position) * grain())); fx.car(car, carMesh, lastInp, dt, 'p', true); for (const b of [...bots.filter((b) => !b.gone), ...police.units]) carLevel(b.mesh, b.mesh.position.distanceTo(camera.position) * grain()), clearView(b.mesh), fx.car(b.car, b.mesh, b.inp, dt, b.name, b.car.pos.distanceToSquared(car.pos) < 14000);
+  carLevel(carMesh, Math.min(17, carMesh.position.distanceTo(camera.position) * grain())); fx.car(car, carMesh, lastInp, dt, 'p', true); liftTo = 0; for (const b of [...bots.filter((b) => !b.gone), ...police.units]) carLevel(b.mesh, b.mesh.position.distanceTo(camera.position) * grain()), clearView(b.mesh, b.spec?.id || b.name), fx.car(b.car, b.mesh, b.inp, dt, b.name, b.car.pos.distanceToSquared(car.pos) < 14000);
   const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); fx.update(dt, renderer.domElement.height, sunTint); life.draw(dt, camera.position, p.night, renderer.domElement.height, sunTint);
   if (car.hit) { if (car.hit.v > 4) shake = Math.max(shake, Math.min(1, car.hit.v * 0.06)); } if (car.justLanded) shake = Math.max(shake, car.justLanded * 0.7);
-  car.hit = null; car.justLanded = 0; for (const b of [...bots, ...police.units]) { b.car.hit = null; b.car.justLanded = 0; } (race?.roam ? roam.streets : traffic).draw(camera.position, p.night);
+  car.hit = null; car.justLanded = 0; for (const b of [...bots, ...police.units]) { b.car.hit = null; b.car.justLanded = 0; } drawCars(p.night);
   headlights();
 }
 function headlights() {
@@ -1252,8 +1262,8 @@ function frame(now) {
   } else if (mode === 'replay') { replayFrame(dt); replayBar();
   } else if (mode === 'results' && replay.on) { replayFrame(dt); // the best moments run behind the results
   } else if (mode === 'results') { // the car stays on show behind the results
-    director.orbit(dt * 0.6, car, path.samples[race.idx], path.W); syncCarMesh(carMesh, car); carMesh.visible = true; env.follow(car.pos); traffic.draw(camera.position, env.p.night);
-  } else if (mode === 'photo') { director.photo(car); carMesh.visible = true; env.follow(car.pos); traffic.draw(camera.position, env.p.night);
+    director.orbit(dt * 0.6, car, path.samples[race.idx], path.W); syncCarMesh(carMesh, car); carMesh.visible = true; env.follow(car.pos); drawCars(env.p.night);
+  } else if (mode === 'photo') { director.photo(car); carMesh.visible = true; env.follow(car.pos); drawCars(env.p.night);
   } else if (mode === 'garage' && leave.on) {
     leave.frame(dt); carMesh.visible = true; syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); fx.car(car, carMesh, { throttle: leave.th, brake: leave.t < 1.7 ? 1 : 0 }, dt, 'p', false); fx.update(dt, renderer.domElement.height, sunTint); env.follow(garagePos); showroom.update(dt, camera);
   } else if (mode === 'garage' && !showroom.ready) { // until the house has arrived the car waits outside in the city
