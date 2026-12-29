@@ -3,6 +3,7 @@
 // around the camera have it at any time, further out the pieces would be smaller than a dot of the screen.
 import * as THREE from 'three';
 import { outlinePath } from './skyline.js';
+import { send } from './cull.js';
 
 const col = new THREE.Color(), LEDGE = 4.8; // height of the street level
 // A piece: triangles in plain lists. Making them by hand is ten times as quick as box geometries, and buildings have to appear without a hitch
@@ -14,6 +15,7 @@ class Piece {
   rotateY(a) { const C = Math.cos(a), S = Math.sin(a); for (const q of [this.p, this.n]) for (let i = 0; i < q.length; i += 3) { const x = q[i], z = q[i + 2]; q[i] = x * C + z * S; q[i + 2] = z * C - x * S; } return this; }
   rotateZ(a) { const C = Math.cos(a), S = Math.sin(a); for (const q of [this.p, this.n]) for (let i = 0; i < q.length; i += 3) { const x = q[i], y = q[i + 1]; q[i] = x * C - y * S; q[i + 1] = x * S + y * C; } return this; }
   mirror() { const { p, n } = this; for (let i = 0; i < p.length; i += 3) { p[i] = -p[i]; n[i] = -n[i]; } for (let i = 0; i < p.length; i += 9) for (const q of [p, n]) for (let k = 0; k < 3; k++) { const t = q[i + 3 + k]; q[i + 3 + k] = q[i + 6 + k]; q[i + 6 + k] = t; } return this; } // left and right swapped, faces still outward
+  flat() { const keep = []; for (let i = 0; i < this.n.length; i += 9) if (this.n[i + 1] < 0.9) keep.push(i); for (const k of ['p', 'n', 'c']) { const a = this[k]; this[k] = keep.flatMap((i) => a.slice(i, i + 9)); } this.e = keep.flatMap((i) => this.e.slice(i / 3 * 2, i / 3 * 2 + 6)); return this; } // without the faces that look up
   span() { let a = 1e9, b = -1e9; for (let i = 0; i < this.p.length; i += 3) { a = Math.min(a, this.p[i]); b = Math.max(b, this.p[i]); } return [a, b]; }
 }
 const TONES = new Map(), tone = (c) => { let k = TONES.get(c); if (!k) { if (TONES.size > 400) TONES.clear(); TONES.set(c, k = new THREE.Color(c)); } return k; };
@@ -36,14 +38,15 @@ export function gridOf(st, H, L) {
 }
 
 // one window with everything around it, drawn from the middle of its cell; kd picks the design
-function windowSet(st, g, kd, c, light) {
-  const { o, fh, bw } = g, w = o[2] - o[0], y0 = o[1], y1 = o[3], P = [], add = (...a) => P.push(block(...a)), stone = light, both = (f) => { f(-1); f(1); };
+// plain: the same for further away, without what is smaller than a dot there and without the upper sides
+function windowSet(st, g, kd, c, light, plain) {
+  const { o, fh, bw } = g, w = o[2] - o[0], y0 = o[1], y1 = o[3], P = [], add = (...a) => { if (!plain || a[0] * a[1] > 0.09) P.push(block(...a)); }, stone = light, both = (f) => { f(-1); f(1); };
   if (st === 2) {
     add(w + 0.34, 0.1, 0, 0.19, 0, y0 - 0.1, stone); add(w + 0.22, 0.08, 0, 0.12, 0, y0 - 0.18, stone); both((s) => add(0.12, 0.2, 0, 0.13, s * (w / 2 - 0.05), y0 - 0.38, stone));
     if (kd === 0) { add(w + 0.3, 0.24, 0, 0.1, 0, y1, stone); add(0.26, 0.36, 0, 0.16, 0, y1 - 0.03, stone); }
     else if (kd === 1) { both((s) => { add(0.13, y1 - y0, 0, 0.08, s * (w / 2 + 0.07), y0, stone); add(0.16, 0.22, 0, 0.16, s * (w / 2 + 0.07), y1, stone); }); add(w + 0.3, 0.2, 0, 0.1, 0, y1, stone); add(w + 0.56, 0.09, 0, 0.26, 0, y1 + 0.22, stone); add(w + 0.44, 0.06, 0, 0.18, 0, y1 + 0.16, stone); }
     else { const n = 7; for (let i = 0; i < n; i++) { const t = (i + 0.5) / n - 0.5, q = block(w / n * 1.08, 0.3, 0, i === 3 ? 0.17 : 0.1, 0, 0, stone).rotateZ(-t * 0.55); q.translate(t * w * 1.08, y1 - 0.02 + 0.13 * (1 - 4 * t * t), 0); P.push(q); } }
-    if (kd === 1 && g.shut) both((s) => { const x = s * (w / 2 + 0.4), sw = 0.42, h = y1 - y0; add(0.05, h, 0, 0.07, x - sw / 2, y0, 'body'); add(0.05, h, 0, 0.07, x + sw / 2, y0, 'body'); for (let i = 0; i < 9; i++) add(sw, h / 9 * 0.62, 0, 0.05, x, y0 + (i + 0.2) * h / 9, 'body'); });
+    if (kd === 1 && g.shut) both((s) => { const x = s * (w / 2 + 0.4), sw = 0.42, h = y1 - y0; add(0.05, h, 0, 0.07, x - sw / 2, y0, 'body'); add(0.05, h, 0, 0.07, x + sw / 2, y0, 'body'); if (plain) add(sw, h, 0, 0.045, x, y0, 'body'); else for (let i = 0; i < 9; i++) add(sw, h / 9 * 0.62, 0, 0.05, x, y0 + (i + 0.2) * h / 9, 'body'); });
   } else if (st === 1) {
     add(w + 0.2, 0.12, 0, 0.2, 0, y0 - 0.12, stone); both((s) => { add(0.14, y1 - y0, 0, 0.12, s * (w / 2 - 0.01), y0, stone); }); add(w + 0.24, 0.16, 0, 0.12, 0, y1, stone); add(w + 0.24, 0.06, 0, 0.2, 0, y1 + 0.16, stone); add(w * 0.8, Math.max(0.12, y0 - 0.34), 0, 0.05, 0, 0.12, stone); add(w * 0.8 - 0.24, Math.max(0.06, y0 - 0.58), 0, 0.085, 0, 0.24, c);
   } else if (st === 4) {
@@ -55,7 +58,7 @@ function windowSet(st, g, kd, c, light) {
     for (const x of [-bw / 2 + 0.03, 0]) add(0.07, y1 - y0 + 0.2, 0, kd === 2 ? 0.34 : 0.14, x, y0 - 0.1, kd === 2 ? light : '#5a6066'); add(bw, 0.06, 0, 0.1, 0, y0 - 0.06, light); if (kd === 0) both((s) => add(0.05, 0.06, 0, 0.6, s * bw * 0.25, y1 + 0.08, '#8b9094'));
   } else if (st === 0) { add(0.055, fh, 0, 0.13, -bw / 2, 0, '#9aa1a7'); add(bw, 0.07, 0, 0.1, 0, fh - 0.08, '#9aa1a7'); if (kd) add(bw, 0.05, 0, 0.07, 0, fh - 0.98, '#8b9299'); }
   else if (st === 3) { add(w + 0.1, 0.08, 0, 0.07, 0, y1, light); both((s) => add(0.08, y1 - y0, 0, 0.07, s * (w / 2 + 0.03), y0, light)); add(0.05, 1.0, 1.36, 1.46, -bw / 2, 0.18, '#5e676d'); add(0.05, 1.0, 1.36, 1.46, 0, 0.18, '#5e676d'); add(bw * 0.92, 0.05, 1.36, 1.47, 0, 1.13, '#434a50'); }
-  return P.length ? merge(P) : null;
+  if (plain) for (const q of P) q.flat(); return P.length ? merge(P) : null;
 }
 // things some windows have
 const EXTRA = {
@@ -81,11 +84,17 @@ function street(L, st, sd, fs, light, back) {
 function tubeRun(P, x, y0, y1) { P.push(tube(0.035, y1 - y0, x, y0, 0.07, '#7d8487')); }
 
 export class Trim {
-  constructor(parent, mat, phone = false) { this.g = new THREE.Group(); parent.add(this.g); this.mat = mat; this.R = phone ? 75 : 120; this.max = phone ? 9 : 18; this.up = phone ? 34 : 60; this.L = []; this.on = new Map(); this.M = new THREE.Matrix4(); this.t = 0; }
+  constructor(parent, mat, phone = false) { this.g = new THREE.Group(); parent.add(this.g); this.mat = mat; this.R = phone ? 75 : 120; this.max = phone ? 9 : 18; this.up = phone ? 34 : 60; this.fine = phone ? 30 : 55; this.seen = { q: -1, p: new THREE.Vector3(1e9, 0, 0) }; this.L = []; this.on = new Map(); this.M = new THREE.Matrix4(); this.t = 0; }
   set(blds) { this.job = null; for (const k of [...this.on.keys()]) this.drop(k); this.L = blds.filter((b) => b.st < 7 && b.shp !== 5); }
   drop(b) { const G = this.on.get(b); this.on.delete(b); if (G) for (const m of G) { this.g.remove(m); m.geometry.dispose(); m.dispose(); } }
-  update(cam, all = false) { // a little is built per call, see steps()
-    if (!this.g.visible) return; if (this.job && !all) { const t0 = performance.now(); do if (this.job.next().done) { this.job = null; break; } while (performance.now() - t0 < 1.2); }
+  // only the walls that face the camera, only what is in the picture, plain windows further away
+  sort(cam, E) {
+    const S = this.seen; if (!this.fresh && S.p.distanceToSquared(cam) < 1 && S.q === (E ? E.seq : 0)) return; this.fresh = false; S.p.copy(cam); S.q = E ? E.seq : 0; const f2 = this.fine ** 2;
+    for (const G of this.on.values()) for (const m of G) { const A = m.all; if (!A) continue; const M = A.M, L = m.plain; let a = 0, b = 0; for (let i = 0; i < A.n; i++) { const o = i * 16, dx = cam.x - M[o + 12], dy = cam.y - M[o + 13], dz = cam.z - M[o + 14]; if (dx * M[o + 8] + dz * M[o + 10] < -1.2 || E && !E.faces(M[o + 12], M[o + 13] + 1.5, M[o + 14], 4)) continue; const far = L && dx * dx + dy * dy + dz * dz > f2, t = far ? L : m, n = far ? b++ : a++; t.instanceMatrix.array.set(A.R[i], n * 16); t.instanceColor.array.set(A.K[i], n * 3); }
+      for (const [t, n] of [[m, a], [L, b]]) if (t) { t.count = n; t.visible = n > 0; if (n) send(t); } }
+  }
+  update(cam, all = false, E = null) { // a little is built per call, see steps()
+    if (!this.g.visible) return; this.sort(cam, E); if (this.job && !all) { const t0 = performance.now(); do if (this.job.next().done) { this.job = null; break; } while (performance.now() - t0 < 1.2); }
     if (all && this.job) { for (const _ of this.job) void _; this.job = null; } if (!all && ++this.t % 6) return; const R = this.R, near = []; for (const b of this.L) { const dx = Math.max(b.x0 - cam.x, 0, cam.x - b.x1), dz = Math.max(b.z0 - cam.z, 0, cam.z - b.z1), dy = Math.max((b.y0 || 0) - cam.y, 0); if (dx > R || dz > R || dy > this.up) continue; const d = Math.hypot(dx, dz, dy); if (d < R) near.push([d, b]); }
     near.sort((a, b) => a[0] - b[0]); const want = new Set(near.slice(0, this.max).map((q) => q[1])); for (const b of [...this.on.keys()]) if (!want.has(b) && !(this.job && b === this.now)) { const dx = Math.max(b.x0 - cam.x, 0, cam.x - b.x1), dz = Math.max(b.z0 - cam.z, 0, cam.z - b.z1); if (Math.hypot(dx, dz) > R * 1.15 || this.on.size > this.max + 3) this.drop(b); }
     this.want = want; if (all) { for (const [, b] of near) if (want.has(b) && !this.on.has(b)) this.build(b); return; } if (!this.job) for (const [, b] of near) if (want.has(b) && !this.on.has(b)) { this.now = b; this.job = this.steps(b); break; }
@@ -101,8 +110,8 @@ export class Trim {
         else for (const p of s.P) { const [lo, hi] = p.span(), u = (lo + hi) / 2 + W.L / 2, wd = hi - lo, [x, z, yaw] = W.at(u); if (wd > 0.9 && Math.abs(Math.sin((W.at(u - wd / 2)[2] - W.at(u + wd / 2)[2]) / 2)) > 0.05) continue; fixed.push(p.translate(W.L / 2 - u, 0, 0).rotateY(yaw).translate(x, 0, z)); } } // round walls: every piece turned along the curve
       if (W.flat && (st === 1 || st === 2 || st === 5) && b.shp !== 4 && b.shp !== 6 && b.h - 0.45 < top + 12) { const e = st === 5 ? 1.2 : 0.62, n = Math.floor(W.L / e); for (let i = 0; i < n; i++) { const [x, z, yaw] = W.at((i + 0.5) * W.L / n); put(dent, x, b.h - 0.86, z, yaw, '#ffffff'); } }
       if (W.flat && (st === 2 || st === 3) && b.shp !== 4 && b.shp !== 6 && y0 < 1) for (const u of [0.32, W.L - 0.32]) { const [x, z, yaw] = W.at(u), h = b.h - 0.5, p = [tube(0.055, h, 0, 0, 0.12, '#5d6366', 6), block(0.2, 0.24, 0, 0.22, 0, h - 0.24, '#5d6366')]; for (let y = 2; y < h; y += 3.5) p.push(block(0.17, 0.05, 0, 0.19, 0, y, '#4b5053')); fixed.push(...p.map((k) => k.rotateY(yaw).translate(x, 0, z))); } }
-    const lay = (geo, l) => { if (!geo || !l.length) return; const m = new THREE.InstancedMesh(geo, this.mat, l.length); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3); l.forEach(([M, t], i) => { m.setMatrixAt(i, M); m.setColorAt(i, col.set(t)); }); m.receiveShadow = true; m.castShadow = false; m.computeBoundingSphere(); this.g.add(m); out.push(m); return m; };
-    this.on.set(b, out); for (const S of win.values()) { yield; lay(windowSet(st, S.g, S.kd, c, light), S.l); } yield; for (const k in extra) if (extra[k].length) lay(EXTRA[k](), extra[k]); if (dent.length) lay(st === 5 ? merge([block(0.5, 0.42, 0, 0.3, 0, 0, light), block(0.3, 0.7, 0, 0.18, 0, -0.45, light)]) : merge([block(0.24, 0.3, 0, 0.32, 0, 0.12, light), block(0.2, 0.16, 0, 0.18, 0, -0.04, light)]), dent);
+    const lay = (geo, l, plain) => { if (!geo || !l.length) return; const m = new THREE.InstancedMesh(geo, this.mat, l.length); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3); l.forEach(([M, t], i) => { m.setMatrixAt(i, M); m.setColorAt(i, col.set(t)); }); m.receiveShadow = true; m.castShadow = false; m.computeBoundingSphere(); this.g.add(m); out.push(m); if (l.length > 1) { const A = m.instanceMatrix.array, K = m.instanceColor.array; m.all = { n: l.length, M: A.slice(), R: l.map((_, i) => A.slice(i * 16, i * 16 + 16)), K: l.map((_, i) => K.slice(i * 3, i * 3 + 3)) }; if (plain) { const p = (m.plain = new THREE.InstancedMesh(plain, this.mat, l.length)); p.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3); p.receiveShadow = true; p.boundingSphere = m.boundingSphere.clone(); p.count = 0; p.visible = false; this.g.add(p); out.push(p); } this.fresh = true; } return m; };
+    this.on.set(b, out); for (const S of win.values()) { yield; lay(windowSet(st, S.g, S.kd, c, light), S.l, windowSet(st, S.g, S.kd, c, light, true)); } yield; for (const k in extra) if (extra[k].length) lay(EXTRA[k](), extra[k]); if (dent.length) lay(st === 5 ? merge([block(0.5, 0.42, 0, 0.3, 0, 0, light), block(0.3, 0.7, 0, 0.18, 0, -0.45, light)]) : merge([block(0.24, 0.3, 0, 0.32, 0, 0.12, light), block(0.2, 0.16, 0, 0.18, 0, -0.04, light)]), dent);
     yield; if (fixed.length) { const m = lay(merge(fixed), [[new THREE.Matrix4(), '#ffffff']]); m.castShadow = true; }
   }
 }

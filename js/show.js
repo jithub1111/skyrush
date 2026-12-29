@@ -1,5 +1,6 @@
 // Race-night spectacle: crowds behind the barriers, light arches over the track, searchlights and fireworks.
 import * as THREE from 'three';
+import { Herd } from './cull.js';
 import { U } from './env.js';
 import { rng } from './citymats.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -62,7 +63,7 @@ export class Show {
     this.next = 1; this.fi = 0;
   }
   build(path, world, theme) {
-    for (const o of [...this.g.children]) { this.g.remove(o); o.geometry.dispose(); o.dispose?.(); } if (!path) return;
+    for (const o of [...this.g.children]) { this.g.remove(o); o.geometry.dispose(); o.dispose?.(); } this.herds = []; if (!path) return;
     const S = path.samples, W2 = path.W / 2, r = rng(S.length), M = new THREE.Matrix4(), up = new V3(0, 1, 0), crowd = [], stands = [], p = new V3(), f = new V3(), s2 = new V3();
     this.archM.uniforms.uA.value.set(theme.a); this.archM.uniforms.uB.value.set(theme.b);
     const free = (q, m) => !world.near(q).some((b) => q.x > b.x0 - m && q.x < b.x1 + m && q.z > b.z0 - m && q.z < b.z1 + m && b.h > 0.5), gap = (q, i) => { for (let k = 0; k < S.length; k += 3) if (Math.abs(k - i) > 25 && Math.abs(S[k].p.y - q.y) < 7) { const dx = S[k].p.x - q.x, dz = S[k].p.z - q.z; if (dx * dx + dz * dz < (W2 + 2.5) ** 2) return false; } return true; };
@@ -79,12 +80,13 @@ export class Show {
     for (let i = 0; i < crowd.length; i += 40) put(new THREE.PlaneGeometry(4.3, 2.0, 9, 1).translate(0, 1.0, 0), this.crowdM, crowd.slice(i, i + 40), false);
     const arch = [], bad = (i) => { for (let k = -34; k <= 34; k += 2) { const q = S[i + k]; if (!q || q.brk && k !== 0 || q.pipe) return true; const t = path.track.pieces[q.piece]?.type; if (t === 'loop' || t === 'gap') return true; } return [...path.cps, path.finish, 0].some((c) => Math.abs(c - i) < 22); };
     for (let i = 60, k = 0; i < S.length - 36; i += 10) { if (i - k < 105 || bad(i)) continue; k = i; const s = S[i]; arch.push(new THREE.Matrix4().makeBasis(s.R.clone().negate(), s.U, s.T).setPosition(s.p)); }
-    const R0 = W2 + 1.5, half = (tube, seg, dz = 0, dr = 0) => new THREE.TorusGeometry(R0 + dr, tube, seg, 48, Math.PI).scale(1, 0.92, 1).translate(0, -0.2, dz);
-    put(half(0.09, 6, -0.24, -0.16), this.archM, arch, false); put(half(0.09, 6, 0.24, -0.16), this.archM, arch, false); put(half(0.24, 6), this.frameM, arch, true);
+    const R0 = W2 + 1.5, half = (tube, seg, dz = 0, dr = 0, n = 48) => new THREE.TorusGeometry(R0 + dr, tube, seg, n, Math.PI).scale(1, 0.92, 1).translate(0, -0.2, dz);
+    this.herds = arch.length ? [[0.09, -0.24, -0.16, this.archM], [0.09, 0.24, -0.16, this.archM], [0.24, 0, 0, this.frameM]].map(([t, dz, dr, m], i) => new Herd(this.g, half(t, 6, dz, dr), half(t, 3, dz, dr, 20), m, arch, { r: R0 + 1, cast: i === 2 })) : [];
   }
   burst(at, spread = 160) { const o = this.fire[this.fi++ % 5], u = o.material.uniforms; o.position.set(at.x + (Math.random() - 0.5) * spread, at.y + Math.random() * 60, at.z + (Math.random() - 0.5) * spread); u.t.value = 0; u.R.value = (spread < 60 ? 22 : 42) + Math.random() * (spread < 60 ? 20 : 45); u.col.value.set(['#ff3b6b', '#37d3ff', '#ffd23b', '#b46bff', '#48ffb0', '#ff8a2b'][Math.floor(Math.random() * 6)]); o.visible = true; }
   celebrate(p, dir, n = 5) { const at = p.clone().addScaledVector(dir, 250).setY(p.y + 62); for (let i = 0; i < n; i++) setTimeout(() => this.burst(at, 46), i * 260); }
-  update(dt, cam, dir, h) {
+  update(dt, cam, dir, h, E = null) { // E: what the camera sees, see cull.js
+    for (const q of this.herds || []) q.update(cam, E);
     this.t += dt; const night = U.fogP.value[2]; this.standL.color.setRGB(1, 0.86, 0.68).multiplyScalar(0.6 + 4.5 * night); this.beams.forEach((b, i) => { b.visible = night > 0.6; b.rotation.set(0.42 * Math.sin(this.t * 0.23 + i * 1.7), 0, 0.42 * Math.cos(this.t * 0.19 + i * 2.3)); });
     for (const o of this.fire) if (o.visible) { const u = o.material.uniforms; u.t.value += dt; u.h.value = h; if (u.t.value > 2.6) o.visible = false; }
     if (night > 0.6 && dir && (this.next -= dt) < 0) { this.next = 3.5 + Math.random() * 5; const a = (Math.random() - 0.5) * 1.1, x = dir.x * Math.cos(a) - dir.z * Math.sin(a), z = dir.x * Math.sin(a) + dir.z * Math.cos(a), l = Math.hypot(x, z) || 1; _p.set(cam.x + x / l * 480, Math.max(cam.y, 20) + 130, cam.z + z / l * 480); const k = 1 + Math.floor(Math.random() * 3); for (let i = 0; i < k; i++) this.burst(_p, 140); }

@@ -10,18 +10,18 @@ const superE = (n, c) => Array.from({ length: c }, (_, i) => { const a = (i / c)
 const PLANS = {
   box: [[0.5, 0.5], [0.5, -0.5], [-0.5, -0.5], [-0.5, 0.5]],
   oct: (() => { const c = 0.27; return [[0.5, c], [0.5, -c], [c, -0.5], [-c, -0.5], [-0.5, -c], [-0.5, c], [-c, 0.5], [c, 0.5]]; })(),
-  round: superE(2, 32), squ: superE(4.6, 44),
+  round: superE(2, 32), squ: superE(4.6, 44), round_lo: superE(2, 14), squ_lo: superE(4.6, 20), // _lo: for the distance
   prow: (() => { const p = [[0.0, 0.5], [0.0, 0.5]].slice(1); const a = []; for (let i = 0; i <= 14; i++) { const t = -Math.PI / 2 + (i / 14) * Math.PI; a.push([Math.cos(t) * 0.5, -Math.sin(t) * 0.5]); } return [...a, [-0.5, -0.5], [-0.5, 0.5]]; })(), // one rounded end
 };
-export function prism(plan, { smooth = false, top = 1, twist = 0, rows = 1, slope = 0 } = {}) {
+export function prism(plan, { smooth = false, top = 1, twist = 0, rows = 1, slope = 0, round = 0 } = {}) { // round: the length of the wall to count with, so the plain shape has the windows of the full one
   const P = PLANS[plan], n = P.length, pos = [], nor = [], uv = [], aM = [], aS = [], idx = [], len = []; let per = 0;
-  for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); len.push(per); per += l; }
+  for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); len.push(per); per += l; } const real = round || per;
   const at = (p, y) => { const k = 1 + (top - 1) * y, a = twist * y, x = p[0] * k, z = p[1] * k; return [x * Math.cos(a) - z * Math.sin(a), y * (1 - slope * (p[0] + 0.5) * (y > 0.999 ? 1 : 0)), x * Math.sin(a) + z * Math.cos(a)]; };
   const norm = (d, y) => { const l = Math.hypot(d[0], d[1]), a = twist * y, x = -d[1] / l, z = d[0] / l; return [x * Math.cos(a) - z * Math.sin(a), 0, x * Math.sin(a) + z * Math.cos(a)]; };
   for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) {
     const a = P[i], b = P[(i + 1) % n], z = P[(i + n - 1) % n], c = P[(i + 2) % n], k = pos.length / 3, dir = (p, q) => [q[0] - p[0], q[1] - p[1]];
     for (const [p, y, d, u] of [[a, r / rows, smooth ? dir(z, b) : dir(a, b), 0], [b, r / rows, smooth ? dir(a, c) : dir(a, b), 1], [a, (r + 1) / rows, smooth ? dir(z, b) : dir(a, b), 0], [b, (r + 1) / rows, smooth ? dir(a, c) : dir(a, b), 1]]) {
-      pos.push(...at(p, y)); const N = norm(d, y); nor.push(...N); uv.push(u, y); aM.push(smooth ? 2 : 1, smooth ? (len[i] + u * ((len[i + 1] ?? per) - len[i])) / per : u); smooth ? aS.push(per, 0, 0, 0) : aS.push(a[0], a[1], b[0], b[1]);
+      pos.push(...at(p, y)); const N = norm(d, y); nor.push(...N); uv.push(u, y); aM.push(smooth ? 2 : 1, smooth ? (len[i] + u * ((len[i + 1] ?? per) - len[i])) / per : u); smooth ? aS.push(real, 0, 0, 0) : aS.push(a[0], a[1], b[0], b[1]);
     }
     idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
   }
@@ -31,9 +31,10 @@ export function prism(plan, { smooth = false, top = 1, twist = 0, rows = 1, slop
   // make sure faces point outwards
   const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), N = new THREE.Vector3(); let bad = 0; for (let t = 0; t < idx.length; t += 3) { A.fromArray(pos, idx[t] * 3); B.fromArray(pos, idx[t + 1] * 3).sub(A); C.fromArray(pos, idx[t + 2] * 3).sub(A); N.fromArray(nor, idx[t] * 3); if (B.cross(C).dot(N) < 0) { const q = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = q; bad++; } } g.setIndex(idx); return g;
 }
+const around = (k) => PLANS[k].reduce((s, a, i, P) => { const b = P[(i + 1) % P.length]; return s + Math.hypot(b[0] - a[0], b[1] - a[1]); }, 0);
 export const SHAPES = [ // 0 is the plain box
-  null, { g: () => prism('oct'), cap: 'oct', top: 1 }, { g: () => prism('round', { smooth: true }), cap: 'round', top: 1, even: 1 }, { g: () => prism('squ', { smooth: true }), cap: 'squ', top: 1 },
-  { g: () => prism('box', { top: 0.62 }), cap: 'box', top: 0.62 }, { g: () => prism('squ', { smooth: true, twist: 1.25, rows: 22, top: 0.86 }), cap: 'tw', top: 0.86, even: 1 }, { g: () => prism('box', { slope: 0.16 }), cap: null, top: 1 }, { g: () => prism('prow', { smooth: false }), cap: 'prow', top: 1 },
+  null, { g: () => prism('oct'), cap: 'oct', top: 1 }, { g: () => prism('round', { smooth: true }), lo: () => prism('round_lo', { smooth: true, round: around('round') }), cap: 'round', top: 1, even: 1 }, { g: () => prism('squ', { smooth: true }), lo: () => prism('squ_lo', { smooth: true, round: around('squ') }), cap: 'squ', top: 1 },
+  { g: () => prism('box', { top: 0.62 }), cap: 'box', top: 0.62 }, { g: () => prism('squ', { smooth: true, twist: 1.25, rows: 22, top: 0.86 }), lo: () => prism('squ_lo', { smooth: true, twist: 1.25, rows: 8, top: 0.86, round: around('squ') }), cap: 'tw', top: 0.86, even: 1 }, { g: () => prism('box', { slope: 0.16 }), cap: null, top: 1 }, { g: () => prism('prow', { smooth: false }), cap: 'prow', top: 1 },
 ];
 // The real outline of a building, for everything that can bump into it. b is a solid box { x0, x1, z0, z1, h, y0 }; with `shp` it has the outline of that
 // shape, with `rd` [radius below, radius on top] it is round. Gives how deep the point is inside (metres, the nearest wall in N), or -1 outside.
@@ -59,8 +60,8 @@ export function outlinePath(b) {
 }
 // its upright corners near the ground, [x, z] pairs: what can poke into the side of a car
 export function corners(b) { if (b.pts) return b.pts; const P = b.rd || b.shp && b.shp !== 1 && b.shp !== 4 && b.shp !== 6 && b.shp !== 7 ? [] : PLANS[b.shp === 1 ? 'oct' : b.shp === 7 ? 'prow' : 'box'], w = b.x1 - b.x0, l = b.z1 - b.z0; return (b.pts = P.map(([x, z]) => [(b.x0 + b.x1) / 2 + x * w, (b.z0 + b.z1) / 2 + z * l])); }
-export function capGeometries() { const o = { oct: prism('oct'), round: prism('round', { smooth: true }), squ: prism('squ', { smooth: true }), prow: prism('prow'), box: prism('box'), tw: prism('squ', { smooth: true }).rotateY(-1.25) }; const r = {}; for (const k in o) { o[k].deleteAttribute('aM'); o[k].deleteAttribute('aS'); r['cap_' + k] = o[k]; }
-  r.pyr = new THREE.ConeGeometry(0.7071, 1, 4, 1, true).rotateY(Math.PI / 4).toNonIndexed().translate(0, 0.5, 0); r.pyr.computeVertexNormals(); r.dome = new THREE.SphereGeometry(0.5, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1); r.cone = new THREE.ConeGeometry(0.5, 1, 20, 1, true).translate(0, 0.5, 0); return r; }
+export function capGeometries(lo = false) { const q = lo ? '_lo' : '', o = { oct: prism('oct'), round: prism('round' + q, { smooth: true }), squ: prism('squ' + q, { smooth: true }), prow: prism('prow'), box: prism('box'), tw: prism('squ' + q, { smooth: true }).rotateY(-1.25) }; const r = {}; for (const k in o) { o[k].deleteAttribute('aM'); o[k].deleteAttribute('aS'); r['cap_' + k] = o[k]; }
+  r.pyr = new THREE.ConeGeometry(0.7071, 1, 4, 1, true).rotateY(Math.PI / 4).toNonIndexed().translate(0, 0.5, 0); r.pyr.computeVertexNormals(); r.dome = new THREE.SphereGeometry(0.5, lo ? 10 : 24, lo ? 4 : 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1); r.cone = new THREE.ConeGeometry(0.5, 1, lo ? 6 : 20, 1, true).translate(0, 0.5, 0); return r; }
 
 // lit parts of buildings: crowns, light bands (colour from the instance)
 export function glowMaterial() {
@@ -84,7 +85,7 @@ export class Landmarks {
     // giant wheel
     const R = 46, w = new THREE.Group(), sp = [], led = []; for (const z of [-2.2, 2.2]) { sp.push(col(new THREE.TorusGeometry(R, 0.32, 6, 72).translate(0, 0, z), '#dfe3e8'), col(new THREE.TorusGeometry(R * 0.72, 0.18, 5, 60).translate(0, 0, z), '#cfd4da')); led.push(new THREE.TorusGeometry(R + 0.5, 0.2, 5, 96).translate(0, 0, z * 1.1)); for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; sp.push(col(new THREE.CylinderGeometry(0.07, 0.07, R, 4).translate(0, R / 2, 0).rotateZ(a).translate(0, 0, z), '#c9ced4')); led.push(new THREE.BoxGeometry(0.16, R * 0.9, 0.1).translate(0, R * 0.52, 0).rotateZ(a).translate(0, 0, z * 1.12)); } }
     sp.push(col(new THREE.CylinderGeometry(2.2, 2.2, 7, 18).rotateX(Math.PI / 2), '#e8ebee')); this.wheelR = new THREE.Group(); add(this.wheelR, new THREE.Mesh(mergeGeometries(sp), std)); const lm = new THREE.Mesh(mergeGeometries(led.map((g) => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; })), ledMaterial('float r = length(p.xy), a = atan(p.y, p.x); c = hue(r * 0.012 - T * 0.12 + 0.5 * sin(a * 3.0 + T * 0.7) * 0.2) * (0.35 + 0.65 * smoothstep(-0.2, 0.6, sin(r * 0.35 - T * 3.0 + a * 4.0)));')); this.wheelR.add(lm);
-    const cab = mergeGeometries([col(new THREE.CapsuleGeometry(1.35, 1.3, 4, 10).rotateZ(Math.PI / 2), '#eef1f4'), col(new THREE.CylinderGeometry(1.42, 1.42, 1.2, 12, 1, true).rotateZ(Math.PI / 2), '#101820')]); this.cabs = new THREE.InstancedMesh(cab, std, 24); this.cabs.castShadow = true; this.cabs.frustumCulled = false; w.add(this.wheelR, this.cabs); this.wheelR.position.y = R + 7;
+    const cab = mergeGeometries([col(new THREE.CapsuleGeometry(1.35, 1.3, 4, 10).rotateZ(Math.PI / 2), '#eef1f4'), col(new THREE.CylinderGeometry(1.42, 1.42, 1.2, 12, 1, true).rotateZ(Math.PI / 2), '#101820')]); this.cabs = new THREE.InstancedMesh(cab, std, 24); this.cabs.castShadow = true; this.cabs.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, R + 7, 0), R + 6); w.add(this.wheelR, this.cabs); this.wheelR.position.y = R + 7;
     const legs = []; for (const z of [-5, 5]) for (const x of [-1, 1]) { const L = Math.hypot(R + 7, 20); legs.push(col(new THREE.CylinderGeometry(0.55, 0.95, L, 10).translate(0, -L / 2, 0).rotateZ(x * Math.atan2(20, R + 7)).translate(0, R + 7, z), '#e4e7ea')); } legs.push(col(new THREE.BoxGeometry(56, 1.4, 22).translate(0, 0.7, 0), '#6b7076'), col(new THREE.BoxGeometry(22, 4.4, 9).translate(0, 3, 12), '#30353b')); add(w, new THREE.Mesh(mergeGeometries(legs), std)); w.userData = { r: 38, h: 100, solid: [[-28, 28, -11, 11, 1.4], [-11, 11, 7.5, 16.5, 5.2], ...[-1, 1].flatMap((q) => [-1, 1].map((e) => [q * 19.6 - 1.1, q * 19.6 + 1.1, e * 5 - 1, e * 5 + 1, 5]))] };
     // observation tower
     const t = new THREE.Group(), tp = [], H = 250; tp.push(col(new THREE.CylinderGeometry(3.6, 8.5, H, 20, 1).translate(0, H / 2, 0), '#c9ccd0')); for (let i = 0; i < 3; i++) tp.push(col(new THREE.BoxGeometry(2.2, 78, 10).translate(0, 39, 9).rotateX(-0.09).rotateY(i * 2.094), '#b9bdc2'));

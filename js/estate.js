@@ -99,7 +99,7 @@ export class Estates {
     }).catch((e) => { if (!old()) { l.state = -1; l.wait = this.t + 12; } console.warn('house', e.message); });
   }
   drop(l) {
-    l.key = null; if (!l.state) return; l.state = 0; this.garden.drop(l); l.g.traverse((o) => { if (o !== l.g) { o.geometry?.dispose(); if (o.userData.own) o.material.dispose(); } }); l.g.clear(); for (const m of Object.values(l.mats || {})) m.dispose(); l.lamp?.dispose(); l.sky?.dispose(); l.lamp = l.sky = l.mats = l.nodes = null; l.sign = null;
+    l.key = null; if (!l.state) return; l.state = 0; l.off = l.far = null; this.garden.drop(l); l.g.traverse((o) => { if (o !== l.g) { o.geometry?.dispose(); if (o.userData.own) o.material.dispose(); } }); l.g.clear(); for (const m of Object.values(l.mats || {})) m.dispose(); l.lamp?.dispose(); l.sky?.dispose(); l.lamp = l.sky = l.mats = l.nodes = null; l.sign = null;
     if (!Object.values(this.lots).some((q) => q.state)) { for (const p of Object.values(this.pics)) { p.t.image?.close?.(); p.t.dispose(); } this.pics = {}; }
   }
 
@@ -161,13 +161,19 @@ export class Estates {
       const b = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.06, 0.05), [0, 0, 0, 0, 1, 1].map((f) => (f ? new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, emissive: '#fff', emissiveMap: t, emissiveIntensity: 0.18 }) : new THREE.MeshStandardMaterial({ color: '#e8e2d6' })))); b.position.y = 1.5; const s = (l.sign = new THREE.Group()), w = new THREE.MeshStandardMaterial({ color: '#efe9dd', roughness: 0.6 }); for (const x of [-0.9, 0.9]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.2, 0.09), w); p.position.set(x, 1.1, 0); p.castShadow = true; s.add(p); } s.add(b); s.position.set(-6.4, 0, 39.1); l.g.add(s); l.signT = t; }
   }
 
+  // Behind other houses it is not drawn; from afar without its small things
+  veil(l, d) {
+    const c = this.x.city, E = c.sight, h = l.h, top = (l.top ||= Math.max(14, ...(l.plan?.solids || []).map((s) => s[4])) + 3), hid = !c.wide && !c.baking() && d > 90 && E.on && E.hz.hides(h.cx, top, h.cz, 58) && !E.shades(h.cx, h.cz, 58, top); if (hid !== !!l.off) { if (hid) { l.off = l.g.children.filter((o) => o.visible); for (const o of l.off) o.visible = false; } else { for (const o of l.off) o.visible = true; l.off = null; } }
+    const far = d > (PHONE ? 230 : 420); if (far !== l.far && !this.queue.length) { l.far = far; for (const n of Object.values(l.nodes)) for (const o of n.children) if (/\|(cushion|brass|bloom\d*|canvas|soil|flag)(\.\d+)?$/.test(o.name)) o.visible = !far; }
+  }
+
   // ---------- every frame ----------
   frame(dt, P, night) { // P: where the player is, null while not in free roam
     this.t += dt; this.uT.value = this.t % 600; const K = THREE.MathUtils.smoothstep(night, 0.08, 0.6); this.uLamp.value = K * 1.5; this.uK.value = 0.62 + 0.25 * K;
     for (let n = PHONE ? 1 : 2; n > 0 && this.queue.length; n--) this.queue.shift()();
     if (!this.on || !P) return; let shown = '';
     for (const l of Object.values(this.lots)) {
-      const h = l.h, d = Math.hypot(P.x - h.cx, P.z - h.cz); if (l.state === 0 && d < 560 || l.state === -1 && d < 560 && this.t > l.wait) this.fetch(l); else if (l.state && d > 820) { l.g.visible = false; this.drop(l); } const see = l.state === 3 && d < 780; l.g.visible = see; if (see) shown += h.id; if (!this.plans?.[h.id]) continue;
+      const h = l.h, d = Math.hypot(P.x - h.cx, P.z - h.cz); if (l.state === 0 && d < 560 || l.state === -1 && d < 560 && this.t > l.wait) this.fetch(l); else if (l.state && d > 820) { l.g.visible = false; this.drop(l); } const see = l.state === 3 && d < 780; l.g.visible = see; if (see) { shown += h.id; this.veil(l, d); } if (!this.plans?.[h.id]) continue;
       const mine = this.x.owned(h.id), [a, b] = into(h, P.x, P.z), near = mine && Math.abs(a) < 45 && b > 8 && b < 68; l.open += ((near ? 1 : 0) - l.open) * Math.min(1, dt * 1.9); l.wall.h = l.open > 0.62 ? -9 : 3; const R = this.plans[h.id].marks.ring; const at = mine && Math.hypot(a - R[0], b - R[1]) < 13; l.door += ((at ? 1 : 0) - l.door) * Math.min(1, dt * 1.6);
       if (!see) continue; const N = l.nodes, w = l.open * l.open * (3 - 2 * l.open) * 1.5; if (N.gateL) N.gateL.rotation.y = w; if (N.gateR) N.gateR.rotation.y = -w; if (N.garage) N.garage.position.y = l.door * 2.75; if (l.sign) l.sign.visible = !mine; for (const m of Object.values(l.mats)) if (m.userData.glow) m.color.copy(m.userData.glow).multiplyScalar(0.18 + 0.82 * K);
     }

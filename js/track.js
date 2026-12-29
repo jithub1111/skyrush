@@ -481,6 +481,20 @@ function runsOf(path) { // consecutive sample index lists of the same kind
   return runs.filter((r) => r.idx.length > 1);
 }
 
+// Straight road needs few cross-sections: of the samples (one a metre) keeps those without which the road, its edges and its walls would be more than SLACK off.
+const SLACK = 0.012;
+function sparse(ss, W2, up) {
+  const n = ss.length; if (n < 4) return ss; const L = [[-W2, 0], [W2, 0], [0, up]], P = L.map(([a, h]) => { const q = new Float64Array(n * 3); ss.forEach((s, i) => { q[i * 3] = s.p.x + s.R.x * a + s.U.x * h; q[i * 3 + 1] = s.p.y + s.R.y * a + s.U.y * h; q[i * 3 + 2] = s.p.z + s.R.z * a + s.U.z * h; }); return q; });
+  const fits = (i, j) => { const U = ss[i].U, V = ss[j].U; if (U.dot(V) < 0.9998) return false; for (let k = i + 1; k < j; k++) { const t = (k - i) / (j - i); for (const q of P) { const x = q[i * 3] + (q[j * 3] - q[i * 3]) * t - q[k * 3], y = q[i * 3 + 1] + (q[j * 3 + 1] - q[i * 3 + 1]) * t - q[k * 3 + 1], z = q[i * 3 + 2] + (q[j * 3 + 2] - q[i * 3 + 2]) * t - q[k * 3 + 2]; if (x * x + y * y + z * z > SLACK * SLACK) return false; } } return true; };
+  const out = [ss[0]]; let i = 0; while (i < n - 1) { let j = i + 1; for (const d of [2, 3, 4, 6, 8, 12, 16, 24, 32]) { if (i + d > n - 1 || !fits(i, i + d)) break; j = i + d; } out.push(ss[j]); i = j; } return out;
+}
+// A long mesh in pieces of about 250 m, so that only those in the picture are drawn. They share their corners
+const PIECE = 250;
+function pieces(g) {
+  const I = g.index.array, P = g.attributes.position.array, M = new Map(); if (I.length < 2400) return [g]; for (let i = 0; i < I.length; i += 3) { const v = I[i] * 3, k = Math.floor(P[v] / PIECE) * 10007 + Math.floor(P[v + 2] / PIECE); let a = M.get(k); if (!a) M.set(k, a = []); a.push(I[i], I[i + 1], I[i + 2]); }
+  return [...M.values()].map((l) => { const o = new THREE.BufferGeometry(), b = new THREE.Box3(), v = new THREE.Vector3(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(l.some((i) => i > 65535) ? new THREE.BufferAttribute(new Uint32Array(l), 1) : new THREE.BufferAttribute(new Uint16Array(l), 1)); for (const i of l) b.expandByPoint(v.fromArray(P, i * 3)); o.boundingBox = b; o.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); return o; });
+}
+
 export function buildTrackMeshes(...a) { const g = trackSteps(...a); let r; do r = g.next(); while (!r.done); return r.value; }
 // the same in small steps, so a road can be built while the player drives
 export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
@@ -488,7 +502,7 @@ export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
   const road = new GeoBuilder(), kerb = new GeoBuilder(), side = new GeoBuilder(), under = new GeoBuilder(), glow = new GeoBuilder(), wall = new GeoBuilder(), rail = new GeoBuilder(), tube = new GeoBuilder(), ring = new GeoBuilder();
   const P = (s, lat, h) => s.p.clone().addScaledVector(s.R, lat).addScaledVector(s.U, h);
   for (const run of runsOf(path)) {
-    const ss = run.idx.map((i) => S[i]); const vs = ss.map((s) => s.dist);
+    const all = run.idx.map((i) => S[i]), ss = sparse(all, run.pipe ? PR : W2, run.pipe ? PR * 2 : 3.4), vs = ss.map((s) => s.dist);
     if (!run.pipe) {
       road.grid(ss.map((s) => [{ p: P(s, -W2, 0), u: -W2 }, { p: P(s, 0, 0), u: 0 }, { p: P(s, W2, 0), u: W2 }]), vs);
       const kv = vs;
@@ -508,7 +522,7 @@ export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
         wall.grid(ss.map((s) => flip(F.map(([d, h, u]) => ({ p: P(s, X(d), h), u: u + (sg < 0 ? 10 : 0) })))), vs); for (const h of [0.62, 3.05]) glow.grid(ss.map((s) => flip([[-0.05, -0.07], [-0.07, 0], [-0.05, 0.07]].map(([d, q], u) => ({ p: P(s, X(d - (h > 2 ? 0.14 : 0)), h + q), u })))), vs); }
       if (!run.walls) { // a neon line along both open edges, and light bars across the outside of loops and steep banks
         for (const sg of [1, -1]) { const e = [[-0.03, 0.085], [0.05, 0.15], [0.17, 0.13], [0.19, 0.02]]; glow.grid(ss.map((s) => { const r = e.map(([x, h], u) => ({ p: P(s, sg * (W2 + x), h), u })); return sg > 0 ? r : r.reverse(); }), vs); }
-        for (let k = 2; k < ss.length - 2; k += 4) if (ss[k].U.y < 0.8) glow.grid([-0.12, 0.12].map((d) => [{ p: P(ss[k], W2 - 0.6, -TH - 0.04).addScaledVector(ss[k].T, d), u: 0 }, { p: P(ss[k], -W2 + 0.6, -TH - 0.04).addScaledVector(ss[k].T, d), u: 1 }]), [0, 1]);
+        for (let k = 2; k < all.length - 2; k += 4) if (all[k].U.y < 0.8) glow.grid([-0.12, 0.12].map((d) => [{ p: P(all[k], W2 - 0.6, -TH - 0.04).addScaledVector(all[k].T, d), u: 0 }, { p: P(all[k], -W2 + 0.6, -TH - 0.04).addScaledVector(all[k].T, d), u: 1 }]), [0, 1]);
       }
       if (run.rail && !run.walls) for (const sg of [1, -1]) { if (run.sweep === (sg > 0 ? 1 : 2)) continue; // steel guard rail: cut-out texture on a thin double-sided panel
         const x = sg * (W2 - 0.12), rv = ss.map((s) => s.dist / 2.5);
@@ -526,8 +540,8 @@ export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
       });
       tube.grid(rows, vs.map((v) => v / W));
       // glowing rings every ~12 m
-      for (let k = 0; k < ss.length; k += 12) {
-        const s = ss[k], c = s.p.clone().addScaledVector(s.U, PR), r2 = [];
+      for (let k = 0; k < all.length; k += 12) {
+        const s = all[k], c = s.p.clone().addScaledVector(s.U, PR), r2 = [];
         for (const rr of [PR + 0.05, PR + 0.35]) {
           const row = [];
           for (let j = 0; j <= N; j++) { const a = (j / N) * Math.PI * 2; row.push({ p: c.clone().addScaledVector(s.U, -Math.cos(a) * rr).addScaledVector(s.R, Math.sin(a) * rr), u: 0 }); }
@@ -538,13 +552,14 @@ export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
     }
     yield;
   }
-  const add = (b, m, shadow = true) => { if (!b.idx.length) return; const me = new THREE.Mesh(b.build(), m); me.castShadow = shadow; me.receiveShadow = true; grp.add(me); return me; };
+  const add = (b, m, shadow = true, order = 0) => { if (b.idx.length) for (const g of pieces(b.build())) { const me = new THREE.Mesh(g, m); me.castShadow = shadow; me.receiveShadow = true; me.renderOrder = order; me.name = 'track'; grp.add(me); } };
   for (const [b, m, sh] of [[road, mats.road, !path.track.west], [kerb, mats.kerb, !path.track.west], ...(path.track.west ? [] : [[side, mats.side], [under, mats.under]]), [glow, mats.glow, false], [wall, mats.wall], [rail, mats.rail], [ring, mats.ring, false]]) { add(b, m, sh); yield; }
-  const tm = add(tube, mats.tube, false); if (tm) tm.renderOrder = 2;
+  add(tube, mats.tube, false, 2);
   // steel structure under the deck: cross-beams and two girders
   if (!path.track.west) { const bm = []; for (let i = 2; i < S.length; i += 5) { const s = S[i]; if (!s.pipe && !s.brk && s.p.y > 1.6) bm.push(s); }
     if (bm.length) { const g = mergeGeometries([new THREE.BoxGeometry(W * 0.98, 0.42, 0.22).translate(0, -1.08, 0), new THREE.BoxGeometry(0.34, 0.5, 5.1).translate(W * 0.27, -1.2, 0), new THREE.BoxGeometry(0.34, 0.5, 5.1).translate(-W * 0.27, -1.2, 0)]);
-      const im = new THREE.InstancedMesh(g, mats.beam, bm.length), m = new THREE.Matrix4(); bm.forEach((s, j) => im.setMatrixAt(j, m.makeBasis(s.R.clone().negate(), s.U, s.T).setPosition(s.p))); im.castShadow = im.receiveShadow = true; grp.add(im); } }
+      const m = new THREE.Matrix4(), G = new Map(); for (const s of bm) { const k = Math.floor(s.p.x / PIECE) * 10007 + Math.floor(s.p.z / PIECE); let a = G.get(k); if (!a) G.set(k, a = []); a.push(s); }
+      for (const l of G.values()) { const im = new THREE.InstancedMesh(g, mats.beam, l.length); l.forEach((s, j) => im.setMatrixAt(j, m.makeBasis(s.R.clone().negate(), s.U, s.T).setPosition(s.p))); im.castShadow = im.receiveShadow = true; im.name = 'track beams'; grp.add(im); } } }
   yield;
   // chevron boards on the outside of corners
   const turnSigns = [[], []];
@@ -566,7 +581,7 @@ export function* trackSteps(path, mats = MATS || trackMaterials(), opts = {}) {
     const a = S[i - 1], b = S[i], h = 0.04, w = W * 0.22;
     bst.grid([[{ p: P(a, -w, h), u: 0 }, { p: P(a, w, h), u: 1 }], [{ p: P(b, -w, h), u: 0 }, { p: P(b, w, h), u: 1 }]], [bi * 0.25, (bi + 1) * 0.25]); bi++;
   }
-  const bm = add(bst, mats.boost, false); if (bm) bm.renderOrder = 3;
+  add(bst, mats.boost, false, 3);
   // checkpoints and finish
   if (!opts.noGates) {
     path.cpMeshes = path.cps.map((i) => { const g = gate(S[i], path, mats.cp); grp.add(g); return g; });
