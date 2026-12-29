@@ -21,7 +21,7 @@ vec2 beads(vec2 p){ vec4 g = texture2D(uGrain, p * 0.16); float k = smoothstep(0
 vec3 body(vec3 base, vec3 N, vec3 G, vec3 V, float rough, float s, float th, float fluff, vec3 amb, vec3 mir){
   vec3 Lk = normalize((viewMatrix * vec4(uKd, 0.0)).xyz), Lr = normalize(vec3(-0.75, 0.45, -0.55)), key = uKc * uKa; float nv = clamp(dot(N, V), 0.02, 1.0), nl = dot(N, Lk), gl = dot(G, Lk), o = gO * gO * 0.6 + gO * 0.4;
   float lit = fall(vPw + inverseTransformDirection(G, viewMatrix) * 0.012, 0.0022, 0.035), bend = clamp(length(fwidth(G)) / max(length(fwidth(vViewPosition)), 1e-5) / 60.0, 0.15, 1.0);
-  vec3 occ = mix(vec3(o), pow(vec3(o), vec3(0.76, 0.95, 1.01)), s), W = vec3(0.52, 0.21, 0.13) * (0.45 + 0.75 * bend) * s, wrap = max((vec3(mix(nl, gl, 0.65), mix(nl, gl, 0.3), nl) + W) / (1.0 + W), 0.0), sh = mix(vec3(lit), pow(vec3(lit), vec3(0.84, 0.98, 1.03)), s);
+  vec3 occ = mix(vec3(o), pow(vec3(o), vec3(0.76, 0.95, 1.01)), s), W = vec3(0.38, 0.20, 0.14) * (0.45 + 0.75 * bend) * s + min(0.12, fluff * 0.5), wrap = max((vec3(mix(nl, gl, 0.65), mix(nl, gl, 0.3), nl) + W) / (1.0 + W), 0.0), sh = mix(vec3(lit), pow(vec3(lit), vec3(0.84, 0.98, 1.03)), s);
   vec3 c = amb * occ * mix(1.0, 0.72, uKa) + base * key * wrap * sh;
   c += base * (key * 0.13 + amb * 0.10) * (0.25 + 0.75 * nv) * mix(vec3(o), vec3(sqrt(o)), s) * (0.45 + 0.55 * s); // what the room throws back at whoever faces us
   vec3 H = normalize(Lk + V); float nh = clamp(dot(N, H), 0.0, 1.0), f = 0.04 + 0.96 * pow(1.0 - clamp(dot(V, H), 0.0, 1.0), 5.0), a = max(0.03, rough * rough), d1 = a * a / max(1e-4, 3.1416 * pow(nh * nh * (a * a - 1.0) + 1.0, 2.0)), b = max(0.02, a * 0.32), d2 = b * b / max(1e-4, 3.1416 * pow(nh * nh * (b * b - 1.0) + 1.0, 2.0)), vis = 0.25 / mix(1.0, max(nl, 0.0) * nv * 4.0 + 0.1, 0.6);
@@ -62,7 +62,7 @@ function hairCards(m, U, soft) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, castU, U, { uGrain: { value: pores() } }); sh.vertexShader = VERT('uniform vec3 uSway; uniform vec2 uHy;', '')(sh.vertexShader).replace('#include <skinning_vertex>', '{ float k = smoothstep(uHy.y, uHy.x, position.y); transformed += uSway * k * k; }\n#include <skinning_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${GLSL} ${SHINE}`).replace('#include <map_fragment>', '#include <map_fragment>\ngGloss = 0.0; gSkin = 0.0; float strand = dot(diffuseColor.rgb, vec3(0.8)) * 0.5 + texture2D(uGrain, vMapUv * vec2(40.0, 3.0)).a * 0.25 - 0.1;').replace('#include <alphatest_fragment>', soft ? 'if (diffuseColor.a < 0.02 || diffuseColor.a > 0.62) discard;' : '#include <alphatest_fragment>')
-      .replace('#include <opaque_fragment>', `{ vec3 G = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0); outgoingLight = strands(material.diffuseColor, normal, G, normalize(vViewPosition), strand, reflectedLight.indirectDiffuse, reflectedLight.indirectSpecular); }\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `{ vec3 G = normalize(vNormal); outgoingLight = strands(material.diffuseColor, G, G, normalize(vViewPosition), strand, reflectedLight.indirectDiffuse, reflectedLight.indirectSpecular); }\n#include <opaque_fragment>`);
   }; m.customProgramCacheKey = () => (soft ? 'haircards2' : 'haircards');
 }
 function clothes(m, U, D, cm) {
