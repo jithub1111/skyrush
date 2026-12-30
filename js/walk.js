@@ -72,7 +72,7 @@ export class Walk {
       }
       for (const c of this.cars()) { const hx = c.z - 0.35, hz = c.w - 0.45, px = clamp(this.x, c.x - hx, c.x + hx), pz = clamp(this.z, c.y - hz, c.y + hz), dx = this.x - px, dz = this.z - pz, l = Math.hypot(dx, dz) || 1, r = R + 0.4; if (l < r) { this.x = px + dx / l * r; this.z = pz + dz / l * r; } } // cars: a box with round corners
     }
-    if (!sw?.free?.() && !this.house.shore?.holds(this)) { this.x = clamp(this.x, -18.6, 18.6); this.z = clamp(this.z, -25.6, 26.8); } sw?.wall();
+    if (!sw?.free?.() && !this.house.shore?.holds(this)) { this.x = clamp(this.x, !this.house.level && Math.abs(this.z) < 10.4 ? -27.2 : -18.6, 18.6); /* on the left the garage goes on */ this.z = clamp(this.z, -25.6, 26.8); } sw?.wall();
   }
   solids() { return this.house.here.solids; }
   cars() { return this.house.level === 1 ? [] : this.house.level ? this.house.roofCars.filter(Boolean) : this.house.uCars.value.filter((c) => c.z > 0.1); }
