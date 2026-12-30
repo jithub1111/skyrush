@@ -1,7 +1,7 @@
 // Police cars: any car of the catalogue in the colours of the Skyrush City Police (an invented force), with a light bar, strobes and, on the big ones, a push bar.
 // The livery is one drawn sheet, laid onto the paint from the left, the right, above and behind, in metres of the car itself.
 import * as THREE from 'three';
-const PX = 2048 / 5.4, ROW = [0, 448, 896, 1696]; // pixels per metre; where the left side, the right side, the top and the back start on the sheet
+export const PX = 2048 / 5.4, ROW = [0, 448, 896, 1696]; // pixels per metre; where the left side, the right side, the top and the back start on the sheet
 
 // where things sit on each car: door from/to (z), height and size of the big word, bonnet and roof lettering (z), light bar [y, z, width], push bar [z, y, width]
 export const COPS = {
@@ -34,16 +34,16 @@ function sheet(id) {
   g.save(); g.beginPath(); g.rect(0, ROW[3], 800, 352); g.clip(); g.translate(400, ROW[3] + 60); g.fillStyle = K.style ? '#10204a' : '#e8ecf2'; font(0.1); g.fillText('POLICE', 0, 0); g.restore();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; sheets.set(id, t); return t;
 }
-function wrap(m, art) { // the sheet onto the paint
+export function wrap(m, art) { // the sheet onto the paint
   m.color.set('#ffffff'); m.metalness = 0.15; m.roughness = 0.3; m.iridescence = 0; if (m.isMeshPhysicalMaterial) { m.clearcoat = 1; m.clearcoatRoughness = 0.04; }
-  const before = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { before?.call(m, sh, r); sh.uniforms.uArt = { value: art };
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = (sh, r) => { before?.call(m, sh, r); sh.uniforms.uArt = { value: art };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp, vLn;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vLp = position; vLn = normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLp, vLn; uniform sampler2D uArt;').replace('#include <color_fragment>', `#include <color_fragment>
  { vec3 ln = normalize(vLn); const float K = ${(1 / 5.4).toFixed(6)}; float v0 = clamp((1.38 - vLp.y) * K, 0.002, 0.2165);
    vec3 a = texture2D(uArt, vec2(0.5 - vLp.z * K, 1.0 - v0)).rgb, b = texture2D(uArt, vec2(0.5 + vLp.z * K, 1.0 - v0 - 0.21875)).rgb;
    vec3 t = texture2D(uArt, vec2(0.5 - vLp.z * K, 1.0 - 0.4375 - clamp((vLp.x + 1.05) * K, 0.002, 0.388))).rgb, e = texture2D(uArt, vec2(clamp((1.05 - vLp.x) * K, 0.002, 0.388), 1.0 - 0.828125 - clamp((1.0 - vLp.y) * K, 0.002, 0.168))).rgb;
    vec3 side = vLp.x > 0.0 ? a : b; float up = step(0.62, abs(ln.y)) * step(0.5, vLp.y), back = step(0.72, -ln.z) * (1.0 - up); diffuseColor.rgb = mix(mix(side, e, back), t, up); }`); };
-  m.customProgramCacheKey = () => 'police'; m.needsUpdate = true;
+  m.customProgramCacheKey = () => 'police' + key; m.needsUpdate = true;
 }
 const lit = () => new THREE.MeshBasicMaterial({ color: '#000', fog: false }), DARK = new THREE.MeshStandardMaterial({ color: '#0c0d10', roughness: 0.42, metalness: 0.2 }), STEEL = new THREE.MeshStandardMaterial({ color: '#16181c', roughness: 0.38, metalness: 0.7 });
 function pill(w, h, d) { // a flat bar with round ends

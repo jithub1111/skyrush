@@ -28,7 +28,7 @@ export const KIND = {
 };
 // where scenes stand: seven places in the city and one in each district, each with its own rhythm
 const STATIONS = [['meet', 0], ['works', 0], ['crash', 0], ['meet', 0], ['works', 0], ['crash', 0], ['meet', 0], ['works', 1], ['crash', 1], ['works', 1]], SLOT = 420;
-const SHOW = ['toro', 'fiamma', 'ronin', 'lynx', 'shiden', 'vortex', 'wasp', 'comet', 'brio', 'notte', 'aurora', 'brute', 'argent', 'kurier', 'falke', 'baron', 'kanzler'], PAINTS = ['#e01f2d', '#ff7a00', '#ffd000', '#12b76a', '#0a84ff', '#6d3bff', '#ff2f92', '#f4f4f2', '#1a1c20', '#00b8c4'], RUNAWAY = ['toro', 'fiamma', 'lynx', 'vortex', 'wasp', 'comet', 'brute'], COPS = ['summit', 'outlaw', 'tormenta'];
+const SHOW = ['toro', 'fiamma', 'ronin', 'lynx', 'shiden', 'vortex', 'wasp', 'comet', 'brio', 'notte', 'aurora', 'brute', 'argent', 'kurier', 'falke', 'baron', 'kanzler'], PAINTS = ['#e01f2d', '#ff7a00', '#ffd000', '#12b76a', '#0a84ff', '#6d3bff', '#ff2f92', '#f4f4f2', '#1a1c20', '#00b8c4'], MATES = ['Rico', 'Suki', 'Bolt', 'Tess'], RUNAWAY = ['toro', 'fiamma', 'lynx', 'vortex', 'wasp', 'comet', 'brute'], COPS = ['summit', 'outlaw', 'tormenta'];
 
 // a place beside the middle of a street: o metres along it, lat metres to the right of dir
 function at(ax, line, o, lat = 0, dir = 1) {
@@ -204,7 +204,7 @@ export class Life {
   street(a) { const n = Land.snap(a.x, a.z, a.h); if (!n || !Land.exists(n.ax, n.line, n.k) || !this.x.streets.free(n.ax, n.line, n.k)) return null; const p = at(n.ax, n.line, n.k * B + 50); return Land.water(p.x, p.z) ? null : p; }
   startRacer() {
     const P = this.x.car.pos, r = Math.random, a = this.ahead(280 + r() * 160, (r() - 0.5) * 420), p = this.street(a); if (!p || Math.hypot(p.x - P.x, p.z - P.z) < 170 || this.racers.some((q) => Math.hypot(q.b.x - p.x, q.b.z - p.z) < 150)) return false;
-    const to = this.street(this.ahead(60, (r() - 0.5) * 120)) || this.street(this.ahead(-200)), l = to && this.line({ ...p, h: Math.atan2(P.x - p.x, P.z - p.z) }, { ...to, h: null }); if (!l) return false; const z = this.area(p.x, p.z) || this.area(P.x, P.z), G = GANGS[z ? z.gang : 'voltage'], used = this.racers.map((q) => q.name), name = G.crew.filter((n) => !used.includes(n))[Math.floor(r() * 2)] || G.crew[0];
+    const to = this.street(this.ahead(60, (r() - 0.5) * 120)) || this.street(this.ahead(-200)), l = to && this.line({ ...p, h: Math.atan2(P.x - p.x, P.z - p.z) }, { ...to, h: null }); if (!l) return false; const z = this.area(p.x, p.z) || this.area(P.x, P.z), G = z && this.x.turf?.d.me && this.x.turf.mine(z) ? { ...GANGS[z.gang], ...this.x.turf.me, crew: MATES } : GANGS[z ? z.gang : 'voltage'], used = this.racers.map((q) => q.name), name = G.crew.filter((n) => !used.includes(n))[Math.floor(r() * 2)] || G.crew[0];
     const act = this.actor(G.cars[Math.floor(r() * G.cars.length)], G.color), b = new Runner({ a: act, spec: act.spec, x: p.x, z: p.z }); b.drive(l, { u: 1, loop: true, top: 16, home: 2.2, v: 12 }); this.racers.push({ id: '&racer' + ++this.n, b, G, name, t: 0 }); return true;
   }
   bodies() { return [...[...this.live.values()].flatMap((e) => e.cars), ...this.racers.map((q) => q.b), ...(this.chase ? [this.chase.run, ...this.chase.cops] : [])].filter((b) => b.a?.mesh?.visible); } // what a walker bumps into
@@ -234,6 +234,7 @@ export class Life {
     if (!this.on) return; const { car, race, streets: S } = this.x, P = car.pos; if (!S.all) return; this.t += dt; if ((this.scan -= dt) <= 0) { this.scenes(this.t < 1); this.scan = 0.6; this.corners(P); }
     for (const e of [...this.live.values()]) this.near(e, dt); if (this.chase) this.runChase(dt); if (this.duel) this.runDuel(dt);
     if (!race.crew) this.runRacers(dt);
+    if ((this.zoneT = (this.zoneT || 0) - dt) <= 0 && turfKnown()) { this.zoneT = 1; const z = this.area(P.x, P.z), T = this.x.turf; if (z && z !== this.zone && !race.live && !this.duel) this.x.pop(z.name, T.mine(z) ? T.me.name : GANGS[z.gang].name); this.zone = z || this.zone; } // whose streets these are
     // something new every minute or two
     if (!race.live && !race.zone && !this.duel && !race.crew && !this.quiet && (this.next -= dt) <= 0) this.next = !this.chase && P.y < floor(P.x, P.z) + 3 && this.startChase() ? 110 + Math.random() * 80 : 6;
     this.wet(dt); this.pigeons(dt);

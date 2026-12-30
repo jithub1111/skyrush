@@ -20,14 +20,17 @@ const E = (type, track, name, time, o = {}) => ({ type, track, name, time, ...o 
 export const CHAPTERS = [
   { name: 'First Lights', need: 0, blurb: 'Nobody here knows your name yet.', events: [E('race', 'loops', 'Open Night', 'night'), E('time', 'harbor', 'Learn the Harbour', 'day', { laps: 1 }), E('race', 'ring', 'Overpass Sprint', 'sunset', { laps: 1 }), E('drift', 'descent', 'Sideways', 'night'), E('traps', 'speedway', 'Clocked', 'day', { laps: 1 })] },
   { name: 'Rush Hour', need: 7, blurb: 'The streets do not close for anyone.', events: [E('traffic', 'highway', 'Commuter Run', 'sunset'), E('race', 'grandprix', 'Street Circuit', 'day', { laps: 1 }), E('knockout', 'crossover', 'Figure of Fate', 'storm', { laps: 3 }), E('skill', 'skyline', 'Show Off', 'sunset'), E('time', 'tubes', 'Glass Tunnel', 'night'), E('wreck', 'harbor', 'Rough Trade', 'sunset', { laps: 2 })] },
-  { name: 'Heat', need: 17, blurb: 'Someone called the police.', events: [E('getaway', 'highway', 'Blue Lights', 'night'), E('duel', 'ring', 'Vex', 'night', { laps: 1 }), E('traffic', 'harbor', 'Harbour Weave', 'dawn', { laps: 2 }), E('race', 'rooftops', 'Rooftop Relay', 'dawn'), E('drift', 'crossover', 'Bowl Riders', 'sunset', { laps: 1 }), E('traps', 'grandprix', 'Speed Cameras', 'night', { laps: 1 }), E('patrol', 'highway', 'Night Shift', 'night')] },
-  { name: 'High Rise', need: 29, blurb: 'Now it leaves the ground.', events: [E('race', 'skyline', 'Skyline Ascent', 'night'), E('knockout', 'speedway', 'Last on the Banking', 'night', { laps: 3 }), E('skill', 'gravity', 'Coaster', 'dawn'), E('getaway', 'ring', 'Ring of Blue', 'sunset', { laps: 2 }), E('time', 'insane', 'Sky Madness', 'sunset'), E('duel', 'tubes', 'Juno', 'night'), E('race', 'airtime', 'Sixteen Leaps', 'sunset'), E('wreck', 'crossover', 'Demolition', 'night', { laps: 3 })] },
+  { name: 'Heat', need: 17, blurb: 'Someone called the police.', events: [E('getaway', 'highway', 'Blue Lights', 'night'), E('duel', 'ring', 'Dre', 'night', { laps: 1 }), E('traffic', 'harbor', 'Harbour Weave', 'dawn', { laps: 2 }), E('race', 'rooftops', 'Rooftop Relay', 'dawn'), E('drift', 'crossover', 'Bowl Riders', 'sunset', { laps: 1 }), E('traps', 'grandprix', 'Speed Cameras', 'night', { laps: 1 }), E('patrol', 'highway', 'Night Shift', 'night')] },
+  { name: 'High Rise', need: 29, blurb: 'Now it leaves the ground.', events: [E('race', 'skyline', 'Skyline Ascent', 'night'), E('knockout', 'speedway', 'Last on the Banking', 'night', { laps: 3 }), E('skill', 'gravity', 'Coaster', 'dawn'), E('getaway', 'ring', 'Ring of Blue', 'sunset', { laps: 2 }), E('time', 'insane', 'Sky Madness', 'sunset'), E('duel', 'tubes', 'Ash', 'night'), E('race', 'airtime', 'Sixteen Leaps', 'sunset'), E('wreck', 'crossover', 'Demolition', 'night', { laps: 3 })] },
   { name: 'Wanted', need: 43, blurb: 'Every unit in the city has your plate.', events: [E('getaway', 'grandprix', 'Lockdown', 'storm', { laps: 2 }), E('traffic', 'highway', 'Wrong Way', 'night', { oncoming: true }), E('race', 'gravity', 'Gravity Park', 'sunset'), E('knockout', 'harbor', 'Harbour Cull', 'night', { laps: 3 }), E('drift', 'grandprix', 'Hairpin Money', 'night', { laps: 1 }), E('traps', 'wall', 'Terminal Velocity', 'day'), E('skill', 'airtime', 'Ringmaster', 'night'), E('wreck', 'grandprix', 'No Survivors', 'storm', { laps: 2 }), E('race', 'stratos', 'Edge of Space', 'sunset'), E('patrol', 'grandprix', 'Clean Streets', 'storm', { laps: 2 })] },
-  { name: 'Skyrush', need: 58, blurb: 'One name left on the board.', events: [E('duel', 'highway', 'Rook', 'storm', { traffic: true }), E('race', 'insane', 'Madness', 'night'), E('getaway', 'skyline', 'Rooftop Escape', 'night'), E('race', 'wall', 'The Climb', 'sunset'), E('race', 'grandprix', 'The Final', 'storm', { laps: 3 }), E('skill', 'stratos', 'Zero Gravity', 'night')] },
-  { name: 'Canyon Run', need: 10, blurb: 'No walls, no lamps. The road, the rock and the drop.', events: [E('race', 'redstone', 'Red Dust', 'sunset'), E('drift', 'raven', 'Staircase', 'night'), E('time', 'gannet', 'Above the Bay', 'dawn'), E('duel', 'rattle', 'Cinder', 'night'), E('traps', 'redstone', 'Desert Radar', 'day'), E('race', 'raven', 'Down the Stairs', 'night'), E('drift', 'rattle', 'Snake Charmer', 'sunset'), E('race', 'gannet', 'Cliff Hangers', 'storm'), E('time', 'rattle', 'Free Fall', 'sunset')] },
+  { name: 'Skyrush', need: 58, blurb: 'One name left on the board.', events: [E('duel', 'highway', 'Max', 'storm', { traffic: true }), E('race', 'insane', 'Madness', 'night'), E('getaway', 'skyline', 'Rooftop Escape', 'night'), E('race', 'wall', 'The Climb', 'sunset'), E('race', 'grandprix', 'The Final', 'storm', { laps: 3 }), E('skill', 'stratos', 'Zero Gravity', 'night')] },
+  { name: 'Canyon Run', need: 10, blurb: 'No walls, no lamps. The road, the rock and the drop.', events: [E('race', 'redstone', 'Red Dust', 'sunset'), E('drift', 'raven', 'Staircase', 'night'), E('time', 'gannet', 'Above the Bay', 'dawn'), E('duel', 'rattle', 'Kim', 'night'), E('traps', 'redstone', 'Desert Radar', 'day'), E('race', 'raven', 'Down the Stairs', 'night'), E('drift', 'rattle', 'Snake Charmer', 'sunset'), E('race', 'gannet', 'Cliff Hangers', 'storm'), E('time', 'rattle', 'Free Fall', 'sunset')] },
+  { name: 'Back Streets', need: 0, blurb: 'Old cars, small money. Everybody starts here.', events: [E('race', 'harbor', 'First Money', 'day', { laps: 1 }), E('race', 'highway', 'Out of Town', 'sunset'), E('race', 'ring', 'Rust Bucket Cup', 'dawn', { laps: 1 }), E('time', 'harbor', 'Every Horse Counts', 'day', { laps: 1 }), E('race', 'speedway', 'Flat Out in Fourth', 'day', { laps: 1 }), E('race', 'grandprix', 'Second Hand Prix', 'night', { laps: 1 })] },
 ];
-CHAPTERS.forEach((c, i) => c.events.forEach((e, j) => { e.id = `c${i + 1}e${j + 1}`; e.chapter = i; e.pay = 900 + i * 450 + (e.type === 'race' || e.type === 'duel' ? 200 : 0); }));
-export const allEvents = CHAPTERS.flatMap((c) => c.events);
+const TIERS = [1, 1, 2, 2, 3, 3, 2, 0]; // the class of car that races in each chapter, see market.js
+export const ORDER = [7, 0, 1, 2, 6, 3, 4, 5]; // in the order they are shown
+CHAPTERS.forEach((c, i) => c.events.forEach((e, j) => { e.id = `c${i + 1}e${j + 1}`; e.chapter = i; e.tier = TIERS[i]; e.pay = i === 7 ? 1100 : 900 + i * 450 + (e.type === 'race' || e.type === 'duel' ? 200 : 0); }));
+export const allEvents = ORDER.flatMap((i) => CHAPTERS[i].events), STREET = CHAPTERS[7].events;
 
 // ---------- one new event a day, the same for everybody, worth extra once ----------
 const DAY = [['race', 'grandprix rooftops skyline loops gravity airtime ring stratos'], ['wreck', 'harbor grandprix crossover'], ['traffic', 'highway harbor ring'], ['drift', 'descent crossover grandprix'], ['skill', 'airtime skyline gravity stratos'], ['traps', 'speedway grandprix wall'], ['getaway', 'highway ring grandprix'], ['knockout', 'crossover speedway harbor'], ['time', 'tubes insane descent rooftops']];
@@ -53,17 +56,17 @@ export function trapSpots(path, count = 5) {
   for (const i of ord) { if (out.every((j) => Math.abs(S[i].dist - S[j].dist) > gap)) out.push(i); if (out.length === count) break; } return out.sort((a, b) => a - b);
 }
 // medal targets: three numbers, bronze to gold, and whether lower is better
-export function targets(type, path, laps, bots) {
-  const par = pace(path).lap * laps + 1, r5 = (x) => Math.round(x / 50) * 50;
+export function targets(type, path, laps, bots, slow = 1) { // slow: how much longer the cars of this race take, see market.js
+  const par = (pace(path).lap * laps + 1) * slow, r5 = (x) => Math.round(x / 50) * 50;
   if (type === 'race' || type === 'traffic' || type === 'duel' || type === 'knockout') return { kind: 'place', at: type === 'duel' ? [2, 1, 1] : [3, 2, 1], label: ['3rd', '2nd', '1st'] };
   if (type === 'canyon') return { kind: 'score', at: [1, 1500, 3000] };
   if (type === 'time') return { kind: 'time', at: [par * 1.4, par * 1.2, par * 1.06] };
   if (type === 'patrol') { const n = Math.max(1, bots | 0); return { kind: 'count', at: [1, Math.max(1, Math.ceil(n * 0.6)), n] }; }
   if (type === 'getaway' || type === 'chase') return { kind: 'time', at: [1e9, par * 1.35, par * 1.14] };
-  if (type === 'traps') { const v = trapSpots(path).reduce((s, i) => s + pace(path).v[i] * 3.6, 0); return { kind: 'speed', at: [v * 0.82, v * 0.92, v * 1.01].map(Math.round) }; }
+  if (type === 'traps') { const v = trapSpots(path).reduce((s, i) => s + pace(path).v[i] * 3.6 / slow, 0); return { kind: 'speed', at: [v * 0.82, v * 0.92, v * 1.01].map(Math.round) }; }
   if (type === 'wreck') { const g = Math.max(4, Math.round(par / 17)); return { kind: 'count', at: [Math.max(1, Math.round(g * 0.35)), Math.max(2, Math.round(g * 0.65)), g] }; }
-  if (type === 'drift') return { kind: 'score', at: [r5(par * 18), r5(par * 45), r5(par * 85)] };
-  return { kind: 'score', at: [r5(par * 18), r5(par * 38), r5(par * 65)] };
+  const pts = par / slow ** 2; if (type === 'drift') return { kind: 'score', at: [r5(pts * 18), r5(pts * 45), r5(pts * 85)] };
+  return { kind: 'score', at: [r5(pts * 18), r5(pts * 38), r5(pts * 65)] };
 }
 export function medal(T, value) { let m = 0; T.at.forEach((x, i) => { if (T.kind === 'place' || T.kind === 'time' ? value <= x + 1e-6 : value >= x) m = i + 1; }); return m; }
 
@@ -83,7 +86,11 @@ export function fitted(spec, up = {}) { const s = { ...spec }; for (const k in P
 export function rating(s) { const x = 260 * Math.min(1.5, s.power / s.mass / 0.38) + 330 * (s.grip - 0.9) / 0.6 + 70 * s.downforce / 2.2 + 60 * (s.brake - 1) / 0.6 + 60 * ((s.nitroK || 1) - 0.6) / 1.06 + 90 * (1 - s.drag / 0.6); const n = Math.max(100, Math.min(999, Math.round(x))); return { n, c: n >= 800 ? 'S' : n >= 700 ? 'A' : n >= 600 ? 'B' : n >= 500 ? 'C' : 'D' }; }
 
 export class Career {
-  constructor(store) { this.store = store; this.d = Object.assign({ stars: {}, credits: 1500, xp: 0, up: {}, races: 0, wins: 0 }, store.get('career', {})); }
+  constructor(store) { this.store = store; this.d = Object.assign({ stars: {}, credits: 1500, xp: 0, up: {}, races: 0, wins: 0 }, store.get('career', {})); this.d.own ||= ['hopper']; this.d.ride ||= 'hopper'; }
+  get on() { return !!this.d.on; } // the player is in the career: only the cars owned there, with the looks and parts bought for them
+  set on(v) { this.d.on = v; }
+  owns(id) { return this.d.own.includes(id); }
+  gain(id) { if (!this.owns(id)) this.d.own.push(id); this.save(); }
   save() { this.store.set('career', this.d); }
   get stars() { return Object.entries(this.d.stars).reduce((a, [k, b]) => a + (k[0] === 'c' && k[2] === 'e' ? b : 0), 0); } // the races against the gangs count on their own map
   get level() { return 1 + Math.floor((Math.sqrt(1 + this.d.xp / 250) - 1) * 2); }

@@ -13,6 +13,16 @@ export const GANGS = {
   lanterns: { name: 'Paper Lanterns', color: '#ff5340', boss: 'Kim', who: 'kim', crew: ['Ember', 'Wick', 'Saffron'], cars: ['ridge', 'comet', 'lynx', 'vortex'], bossCar: 'comet', text: 'Quiet, light and quick. You see their lamps, then nothing.', says: 'Follow my lamps, if you can keep them in sight.' },
   union: { name: 'Hillfoot Union', color: '#9aa7b8', small: true, boss: 'Zoe', who: 'zoe', crew: ['Dozer', 'Mags', 'Tino'], cars: ['summit', 'baron', 'kurier'], bossCar: 'bastion', text: 'A small crew that holds the way into the hills and the rail yards.', says: 'Nobody goes up the hill without asking me.' },
 };
+// their signs, drawn on a square of 24; what is inside twice is left out (evenodd)
+export const GSIGNS = {
+  heirs: 'M3 19h18v3H3zM3 17L1.500 6.500l6 4.300L12 3l4.500 7.800 6-4.300L21 17z', voltage: 'M14.500 1L3.500 13.800h6.700L7.500 23l13-13.500h-7.700z',
+  aces: 'M12 1.500c3 5 9 7.500 9 12.300a4.400 4.400 0 0 1-7.600 3c.3 2.200 1.100 3.800 2.600 5.200H8c1.500-1.400 2.300-3 2.600-5.200a4.400 4.400 0 0 1-7.600-3C3 9 9 6.500 12 1.500z',
+  rustline: 'M10.200 1h3.600l.6 3 2 .9 2.600-1.700 2.600 2.500-1.700 2.700.8 2 3 .6v3.600l-3 .6-.8 2 1.700 2.600-2.600 2.600-2.600-1.700-2 .8-.6 3h-3.600l-.6-3-2-.8-2.600 1.700L2.400 19.800l1.700-2.600-.8-2-3-.6V11l3-.6.8-2-1.700-2.700L5 3.200l2.600 1.700 2-.9zM12 8a4.600 4.600 0 1 0 0 9.200A4.600 4.600 0 0 0 12 8z',
+  lanterns: 'M9 1h6v2.500h2.800c2.200 2 3.200 4.900 3.200 8s-1 6-3.200 8H15V23H9v-3.500H6.200c-2.200-2-3.200-4.900-3.200-8s1-6 3.200-8H9zM8.200 6v11h1.700V6zM14.100 6v11h1.700V6z',
+  runners: 'M1 7.500C3.500 4 5.500 3.600 8.300 6s5 2.300 7.700-.2 5-2 7-.3v4.300c-2-1.700-4.300-2-7 .4s-5.200 2.300-7.700.1S3.500 8.400 1 11.800zM1 15.500C3.500 12 5.500 11.600 8.300 14s5 2.300 7.700-.2 5-2 7-.3v4.300c-2-1.700-4.300-2-7 .4s-5.200 2.300-7.700.1-4.800-1.900-7.300 1.500z',
+  breakwater: 'M12 1a3.300 3.300 0 0 1 1.500 6.200V9.500h4V12h-4v7c2.600-.4 4.400-2 5.100-4.400l-2 .6 2.800-4.700 2.600 5.200-1.700-.5C19.500 19.700 16.200 22.500 12 22.500s-7.500-2.800-8.300-7.300l-1.700.5 2.600-5.200 2.800 4.700-2-.6C6.100 17 7.900 18.600 10.500 19v-7h-4V9.500h4V7.200A3.300 3.300 0 0 1 12 1zM12 3.200a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400z',
+  union: 'M3 3.500h11.500l5.500 5-3.200 3.300-2.700-2.500V22H9.500V9.300H3z',
+};
 // marks: junctions the course goes through. end: metres driven on after the finish, so there is room to stop
 const R = (id, type, name, time, marks, o = {}) => ({ id, type, name, time, marks, ...o }), loop = (laps) => ({ loop: true, laps });
 // poly: the outline of an area on the map, for the districts whose areas are not strips of the hills
@@ -76,9 +86,11 @@ export class Turf {
   save() { this.store.set('turf', this.d); }
   wins(z) { return z.races.filter((r) => this.d.won[r.id]).length; }
   mine(z) { return !!this.d.boss[z.district.id] || !!this.d.boss['g:' + z.gang] || this.wins(z) >= 2; }
+  get me() { return this.d.me || { name: 'Your crew', color: '#ffc53d', sign: 'flame' }; } // your own gang, see takeover.js
   beaten(gang) { return !!this.d.boss[CREWS[gang] ? 'g:' + gang : DISTRICTS.find((d) => d.gang === gang).id]; } // the boss of a gang
   get bosses() { return Object.keys(GANGS).filter((g) => this.beaten(g)); }
   get champion() { return this.bosses.length === Object.keys(GANGS).length; } // the career is won
+  get total() { return zones.length; }
   get areas() { return zones.filter((z) => this.mine(z)).length; }
   ready(gang) { return zones.every((z) => z.gang !== gang || this.mine(z)); } // a small crew without areas: its boss comes out
   passed(e) { return e.boss === 3 ? this.beaten(e.gang) : e.boss ? this.stage(e.district) > e.boss : !!this.d.won[e.id]; }
