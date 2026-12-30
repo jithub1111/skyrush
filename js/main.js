@@ -65,7 +65,7 @@ import { Closet } from './closet.js';
 import { Depart, Trip } from './depart.js';
 import { Enter } from './enter.js';
 import { Ride } from './lift.js';
-import { Cabin } from './cabin.js'; import { Helmet } from './helmet.js';
+import { Cabin } from './cabin.js'; import { Mirror } from './mirror.js'; import { Helmet } from './helmet.js';
 import { bays } from './bays.js';
 
 const $ = (id) => document.getElementById(id);
@@ -605,7 +605,7 @@ let race = null, camMode = 0, acc = 0;
 // cameras: 0 chase, 1 hood (looking over the bonnet), 2 far chase, 3 bumper
 const CAM_NAMES = ['Chase camera', 'Hood camera', 'Far chase camera', 'Bumper camera', 'Inside the car', 'Middle chase camera'], CAM_ORDER = [0, 4, 1, 5, 2, 3];
 // ---------- the view from the driver's seat ----------
-const cabin = (app.cabin = new Cabin({ scene })); const helmet = (app.helmet = new Helmet({ scene })); let inCab = false, cabWas = false; const inHelmet = () => carSpec.bike && (camMode === 3 || camMode === 4) && !!carMesh.userData.bike;
+const cabin = (app.cabin = new Cabin({ scene })); const helmet = (app.helmet = new Helmet({ scene })), mirror = (app.mirror = new Mirror(renderer, city, PHONE)), mirAt = new THREE.Vector3(); let inCab = false, cabWas = false; const inHelmet = () => carSpec.bike && (camMode === 3 || camMode === 4) && !!carMesh.userData.bike;
 const cabReady = () => camMode === 4 && !carSpec.bike && cabin.prepare(duty ? 'toro' : carSpec.id, custom().color);
 function cabInfo() { // what the gauges and the screen show
   const st = race.test ? null : race.roam ? roamStatus() : events.status(race, X), pos = !race.chase && !race.crew && bots.length ? race.place || racePosition() : 0, mph = profile.units === 'mph', b = car.bonus; return { v: Math.round(Math.abs(car.vf || 0) * (mph ? 2.237 : 3.6)), mph, rpm: Math.min(1, car.rpm), gear: car.vf < -0.5 ? 'R' : car.gear, boost: [car.boost > 0 ? 1 : car.nitro, Math.min(1, b), Math.max(0, b - 1)], map: mini, round: race.roam,
@@ -1356,6 +1356,12 @@ function showCam(dt) {
 // ---------- main loop ----------
 const editor = new Editor(app);
 let last = performance.now(), menuT = 0, lastInp = { throttle: 0, brake: 0 };
+// What is behind, for the mirrors seen from inside the car and out of the helmet: a small picture every third frame on phones, every second elsewhere, less often where the game already struggles.
+// Left out: the car itself, rain, grass, people and everything made of glow and smoke
+function mirrors() {
+  if (!mirror.due((PHONE ? 3 : 2) + (lite || profile.quality !== 'high' ? 2 : 0))) return; const keep = [env.dome, traffic.glow, roam.streets?.glow];
+  mirror.draw(scene, [carMesh, ghostMesh, cabin.g, lawn.mesh, ...bots.map((b) => b.tag), ...(folk.mesh || []).flat(), ...scene.children.filter((o) => (o.isMesh || o.isPoints || o.isLine) && !o.material.isMeshStandardMaterial && !keep.includes(o))]); for (const u of [cabin.u, helmet.pane.uniforms]) if (u) { u.uRear.value = mirror.texture; u.uSeen.value = 1; }
+}
 function stillLife() { if (showroom.ready) showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(0); }); else composer.render(0); }
 function frame(now) {
   renderer.info.reset();
@@ -1412,6 +1418,7 @@ function frame(now) {
   const cabNow = inCab && !carSpec.bike; if (cabin.on && !cabNow) cabin.hide(); if (helmet.on && !(inCab && carSpec.bike)) helmet.hide(); if (inCab !== cabWas) { cabWas = inCab; $('hud').classList.toggle('cab', inCab); }
   tags(); if (mode !== 'race') { streaks.set(car.vel, 0); if ($('dmeter').className) $('dmeter').className = ''; }
   mpFrame(dt); if (mode !== 'race') updateAudio(mode === 'replay' ? lastInp : { throttle: leave.on ? leave.th : 0 }, dt);
+  if (cabin.on) mirror.aim(mirAt.set(0, 0.06, 0.3).applyQuaternion(cabin.g.quaternion).add(cabin.g.position), cabin.g.quaternion); else if (helmet.on && helmet.panes) mirror.aim(mirAt.set(0, 0.85, 0.3).applyQuaternion(carMesh.quaternion).add(carMesh.position), carMesh.quaternion); else mirror.off();
   const away = leave.on && leave.trip; /* the city is being made ready out of sight */ if (!away) city.wide = mode === 'race' && probes.list.some((q) => !q.rt); if (mode !== 'garage') city.glance(camera); estates.frame(dt, race?.roam && mode !== 'garage' ? car.pos : null, env.p.night); if (!away) { city.sight.light(env.sun, env.near.target.position, env.span); city.update(dt, camera.position, camera); outland.update(camera.position, camera); lawn.frame(camera.position, camera.getWorldDirection(_look), !!world.land && mode !== 'garage'); } streetLife(dt); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
   const gar = mode === 'garage' && (showroom.ready || leave.on); U.fogP.value[2] = leave.on && leave.t > 0.4 ? 0.9 : gar ? 0 : env.p.night; U.fx.value[0] = gar ? 0 : env.p.wet; U.fx.value[1] = gar ? 0 : env.p.rain; // the hall is indoors
   wetPass.enabled = profile.quality === 'high' && !lite && !gar; show3d.update(dt, camera.position, gar ? null : camera.getWorldDirection(_v), renderer.domElement.height, city.wide || gar ? null : city.sight); bloom.strength = gar ? 0.26 : env.p.bloom * 1.15; rain.update(dt, camera.position, mode === 'race' ? car.vel : _d.set(0, 0, 0), !gar && camera.position.y > 0);
@@ -1420,7 +1427,7 @@ function frame(now) {
   fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
   fu.exposure.value = gar ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = gar ? 0 : env.p.sunI + fl * 3.2; if (gar || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
   fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * (moving() ? 0.022 : 0.075) + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
-  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); still.step(camera, dt, moving() && (mode === 'race' || mode === 'replay') && !(race?.rew > 0), [[carMesh, carSpec.look], ...[...bots, ...police.units].filter((b) => b.mesh && !b.gone).sort((a, b) => a.mesh.position.distanceToSquared(camera.position) - b.mesh.position.distanceToSquared(camera.position)).map((b) => [b.mesh, b.car?.spec?.look || carSpec.look])], rush(car.speed) / 220); composer.render(dt); } } autoResolution(rawMs); home.frame(rawMs); leave.after();
+  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); still.step(camera, dt, moving() && (mode === 'race' || mode === 'replay') && !(race?.rew > 0), [[carMesh, carSpec.look], ...[...bots, ...police.units].filter((b) => b.mesh && !b.gone).sort((a, b) => a.mesh.position.distanceToSquared(camera.position) - b.mesh.position.distanceToSquared(camera.position)).map((b) => [b.mesh, b.car?.spec?.look || carSpec.look])], rush(car.speed) / 220); composer.render(dt); mirrors(); } } autoResolution(rawMs); home.frame(rawMs); leave.after();
 }
 applyQuality();
 if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); } // the wet night city shows the new lighting best
