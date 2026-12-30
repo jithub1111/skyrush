@@ -528,6 +528,6 @@ export function syncCarMesh(mesh, car) {
   const ws = mesh.userData.wheels;
   car.wheels.forEach((w, i) => {
     const m = ws[i]; if (!m) return; m.piv.position.y = w.local.y - w.len;
-    m.piv.rotation.y = w.front ? car.steer : 0; m.spin.rotation.x = w.spin;
+    m.piv.rotation.y = w.front ? car.steer + (car.caster || 0) : 0; m.spin.rotation.x = w.spin;
   });
 }

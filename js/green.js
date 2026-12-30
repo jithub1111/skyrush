@@ -38,6 +38,11 @@ export class Lawn {
     const lk = L.LAKE, q = Math.hypot((gx / b - lk.i) / lk.a, (gz / b - lk.j) / lk.b); g = Math.min(g, (q - 1.12) * 100 * Math.min(lk.a, lk.b)); const c = L.nearCanyon(x, z, 30); if (c) g = Math.min(g, c.d - 13); if (L.desert(x, z) > 0.4) g = -2; o[1] = g;
     if (s.kind) { const sp = s.kind === 1 ? 50 : 25; o[3] = 85 / (e * e + sp * sp * 0.09 + 58) * Math.exp(-e * e * 0.007); } return o;
   }
+  // what a tyre at a spot of the map stands on, as in GROUND (physics.js): 2 the lawn, 1 the bare ground of the mountains and the desert, 0 streets and pavements
+  under(x, y, z) {
+    const g = this.spot(x, z)[1], L = Land.at(x, z); if (!L) return g > 0 && y < 3 ? 2 : 0; if (L.id === 'bay') return 0; if (g > 0) return 2;
+    const [a, b] = L.turn.out(x, z), s = L.nearStreet(...L.toGrid(a, b)), c = Land.nearCanyon(x, z, 40); if (c && c.d < 9 || L.paved(a, b) || L.cfg.free?.(a, b) || Land.onCanyon(x, z, 9)) return 0; return a > L.cfg.high || !s.kind || s.e > 14 && L.desert(a, b) > 0.4 ? 1 : 0;
+  }
   frame(cam, fw, on) {
     if (!on) { if (this.mesh) this.mesh.visible = false; return; } if (!this.mesh) this.make(); const { cell, key, data, good, F } = this, n = M / 2 - 1, ci = Math.round(cam.x / cell + fw.x * n * 0.5), cj = Math.round(cam.z / cell + fw.z * n * 0.5), first = key[0] === -1e9; let left = first ? 1e9 : this.phone ? 90 : 180, ch = false;
     if (this.base === undefined || Math.abs(cam.y - this.base) > 60) { this.base = Math.round(cam.y); key.fill(-1e9); left = 1e9; }
