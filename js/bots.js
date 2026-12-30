@@ -3,7 +3,7 @@
 // to the speed its banking and grip allow. In the air it levels the car like a player would.
 import { flight } from './air.js';
 import * as THREE from 'three';
-import { Car } from './physics.js';
+import { Car, WET } from './physics.js';
 import { racingLine, planSpeeds } from './raceline.js';
 import { buildCarMesh, syncCarMesh, modelReady, loadCarModel, loadLite, liteReady } from './cars.js';
 
@@ -51,7 +51,7 @@ export class Bot {
   hold(steps, DT) { const i = this.inp; i.throttle = i.brake = i.steer = 0; i.nitro = false; i.handbrake = true; for (let k = 0; k < steps; k++) { this.car.step(DT, i, this.world); this.car.park(); } syncCarMesh(this.mesh, this.car); }
   // keep the race close: a rival that has dropped back pulls harder and boosts more, one far in front eases off
   catchUp(player) { const gap = player + this.goal - this.progress(); this.behind = gap; this.playerAt = player; const L = this.levels || {}, a = Math.max(L.min ?? 0.86, Math.min(L.max ?? 1.5, 1 + gap / (gap > 0 ? 130 : 500))); this.car.assist += (a - this.car.assist) * 0.03; }
-  plan() { const L = racingLine(this.path), S = this.path.samples; this.lat = L.map((x, i) => x * (S[i].walls ? 0.74 : 0.45)); /* margin: aiming ahead already cuts the corner a little */ const p = planSpeeds(this.path, this.spec, 0.86 * this.skill, this.lat); this.vmax = p.max; this.need = p.need; }
+  plan() { const L = racingLine(this.path), S = this.path.samples; this.lat = L.map((x, i) => x * (S[i].walls ? 0.74 : 0.45)); /* margin: aiming ahead already cuts the corner a little */ const p = planSpeeds(this.path, this.spec, 0.86 * this.skill * (1 - WET * (this.world.wet || 0)), this.lat); this.vmax = p.max; this.need = p.need; }
   think() {
     const S = this.path.samples, car = this.car, n = S.length; if (!this.vmax) this.plan();
     let best = this.idx, bd = 1e9;

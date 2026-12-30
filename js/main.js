@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Environment, SKIES, U, even, SOUND } from './env.js'; // first: it patches the shared shader code
 import { useLanes, buildPath, buildTrackMeshes, trackMaterials, setGateMat } from './track.js';
-import { World, Car, DEFAULT_TUNE } from './physics.js';
+import { World, Car, DEFAULT_TUNE, WET } from './physics.js';
 import { rideGhost } from './bike.js'; import { Mount } from './mount.js';
 import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, setTint, tintOf, syncCarMesh, loadCarModel, loadLite, liteReady, modelReady, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
@@ -72,7 +72,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('skyrush.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('skyrush.' + k, JSON.stringify(v)); } catch { } },
 };
-const profile = Object.assign({ car: 'comet', custom: {}, tune: {}, quality: 'high', units: 'kmh', ghost: true, sound: true, fx: 1, mus: 0.6, line: 1, diff: 'normal', autoGas: false, intro: true, qType: 'race', grid: 3 }, store.get('profile', {}));
+const profile = Object.assign({ car: 'comet', custom: {}, tune: {}, quality: 'high', units: 'kmh', ghost: true, sound: true, fx: 1, mus: 0.6, vib: 1, line: 1, diff: 'normal', autoGas: false, intro: true, qType: 'race', grid: 3 }, store.get('profile', {}));
 { // progress carried over from the claude.ai version, see packMe. It never replaces progress that is further along.
   const m = /^#me=([\w-]{8,90000})$/.exec(location.hash); if (m) { try { const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))), (k, v) => (typeof v === 'string' ? v.replace(/[<>"'&`]/g, '') : v)), xp = (c) => (c && typeof c.xp === 'number' ? c.xp : 0); if (o && typeof o === 'object' && xp(o.career) >= xp(store.get('career', null))) { for (const k of ['profile', 'career', 'best', 'tracks']) if (o[k] && typeof o[k] === 'object') store.set(k, o[k]); Object.assign(profile, store.get('profile', {})); } } catch { /* not a link of ours */ } history.replaceState(null, '', location.pathname); globalThis.__toMp = true; }
 }
@@ -210,7 +210,7 @@ function loadTrack(track, opts = {}) {
 function mount({ track, path: p, group, mats, solid }, later = false) { // later: the city around it is still being changed, its shadows follow at the end
   disposeGroup(trackGroup); path = p; curTrack = track; curMats = mats; trackGroup = group; scene.add(group); useLanes(p); world.path = p; for (const b of bots) b.path = p; world.setBuildings(solid); const th = track.theme || { a: '#ff7b00', b: '#00e5ff' }; show3d.build(p, world, th); rings.build(p, th);
   if (!later) env.coverTrack({ samples: [{ p: new THREE.Vector3(-1100, 0, -1100) }, ...Array(7).fill(0), { p: new THREE.Vector3(1100, 0, 1100) }] }); probes.reset();
-  if (race?.roam) { race.track = track; race.order = [...p.cps, p.finish]; race.next = 0; race.idx = race.lastCp = p.start; race.plan = planSpeeds(p, liveSpec(), 0.93 * tune().grip, racingLine(p)); lineWas = p; rewind.clear(); replay.clear(); highlightGate(); }
+  if (race?.roam) { race.track = track; race.order = [...p.cps, p.finish]; race.next = 0; race.idx = race.lastCp = p.start; race.plan = planSpeeds(p, liveSpec(), 0.93 * roadGrip(), racingLine(p)); lineWas = p; rewind.clear(); replay.clear(); highlightGate(); }
 }
 app.loadTrack = loadTrack; app.getPath = () => path;
 
@@ -224,6 +224,7 @@ if (!profile.realCar) { profile.car = 'vortex'; if (/^#race-/.test(location.hash
 let carSpec = CARS.find((c) => c.id === profile.car) || CARS[0];
 let duty = null; // the police car the player drives in a pursuit, in place of their own
 const custom = (c = carSpec) => (duty && c === duty ? { ...DEFAULT_CUSTOM, ...coat(c) } : { ...DEFAULT_CUSTOM, ...(c.paint && { color: c.paint }), ...(profile.custom[c.id] || {}) }), ownCar = () => CARS.find((c) => c.id === profile.car) || CARS[0];
+const roadGrip = () => tune().grip * (1 - WET * world.wet); world.ground = (x, y, z) => lawn.under(x, y, z); Object.defineProperty(world, 'wet', { get: () => env.p?.wet || 0 });
 const tune = () => ({ ...DEFAULT_TUNE, ...((!duty && profile.tune[carSpec.id]) || {}) });
 const liveSpec = () => fitted(carSpec, career.ups(profile.car)); // the car with its bought parts; a police car is prepared to the same level
 const car = new Car(liveSpec(), tune()); car.pro = 1;
@@ -263,6 +264,8 @@ function ghostOf(id) {
 
 // ---------- input ----------
 const keys = {}; const touch = {};
+// gears by hand (Settings): E or RB up, Q or X down, two buttons on a phone. In the air these keys turn the car instead
+const gear = (n) => { if (profile.manual && car.contacts > 0 && race && !race.done && race.count <= 0 && car.shift(n)) buzz(12, 0.35); };
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('input,textarea,select')) return;
   if (mayPress(e)) keys[e.code] = true;
@@ -271,7 +274,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyR') respawn();
     if (e.code === 'KeyZ' || e.code === 'Backspace') startRewind();
     if (e.code === 'KeyF') useNow(); if (race?.roam && ['KeyG', 'Tab'].includes(e.code)) { e.preventDefault(); openMap(true); }
-    if (e.code === 'KeyC') cycleCam();
+    if (e.code === 'KeyC') cycleCam(); if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyQ')) gear(e.code === 'KeyE' ? 1 : -1);
     if (e.code === 'KeyM') { profile.sound = !profile.sound; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); }
     if (e.code === 'Escape' || e.code === 'KeyP') pause(true);
     if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
@@ -282,7 +285,7 @@ addEventListener('keyup', (e) => (keys[e.code] = false));
 onKeysLost(() => { for (const k in keys) keys[k] = false; }); canvas.addEventListener('pointerdown', () => { if (keysLost()) window.focus(); });
 document.querySelectorAll('#touch button').forEach((b) => {
   const k = b.dataset.k;
-  b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { } touch[k] = true; b.classList.add('down'); if (k === 'reset') respawn(); if (k === 'cam') cycleCam(); if (k === 'rew') startRewind(); if (k === 'use') useNow(); if (k === 'map') { touch[k] = false; b.classList.remove('down'); openMap(true); } if (k === 'pause') { touch[k] = false; b.classList.remove('down'); pause(true); } });
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { } touch[k] = true; b.classList.add('down'); if (k === 'reset') respawn(); if (k === 'cam') cycleCam(); if (k === 'gUp') gear(1); if (k === 'gDn') gear(-1); if (k === 'rew') startRewind(); if (k === 'use') useNow(); if (k === 'map') { touch[k] = false; b.classList.remove('down'); openMap(true); } if (k === 'pause') { touch[k] = false; b.classList.remove('down'); pause(true); } });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { touch[k] = false; b.classList.remove('down'); });
   b.addEventListener('contextmenu', (e) => e.preventDefault());
 });
@@ -324,12 +327,13 @@ function readInput(dt = 1 / 60) {
   if (gp) {
     const ax = gp.axes[0] || 0; if (Math.abs(ax) > 0.12) { inp.steer = -ax; inp.analog = true; }
     const rt = gp.buttons[7]?.value || 0, lt = gp.buttons[6]?.value || 0;
-    inp.throttle = Math.max(inp.throttle, rt); inp.brake = Math.max(inp.brake, lt); if (gp.buttons[0]?.pressed || gp.buttons[5]?.pressed) inp.nitro = true; // A (or RB): boost
+    inp.throttle = Math.max(inp.throttle, rt); inp.brake = Math.max(inp.brake, lt); if (gp.buttons[0]?.pressed || gp.buttons[5]?.pressed && !profile.manual) inp.nitro = true; // A (or RB, unless it changes gear): boost
+    if (gp.buttons[5]?.pressed && !padPrev.rb) gear(1); if (gp.buttons[2]?.pressed && !padPrev.x) gear(-1);
     if (gp.buttons[1]?.pressed) inp.handbrake = true; // B: handbrake
     const ay = gp.axes[1] || 0; if (Math.abs(ay) > 0.3 && car.contacts === 0) { inp.throttle = Math.max(0, -ay); inp.brake = Math.max(0, ay); }
     if (gp.buttons[3]?.pressed && !padPrev.y) respawn(); if (gp.buttons[4]?.pressed && !padPrev.lb) (chase.on ? chase.use() : startRewind());
     if (gp.buttons[9]?.pressed && !padPrev.start) pause(mode === 'race');
-    padPrev = { on: gp.buttons.some((b) => b.pressed) || Math.abs(ax) > 0.12 || padPrev.on, lb: gp.buttons[4]?.pressed, y: gp.buttons[3]?.pressed, start: gp.buttons[9]?.pressed };
+    padPrev = { on: gp.buttons.some((b) => b.pressed) || Math.abs(ax) > 0.12 || padPrev.on, lb: gp.buttons[4]?.pressed, rb: gp.buttons[5]?.pressed, x: gp.buttons[2]?.pressed, y: gp.buttons[3]?.pressed, start: gp.buttons[9]?.pressed };
   }
   // buttons and keys are on/off, so the wheel eases in and out. The game never steers or brakes for the player
   if (!inp.analog) inp.steer = wheel.turn(inp.steer, car.vel.length(), car.dd !== 0, dt); else wheel.set(inp.steer);
@@ -516,6 +520,8 @@ const TUNES = [
   ['power', 'Engine power', 0.7, 1.25, 0.01, 'More power, harder to put down in corners.'],
   ['stiff', 'Spring stiffness', 0.5, 2, 0.05, 'Stiff: sharp and flat. Soft: absorbs landings and bumps.'],
   ['damp', 'Damping', 0.5, 2, 0.05, 'How quickly bounces settle after jumps.'],
+  ['reb', 'Rebound', 0.5, 2, 0.05, 'How slowly the springs push the body back up. More: calmer over bumps and crests.'],
+  ['arb', 'Anti-roll bars', 0, 2, 0.05, 'Stiff: the body stays flat in bends. Soft: it leans more and each wheel rides bumps by itself.'],
   ['height', 'Ride height (m)', -0.1, 0.2, 0.01, 'Higher clears big drops; lower is more stable.'],
   ['downforce', 'Downforce', 0, 2.5, 0.05, 'Presses the car into banks and loops at speed. Costs nothing here.'],
   ['grip', 'Tyre grip', 0.8, 1.2, 0.01, 'Lower makes the car slide and drift.'],
@@ -560,10 +566,11 @@ $('carPrev').onclick = () => pickCar(-1); $('carNext').onclick = () => pickCar(1
 function renderTimes() { document.querySelectorAll('.times').forEach((e) => { e.innerHTML = Object.entries(SKIES).map(([k, v]) => `<button class="sm${env.key === k ? ' sel' : ''}" data-t="${k}" aria-pressed="${env.key === k}">${v.name}</button>`).join(''); e.querySelectorAll('button').forEach((b) => (b.onclick = () => { app.setTime(b.dataset.t); renderTimes(); })); }); }
 // settings
 $('sQuality').value = profile.quality; $('sUnits').value = profile.units; $('sGhost').checked = profile.ghost; $('sSound').checked = profile.sound; $('sBuzz').checked = profile.buzz !== false; $('sTags').checked = profile.tags !== false; $('sTurns').checked = profile.turns !== false; $('sFull').checked = profile.full !== false; $('sFull').onchange = (e) => { profile.full = e.target.checked; saveProfile(); };
+$('sGear').value = profile.manual ? '1' : '0'; { const f = () => document.body.classList.toggle('manual', !!profile.manual); $('sGear').onchange = (e) => { profile.manual = e.target.value === '1'; saveProfile(); f(); }; f(); }
 $('sTurns').onchange = (e) => { profile.turns = e.target.checked; saveProfile(); };
 $('sQuality').onchange = (e) => { profile.quality = e.target.value; saveProfile(); applyQuality(); };
 $('sUnits').onchange = (e) => { profile.units = e.target.value; saveProfile(); };
-for (const [id, k, num] of [['sLine', 'line', 1], ['sAGas', 'autoGas'], ['sIntro', 'intro'], ['sFx', 'fx', 1], ['sMus', 'mus', 1]]) { const e = $(id); if (e.type === 'checkbox') e.checked = !!profile[k]; else e.value = profile[k]; e.oninput = () => { profile[k] = num ? +e.value : e.checked; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); }; }
+for (const [id, k, num] of [['sLine', 'line', 1], ['sAGas', 'autoGas'], ['sVib', 'vib', 1], ['sIntro', 'intro'], ['sFx', 'fx', 1], ['sMus', 'mus', 1]]) { const e = $(id); if (e.type === 'checkbox') e.checked = !!profile[k]; else e.value = profile[k]; e.oninput = () => { profile[k] = num ? +e.value : e.checked; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); }; }
 $('sGhost').onchange = (e) => { profile.ghost = e.target.checked; saveProfile(); };
 $('sBuzz').onchange = (e) => { profile.buzz = e.target.checked; saveProfile(); if (profile.buzz) navigator.vibrate?.(30); }; $('sTags').onchange = (e) => { profile.tags = e.target.checked; saveProfile(); };
 $('sSound').onchange = (e) => { profile.sound = e.target.checked; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); };
@@ -632,7 +639,7 @@ function startRace(track, opts = {}) {
   const mp = opts.mp || null, nb = mp ? mp.others.length : opts.test ? 0 : (opts.bots | 0), type = opts.test ? 'time' : opts.type || (nb ? 'race' : 'time'), ev = opts.ev || null;
   const startIdx = opts.fromPiece != null ? Math.max(0, path.pieceRange[opts.fromPiece]?.[0] ?? 0) : nb || type === 'getaway' ? 42 : 2;
   const order = [...path.cps.filter((i) => i > startIdx || path.closed && i > 50), path.finish], laps = path.closed ? Math.max(1, track.laps | 0) : 1;
-  race = { track, opts, type, ev, chase: !!side, t: 0, lap: 1, laps, order, next: 0, idx: startIdx, lastCp: startIdx, count: opts.test ? 0.6 : 3.2, done: false, test: !!opts.test, mp, T: targets(type, path, laps, nb), plan: planSpeeds(path, spec, 0.93 * tune().grip, racingLine(path)), splits: [], lapTimes: [], rewinds: mp || side ? 0 : rewindsFull(), rew: 0, rate: 1, rev: 0.16, hits: 0, wrong: 0, place: 0,
+  race = { track, opts, type, ev, chase: !!side, t: 0, lap: 1, laps, order, next: 0, idx: startIdx, lastCp: startIdx, count: opts.test ? 0.6 : 3.2, done: false, test: !!opts.test, mp, T: targets(type, path, laps, nb), plan: planSpeeds(path, spec, 0.93 * roadGrip(), racingLine(path)), splits: [], lapTimes: [], rewinds: mp || side ? 0 : rewindsFull(), rew: 0, rate: 1, rev: 0.16, hits: 0, wrong: 0, place: 0,
     intro: profile.intro && !mp && !opts.test && !opts.fromPiece && !app.lite ? INTRO : 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, best: store.get('best', {})[track.id], bestSplits: store.get('splits', {})[track.id] || [], ghost: (type === 'time' && !opts.test && profile.ghost) ? store.get('ghost.' + track.id, null) : null, msgT: 0, bots };
   if (opts.fromPiece) race.next = order.findIndex((i) => i > startIdx); if (race.next < 0) race.next = order.length - 1;
   if (side) { const [si, sl] = grid(startIdx, side === 'cop', mp ? mp.slot : 0, mp ? mp.runners : nb); placeAt(si, 0, sl); race.idx = race.lastCp = si; } else if (mp) { const [si, sl] = mpSlot(startIdx, mp.slot); placeAt(si, 0, sl); race.idx = si; } else placeAt(startIdx, opts.fromPiece ? 15 : 0, nb || path.two ? gridLat(-1) : 0); car.lastSample = path.samples[startIdx]; car.nitro = 1;
@@ -655,7 +662,7 @@ function startRoam(id = null, at = null, how = {}) { // id: the first goal, at: 
   cityAt = Date.now(); setTimeout(() => { if (race?.roam && !walk.man) bring(profile.who); }, 7000); const joint = crewWanted(), by = joint && (how.by || (!at && crew.out()[0]?.peer)), near = by && net.of(by), k = joint && mpCfgNow(); if (joint) { app.setTime(SKIES[k.m] ? k.m : profile.time || 'night'); if (near) id = at = TOUR[near.s?.[18]] || near.ci?.d; else if (!id) { id = crew.on ? roam.dest : crew.dest() || k.t; at ||= id; } if (!TOUR.includes(id)) id = TOUR[0]; if (!homeOf(at) && !'%&'.includes(at?.[0])) at = id; }
   chase.stop(); setDuty(null); sharpen(); initAudio(); clearBots(); traffic.stop(); police.stop(); roam.close(); const goal = id || Roam.next(profile.roamed || TOUR.at(-1));
   race = { roam: true, live: false, type: 'time', opts: {}, order: [0], next: 0, idx: 0, lastCp: 0, t: 0, lap: 1, laps: 1, count: 0, intro: 0, done: false, splits: [], lapTimes: [], bestSplits: [], rewinds: rewindsFull(), rew: 0, rate: 1, rev: 0, hits: 0, wrong: 0, place: 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, msgT: 0, bots, s: {}, ghost: null, crew: joint };
-  roam.open(goal); kerb.reset(); car.configure(liveSpec(), tune()); car.assist = 1; car.nitro = 1; takedowns.start([], car, null); car.paint = custom().color; car.wrecked = false; car.harm = null; skills.reset(); skills.only = ''; clips.stop(); drifts.close(); drifts.open(); life.open(); if (!crew.on) car.bonus = 0; race.T = targets('time', path, 1, 0); race.plan ||= planSpeeds(path, liveSpec(), 0.93 * tune().grip, racingLine(path));
+  roam.open(goal); kerb.reset(); car.configure(liveSpec(), tune()); car.assist = 1; car.nitro = 1; takedowns.start([], car, null); car.paint = custom().color; car.wrecked = false; car.harm = null; skills.reset(); skills.only = ''; clips.stop(); drifts.close(); drifts.open(); life.open(); if (!crew.on) car.bonus = 0; race.T = targets('time', path, 1, 0); race.plan ||= planSpeeds(path, liveSpec(), 0.93 * roadGrip(), racingLine(path));
   let w = roam.spot(at); if (joint) { crew.start(goal, by); const b = bots.find((q) => q.peer === by), q = b && crew.beside(b); if (q) w = q; else if (!homeOf(at)) { const i = how.slot ?? crew.out().length; const f = 24 - 9 * (i >> 1); w.x += Math.sin(w.h) * f; w.z += Math.cos(w.h) * f; w.side = i % 2 ? 5.4 : 1.9; } } roam.put(w, joint ? 0 : w.lot || w.still || at ? 0 : 5); rent(); syncCarMesh(carMesh, car); audio?.setCar(carSpec.id); soundMates(); if (audio) audio.music.play(++songN, 0.3); warmUp(); fx.clear(); probes.cur = null; for (const k of ['pops', 'msg']) $(k).innerHTML = ''; $('chain').className = $('split').className = $('fin').className = ''; showroom.show(null, false); roam.streets.begun = false;
   mode = 'race'; show('hud'); board.key = ''; const H = $('hud').classList; H.add('solo', 'roam'); H.remove('chase', 'down'); $('hint').textContent = ''; $('tUse').style.display = 'none'; $('intro').classList.remove('on'); cine(false); onRun(false); highlightGate();
 }
@@ -904,7 +911,7 @@ function raceStep(dt, inp) {
   if (race.spin > 0) { race.spin -= dt; inp = { ...inp, throttle: inp.throttle * 0.45 }; for (const w of car.wheels) if (w.driven && w.contact) w.slide = 0.7; if (race.spin <= 0) race.spin = 0; }
   if (race.done) inp = afterFinish(); else if (race.menu) inp = { throttle: 0, brake: 0.3, steer: 0, handbrake: false, yaw: 0 };
   // physics
-  car.safe = true; flight(car, path, race.idx, dt); acc += dt; let steps = 0;
+  car.manual = !!profile.manual && !race.done && !race.menu; car.safe = true; flight(car, path, race.idx, dt); acc += dt; let steps = 0;
   while (acc >= DT && steps < 14) { car.step(DT, inp, world); if (race.count > 0) car.park(); acc -= DT; steps++; }
   if (steps >= 14) acc = 0; if (race.count > 0) car.rpm = race.rev;
   if (race.done && car.speed > 2) car.vel.multiplyScalar(Math.max(0, 1 - (path.closed ? 0.12 : 0.62) * dt));
@@ -1115,13 +1122,19 @@ function chaseCam(dt) {
   chaseCam0(dt); shT += dt; shake = Math.max(0, shake - dt * 3.2); // one short, small nudge for a hard knock or landing; nothing at speed or in turns
   const k = shake * shake * 0.007;
   if (k > 0.0001) { camera.rotateX(Math.sin(shT * 38) * k); camera.rotateZ(Math.sin(shT * 31 + 1) * k * 0.6); }
+  // the road felt through the car: a trembling of a pixel or less, stronger where the springs work and on rough ground. Settings can turn it off
+  let work = 0, soft = 0; for (const w of car.wheels) { if (w.contact) { work += Math.abs(w.len - (w.len0 ?? w.len)) / 4; if (w.ground) soft += 0.25; } w.len0 = w.len; }
+  camHum += ((car.contacts > 1 && dt > 0 ? Math.min(1, car.speed / 60) * (0.2 + 0.7 * soft) + Math.min(0.8, work / Math.max(dt, 0.008) * 0.5) : 0) - camHum) * ease(7, dt); const q = camHum * 0.0012 * (profile.vib ?? 1);
+  if (q > 0.00004) { camera.rotateX((Math.sin(shT * 107) + Math.sin(shT * 141 + 2)) * 0.5 * q); camera.rotateZ(Math.sin(shT * 123 + 1) * q * 0.5); }
 }
-const camPt = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), camF = new THREE.Vector3(0, 0, 1), camU = new THREE.Vector3(0, 1, 0), camAim = new THREE.Vector3(0, 0, 1), camSoft = new THREE.Vector3(0, 0, 1); let camPull = 0, camPush = 0, camVf = 0, camAcc = 0, camSteer = 0, camAir = 0, camSlide = 0, camSlid = 0, camRoll = 0;
+const camPt = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), camF = new THREE.Vector3(0, 0, 1), camU = new THREE.Vector3(0, 1, 0), camAim = new THREE.Vector3(0, 0, 1), camSoft = new THREE.Vector3(0, 0, 1); let camPull = 0, camPush = 0, camVf = 0, camAcc = 0, camSteer = 0, camAir = 0, camSlide = 0, camSlid = 0, camRoll = 0, camHum = 0, camApex = 0;
+// the view opens up a little with speed, and clearly so above 120 km/h
+const wider = (v) => Math.min(6, v * 0.18) + Math.min(17, Math.max(0, v - 33.3) * 0.34);
 const ease = (r, dt) => 1 - Math.exp(-dt * r);
 function chaseCam0(dt) {
   car.fw(_fw); car.up(_up);
   const desiredUp = car.contacts > 0 ? _up : _d.set(0, 1, 0);
-  if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camAim.copy(_fw); camSoft.copy(_fw); camVf = car.vel.dot(_fw); camAcc = camPush = camLift = 0; camF.copy(_fw); camU.copy(_up); camPull = car.speed * 0.03; snapCam = false; }
+  if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camAim.copy(_fw); camSoft.copy(_fw); camVf = car.vel.dot(_fw); camAcc = camPush = camLift = camApex = 0; camF.copy(_fw); camU.copy(_up); camPull = car.speed * 0.03; snapCam = false; }
   camUp.lerp(desiredUp, ease(car.contacts > 0 ? 5 : 1.5, dt)).normalize();
   // the point the camera follows moves with the car's velocity and settles gently, so bumps and knocks do not reach the view
   camPt.addScaledVector(car.vel, dt); camPt.lerp(car.pos, ease(7, dt)); if (camPt.distanceToSquared(car.pos) > 1.4) camPt.sub(car.pos).setLength(1.18).add(car.pos);
@@ -1148,16 +1161,16 @@ function chaseCam0(dt) {
     if (hood) camera.position.copy(car.pos).addScaledVector(camU, roof - wy + 0.05).addScaledVector(camF, rev > 0 ? 0.75 : -0.6);
     else camera.position.copy(car.pos).addScaledVector(camU, 0.85).addScaledVector(camF, 0.3 * rev);
     camera.up.copy(camU); camera.lookAt(camLook.copy(camera.position).addScaledVector(camF, 25 * rev).addScaledVector(camU, hood ? -1.6 : -0.25));
-    camera.fov = THREE.MathUtils.lerp(camera.fov, 70 + Math.min(14, car.speed * 0.15) + (car.boost > 0 || car.nitroOn ? 5 : 0), 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix(); return;
+    camera.fov = THREE.MathUtils.lerp(camera.fov, 70 + wider(car.speed) * 0.65 + (car.boost > 0 || car.nitroOn ? 5 : 0), 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix(); return;
   }
   // the car pulls away from the camera when it accelerates and comes back to it under the brakes; knocks do not count
   { const a = dt > 0 && car.shock <= 0 && car.contacts > 0 ? Math.max(-22, Math.min(16, (vf - camVf) / Math.max(dt, 0.008))) : 0; camVf = vf; camAcc += (a - camAcc) * ease(4, dt); camPush += (Math.max(-0.95, Math.min(1.15, camAcc * (camAcc > 0 ? 0.095 : 0.05))) - camPush) * ease(3.2, dt); }
   camLift += (liftTo - camLift) * ease(liftTo > camLift ? 5 : 1.5, dt);
-  camPull += (Math.min(2.2, car.speed * 0.03) - camPull) * ease(2.5, dt); camSteer += (car.steer - camSteer) * ease(3, dt);
+  camPull += (Math.min(2.2, car.speed * 0.03) - camPull) * ease(2.5, dt); camSteer += (car.steer - camSteer) * ease(3, dt); camApex += ((car.contacts > 2 && !car.dd ? Math.max(-2, Math.min(2, car.w.dot(_up) * vf / 9.81)) : 0) - camApex) * ease(2, dt); // in a bend the view moves towards the inside, where the road goes on
   camSlid += ((car.dd ? -car.driftA : 0) - camSlid) * ease(6, dt); camSlide += (camSlid - camSlide) * ease(6, dt); _side.crossVectors(camUp, dir); // off to the outside in a slide, further back and higher in a big jump
-  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camPush - camAir * 3.2).addScaledVector(camUp, hgt + camLift + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5); camera.up.copy(camUp); if (car.bk) camera.up.addScaledVector(_side, camRoll += (car.bk.lean * 0.13 - camRoll) * ease(3.5, dt)); // the picture leans a little with the bike
-  camera.lookAt(camLook.copy(camPt).addScaledVector(camUp, 1.0).addScaledVector(dir, 4).addScaledVector(_side.crossVectors(camUp, dir), camSteer * 2.6 + camSlide * 1.4));
-  camera.fov = THREE.MathUtils.lerp(camera.fov, 60 + Math.min(20, car.speed * 0.22) + (car.boost > 0 || car.nitroOn ? 6 : 0) + (car.kick > 0 ? 4 : 0) + punch * 7 + camAir * 5, 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
+  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camPush - camAir * 3.2).addScaledVector(camUp, hgt + camLift + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5 + camApex * 0.16); camera.up.copy(camUp); if (car.bk) camera.up.addScaledVector(_side, camRoll += (car.bk.lean * 0.13 - camRoll) * ease(3.5, dt)); // the picture leans a little with the bike
+  camera.lookAt(camLook.copy(camPt).addScaledVector(camUp, 1.0).addScaledVector(dir, 4).addScaledVector(_side.crossVectors(camUp, dir), camSteer * 1.8 + camApex * 0.42 + camSlide * 1.4));
+  camera.fov = THREE.MathUtils.lerp(camera.fov, 60 + wider(car.speed) + (car.boost > 0 || car.nitroOn ? 6 : 0) + (car.kick > 0 ? 4 : 0) + punch * 7 + camAir * 5, 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
 }
 
 // ---------- effects ----------
@@ -1335,7 +1348,7 @@ setTimeout(() => { ensureModel(carSpec); Promise.resolve(loadCarModel(carSpec)).
 director.bindPhoto(canvas, () => mode === 'photo');
 // the light cars of the rivals, dressed once in the quiet of the menu, so a race starts without a pause
 async function readyRivals() { for (const c of CARS) { if (!liteReady(c) || modelReady(c)) continue; await Bot.prepare(buildCarMesh(c, { ...DEFAULT_CUSTOM })).catch(() => {}); await new Promise((r) => setTimeout(r, 120)); } }
-window.__app = app; app.fuel = fuel; app.fuelAll = () => fuel.all(true).slice(city.fuel.length); app.car = car; app.lvl = () => [carMesh, ...bots.map((b) => b.mesh)].map((m) => (m.userData.lite ? 'lite' : m.userData.level + ':' + m.position.distanceTo(camera.position).toFixed(1) + 'x' + grain().toFixed(2))); app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
+window.__app = app; app.world = world; app.fuel = fuel; app.fuelAll = () => fuel.all(true).slice(city.fuel.length); app.car = car; app.lvl = () => [carMesh, ...bots.map((b) => b.mesh)].map((m) => (m.userData.lite ? 'lite' : m.userData.level + ':' + m.position.distanceTo(camera.position).toFixed(1) + 'x' + grain().toFixed(2))); app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
 // test hooks (used by the screenshot script)
 Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; app.walk = walk; app.leave = leave; app.goWalk = goWalk; app.lift = lift; app.floor = floor; app.bring = bring; app.leaveHome = leaveHome; Object.assign(app, { chase, setDuty, net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
 renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { stillLife(); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
