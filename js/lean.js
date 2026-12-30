@@ -7,7 +7,7 @@ const G = 9.81, V3 = THREE.Vector3, clamp = (v, a, b) => Math.max(a, Math.min(b,
 // more: how far past the limit of the tyres the bars may ask. gas, front, weight: the line under power, on the front brake and with the weight forward. up, nose: steering
 // lost on the back wheel and on the front one. tuck, wheelie: share of the wind saved. crawl: walking the bike backwards (m/s)
 export const RIDE = { slow: 2.4, fast: 2.2, right: 2, damp: 0.84, more: 2.6, gas: -0.05, front: 0.12, weight: 0.05, up: 0.62, nose: 0.35, tuck: 0.1, wheelie: 0.07, crawl: 2.6 };
-export const THROW = 10; // m/s straight into something: from here on the rider flies
+export const THROW = 12; // m/s straight into something: from here on the rider flies
 const fresh = (c) => ({ lean: 0, v: 0, whl: 0, wv: 0, tuck: 0, foot: 1, vf: c.vf || 0, a: 0, hang: 0, steer: 0, u: 0, uv: 0, fwd: 0, pop: 0, nose: 0, thr: 0, brk: 0, hbk: 0, on: false, fly: 0, sq: 0, at: 0, pad: 0, auth: 1, air: 1, thud: 0, in: 0 });
 
 // the player's hands and weight, before the forces of a step. Gives the share of full lean the bike has now, which is also how hard it turns

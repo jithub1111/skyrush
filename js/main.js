@@ -21,7 +21,7 @@ import { Editor } from './editor.js';
 import { Bot } from './bots.js';
 import { collideCars } from './collide.js';
 import { planSpeeds, racingLine, LineGuide } from './raceline.js';
-import { Wheel, readRoad } from './steer.js';
+import { Wheel, readRoad, BARS } from './steer.js';
 import { Skills } from './skills.js';
 import { flight } from './air.js';
 import { Net, WEB, NetCar, pack, skin, newCode, clean, CODE } from './net.js';
@@ -353,8 +353,10 @@ function readInput(dt = 1 / 60) {
   const inp = {
     throttle: k('KeyW', 'ArrowUp') || touch.gas ? 1 : 0, brake: k('KeyS', 'ArrowDown') || touch.brake ? 1 : 0,
     steer: touch.steering ? touch.steer : (k('KeyA', 'ArrowLeft') ? 1 : 0) - (k('KeyD', 'ArrowRight') ? 1 : 0),
-    handbrake: k('Space') || !!touch.hb, nitro: k('ShiftLeft', 'ShiftRight', 'KeyN') || !!touch.nitro, yaw: (k('KeyQ') ? 1 : 0) - (k('KeyE') ? 1 : 0),
+    handbrake: k('Space') || !!touch.hb, nitro: k('ShiftLeft', 'ShiftRight', 'KeyN') || !!touch.nitro, yaw: (k('KeyQ') ? 1 : 0) - (k('KeyE') ? 1 : 0), fwd: 0,
   };
+  // on a motorcycle the rider's weight: Q back, E forward (they change gear in a manual box, then I and K or the number pad), or the left stick
+  const moto = !!carSpec.bike, my = !profile.manual; if (moto) { inp.fwd = (k('KeyI', 'Numpad8') || my && k('KeyE') || touch.lnF ? 1 : 0) - (k('KeyK', 'Numpad5', 'Numpad2') || my && k('KeyQ') || touch.lnB ? 1 : 0); if (my) inp.yaw = 0; }
   const gp = navigator.getGamepads?.()[0];
   if (gp) {
     const ax = gp.axes[0] || 0; if (Math.abs(ax) > 0.12) { inp.steer = -ax; inp.analog = true; }
@@ -362,13 +364,13 @@ function readInput(dt = 1 / 60) {
     inp.throttle = Math.max(inp.throttle, rt); inp.brake = Math.max(inp.brake, lt); if (gp.buttons[0]?.pressed || gp.buttons[5]?.pressed && !profile.manual) inp.nitro = true; // A (or RB, unless it changes gear): boost
     if (gp.buttons[5]?.pressed && !padPrev.rb) gear(1); if (gp.buttons[2]?.pressed && !padPrev.x) gear(-1);
     if (gp.buttons[1]?.pressed) inp.handbrake = true; // B: handbrake
-    const ay = gp.axes[1] || 0; if (Math.abs(ay) > 0.3 && car.contacts === 0) { inp.throttle = Math.max(0, -ay); inp.brake = Math.max(0, ay); }
+    const ay = gp.axes[1] || 0; if (moto) { if (Math.abs(ay) > 0.25) inp.fwd = -Math.sign(ay) * Math.min(1, (Math.abs(ay) - 0.25) / 0.6); } else if (Math.abs(ay) > 0.3 && car.contacts === 0) { inp.throttle = Math.max(0, -ay); inp.brake = Math.max(0, ay); }
     if (gp.buttons[3]?.pressed && !padPrev.y) respawn(); if (gp.buttons[4]?.pressed && !padPrev.lb) (chase.on ? chase.use() : startRewind());
     if (gp.buttons[9]?.pressed && !padPrev.start) pause(mode === 'race');
     padPrev = { on: gp.buttons.some((b) => b.pressed) || Math.abs(ax) > 0.12 || padPrev.on, lb: gp.buttons[4]?.pressed, rb: gp.buttons[5]?.pressed, x: gp.buttons[2]?.pressed, y: gp.buttons[3]?.pressed, start: gp.buttons[9]?.pressed };
   }
   // buttons and keys are on/off, so the wheel eases in and out. The game never steers or brakes for the player
-  if (!inp.analog) inp.steer = wheel.turn(inp.steer, car.vel.length(), car.dd !== 0, dt); else wheel.set(inp.steer);
+  if (!inp.analog) inp.steer = wheel.turn(inp.steer, car.vel.length(), car.dd !== 0, dt, ...(moto ? BARS : [])); else wheel.set(inp.steer);
   if (race && !race.done) { readRoad(car, path, race.idx, _v); if (profile.autoGas && race.count <= 0 && car.contacts > 0 && !inp.brake) inp.throttle = 1; }
   return inp;
 }
@@ -622,6 +624,7 @@ function renderTimes() { document.querySelectorAll('.times').forEach((e) => { e.
 $('sQuality').value = profile.quality; $('sUnits').value = profile.units; $('sGhost').checked = profile.ghost; $('sSound').checked = profile.sound; $('sBuzz').checked = profile.buzz !== false; $('sTags').checked = profile.tags !== false; $('sTurns').checked = profile.turns !== false; $('sFull').checked = profile.full !== false; $('sFull').onchange = (e) => { profile.full = e.target.checked; saveProfile(); };
 $('sGear').value = profile.manual ? '1' : '0'; { const f = () => document.body.classList.toggle('manual', !!profile.manual); $('sGear').onchange = (e) => { profile.manual = e.target.value === '1'; saveProfile(); f(); }; f(); }
 $('sMob').checked = profile.mob !== false; $('sMob').onchange = (e) => { profile.mob = e.target.checked; saveProfile(); };
+$('sFalls').checked = profile.falls !== false; $('sFalls').onchange = (e) => { profile.falls = e.target.checked; saveProfile(); };
 $('sTurns').onchange = (e) => { profile.turns = e.target.checked; saveProfile(); };
 $('sQuality').onchange = (e) => { profile.quality = e.target.value; saveProfile(); applyQuality(); };
 $('sUnits').onchange = (e) => { profile.units = e.target.value; saveProfile(); };
@@ -635,7 +638,7 @@ let race = null, camMode = 0, acc = 0;
 // cameras: 0 chase, 1 hood (looking over the bonnet), 2 far chase, 3 bumper
 const CAM_NAMES = ['Chase camera', 'Hood camera', 'Far chase camera', 'Bumper camera', 'Inside the car', 'Middle chase camera'], CAM_ORDER = [0, 4, 1, 5, 2, 3];
 // ---------- the view from the driver's seat ----------
-const cabin = (app.cabin = new Cabin({ scene })); const helmet = (app.helmet = new Helmet({ scene })), mirror = (app.mirror = new Mirror(renderer, city, PHONE)), mirAt = new THREE.Vector3(); let inCab = false, cabWas = false; const inHelmet = () => carSpec.bike && (camMode === 3 || camMode === 4) && !!carMesh.userData.bike;
+const cabin = (app.cabin = new Cabin({ scene })); const helmet = (app.helmet = new Helmet({ scene })), mirror = (app.mirror = new Mirror(renderer, city, PHONE)), mirAt = new THREE.Vector3(); let inCab = false, cabWas = false; const inHelmet = () => carSpec.bike && !car.thrown && (camMode === 3 || camMode === 4) && !!carMesh.userData.bike;
 const cabReady = () => camMode === 4 && !carSpec.bike && cabin.prepare(duty ? 'toro' : carSpec.id, custom().color);
 function cabInfo() { // what the gauges and the screen show
   const st = race.test ? null : race.roam ? roamStatus() : events.status(race, X), pos = !race.chase && !race.crew && bots.length ? race.place || racePosition() : 0, mph = profile.units === 'mph', b = car.bonus; return { v: Math.round(Math.abs(car.vf || 0) * (mph ? 2.237 : 3.6)), mph, rpm: Math.min(1, car.rpm), gear: car.vf < -0.5 ? 'R' : car.gear, boost: [car.boost > 0 ? 1 : car.nitro, Math.min(1, b), Math.max(0, b - 1)], map: mini, round: race.roam,
@@ -732,7 +735,7 @@ function startRace(track, opts = {}) {
   audio?.setCar(carSpec.id); audio?.setRivals([...bots, ...police.units].map((b) => ({ id: b.spec.id, car: b.car }))); if (audio) audio.music.play(++songN, 0.3);
   warmUp(); fx.clear(); probes.cur = null; $('pops').innerHTML = ''; $('msg').innerHTML = ''; $('chain').className = ''; $('split').className = ''; showroom.show(null, false);
   mode = 'race'; show('hud'); board.key = ''; $('hud').classList.toggle('solo', !nb); $('hud').classList.remove('roam', 'cruise'); $('tMap').style.display = 'none'; $('fin').className = ''; $('hud').classList.toggle('chase', !!side); $('hPos').textContent = '';
-  if (opts.run === 2) race.intro = 0; $('hint').textContent = race.test ? 'Esc: back to the builder · R: respawn' : side ? `Shift: boost · F: ${side === 'cop' ? 'road block' : 'oil'} · R: respawn · C: camera · Esc: pause` : 'Shift: boost · Z: rewind · R: respawn · C: camera · Esc: pause'; $('tRew').style.display = race.test || mp || side ? 'none' : ''; $('tUse').style.display = side ? '' : 'none';
+  if (opts.run === 2) race.intro = 0; $('hint').textContent = race.test ? 'Esc: back to the builder · R: respawn' : side ? `Shift: boost · F: ${side === 'cop' ? 'road block' : 'oil'} · R: respawn · C: camera · Esc: pause` : 'Shift: boost · Z: rewind · R: respawn · C: camera · Esc: pause'; if (carSpec.bike && !race.test && !side) $('hint').textContent = (profile.manual ? 'K / I' : 'Q / E') + ': weight back / forward · ' + $('hint').textContent; $('tRew').style.display = race.test || mp || side ? 'none' : ''; $('tUse').style.display = side ? '' : 'none';
   $('intro').innerHTML = `<span class="k">${icon(type)}${TYPES[type].name}${laps > 1 ? ` · ${laps} laps` : ''}</span><h2>${esc(ev ? ev.name : track.name)}</h2><p>${ev ? esc(track.name) + '. ' : ''}${TYPES[type].desc}</p>${nb && !mp ? (() => { const r = mainRival(), v = r && career.versus(r.name); return r && v.w + v.l ? `<p class="riv"><i style="background:${r.custom.color}"></i>${esc(r.name)}: ${rivalry(r.name).toLowerCase()}</p>` : ''; })() : ''}${race.test ? '' : goalsHtml(race.T, ev ? career.d.stars[ev.id] || 0 : 0, fmt)}`; cine(race.intro > 0); $('intro').classList.toggle('on', race.intro > 0);
   highlightGate();
 }
@@ -832,7 +835,7 @@ useLife((id) => life.find(id));
 const stroll = (app.stroll = new Stroll({ scene, camera, el: $('walk'), car, world, env, home: walk, folk, get spec() { return carSpec; }, get mesh() { return carMesh; }, cars() { const L = [car, ...bots.filter((b) => !b.gone && !b.ghost).map((b) => b.car), ...roam.streets.list, ...life.bodies()]; if (stroll.on || stroll.busy || mode === 'race') kerb.round({ x: stroll.wx, z: stroll.wz }, 14, (c) => { if (!c.off) L.push(c); }); return L; },
   fade: (on) => $('fade').classList.toggle('on', on), sound: (k) => { if (audio && profile.sound) audio.door(k); }, step: (out) => audio && profile.sound && audio.step(out), flash: (...a) => flash(...a), async person() { if (!walk.man) { flash('One moment', 1.2); await bring(profile.who); } return walk.man; },
   onout() { stroll.race = race; stroll.car0 = car.pos.clone(); car.ridden = false; document.body.classList.add('onfoot'); $('msg').innerHTML = ''; $('wHint').classList.remove('off'); show('hud'); }, onin() { car.ridden = true; roam.streets.foot = null; document.body.classList.remove('onfoot'); $('walk').classList.remove('on'); snapCam = true; } }));
-const act = () => (stroll.on ? null : life.act() || roam.act() || (!race.live && !life.duel && stroll.still > 0.4 && stroll.can ? { name: carSpec.bike ? 'GET OFF' : 'GET OUT', go: () => stroll.leaveCar() } : null));
+const act = () => (stroll.on || car.thrown ? null : life.act() || roam.act() || (!race.live && !life.duel && stroll.still > 0.4 && stroll.can ? { name: carSpec.bike ? 'GET OFF' : 'GET OUT', go: () => stroll.leaveCar() } : null));
 function onFoot(dt) { // the picture while the player walks; the car stands where it was left
   if (race !== stroll.race || car.pos.distanceToSquared(stroll.car0) > 64) { stroll.drop(); chaseCam(dt); return; } stroll.walkFrame(dt); if (!stroll.on) { chaseCam(dt); return; } roam.streets.foot = stroll.body_; fx.eye = camera.position;
 }
@@ -1036,7 +1039,7 @@ function raceStep(dt, inp) {
   // physics
   car.manual = !!profile.manual && !race.done && !race.menu; car.safe = true; flight(car, path, race.idx, dt); acc += dt; let steps = 0;
   while (acc >= DT && steps < 14) { car.step(DT, inp, world); if (race.count > 0) car.park(); acc -= DT; steps++; }
-  if (steps >= 14) acc = 0; if (race.count > 0) car.rpm = race.rev;
+  if (steps >= 14) acc = 0; offBike(dt, inp); if (race.count > 0) car.rpm = race.rev;
   if (race.done && car.speed > 2) car.vel.multiplyScalar(Math.max(0, 1 - (path.closed ? 0.12 : 0.62) * dt));
   race.idx = findIdx(race.idx); const units = police.units, all = [car, ...bots.filter((b) => !b.gone).map((b) => b.car), ...units.map((b) => b.car)];
   for (const b of units) { if (race.count > 0) { b.hold(steps, DT); continue; } b.catchUp(playerProgress() % 1e8); if (race.done) b.done = true; b.step(dt, steps, DT); }
@@ -1091,6 +1094,19 @@ function raceStep(dt, inp) {
   if (car.contacts === 0 && car.airTime > 0.35 && car.lastSample && path.track.pieces[car.lastSample.piece]?.type === 'loop' && race.msgT <= 0) flash('Too slow for the loop', 1.4, 'Hit the boost pads and carry more speed');
   // ghost recording
   race.recT += dt; if (race.recT >= 0.05) { race.recT -= 0.05; race.rec.push(+car.pos.x.toFixed(2), +car.pos.y.toFixed(2), +car.pos.z.toFixed(2), +car.q.x.toFixed(3), +car.q.y.toFixed(3), +car.q.z.toFixed(3), +car.q.w.toFixed(3)); }
+}
+// ---------- thrown off a motorcycle ----------
+// The rider tumbles (Fall in lean.js) and the bike slides on. Once they lie still, or sooner with the gas held, the picture goes dark for a moment and they sit on the bike again
+let downed = false;
+function offBike(dt, inp) {
+  if (!carSpec.bike) return; car.canFall = profile.falls !== false && race.count <= 0 && !race.done && !race.menu && !race.test; const F = car.thrown;
+  if (!F) { if (downed) { downed = false; $('fade').classList.remove('on'); } return; }
+  if (!downed) { downed = true; skills.lose(); wheel.set(0); buzz(150, 1); if (race.msgT <= 0 || !race.msgT) flash('Thrown off', 1.4, (profile.fallTips = (profile.fallTips || 0) + 1) < 4 ? 'Hold the gas to get back on sooner' : ''); saveProfile(); }
+  if (F.hard > 3.5 && F.t > (F.thud || 0.1)) { F.thud = F.t + 0.22; audio?.hit(Math.min(6, F.hard * 0.6)); buzz(30, 0.6); }
+  if (F.up == null) { if (F.t > 2.4 && F.fast < 0.8 || F.t > 4.6 || F.t > 1.3 && F.fast < 4 && inp.throttle > 0.5 || race.done) { F.up = 0; $('fade').classList.add('on'); } return; }
+  if ((F.up += dt) < 0.32) return; const s = path.samples[race.idx], near = s && !s.pipe && s.U.y > 0.6 && !s.brk && s.p.distanceTo(car.pos) < path.W * 0.75 && !(race.roam && !race.live);
+  if (near) placeAt(race.idx, 0, Math.max(-path.W / 2 + 2, Math.min(path.W / 2 - 2, _v.subVectors(car.pos, s.p).dot(s.R)))); else { car.fw(_v); const a = Math.atan2(_v.x, _v.z); car.reset(car.pos.clone().setY(car.pos.y + 0.12), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a), 0); snapCam = true; }
+  downed = false; $('fade').classList.remove('on'); syncCarMesh(carMesh, car);
 }
 function beat(dt, inp) { // a player in a police car goes wherever the chase goes: no gates, and always a way back into it
   const S = path.samples, n = S.length, i = race.idx, was = race.was ?? i, here = S[i]; race.was = i; if (path.closed) { if (was > n * 0.8 && i < n * 0.2) race.lap++; else if (was < n * 0.2 && i > n * 0.8) race.lap--; }
@@ -1211,7 +1227,7 @@ function drawHud(dt) {
   // the running order, with gaps in seconds
   if (bots.length && !race.crew && (board.t -= dt) <= 0) { board.t = 0.25; const me = playerProgress() % 1e9, sp = Math.max(14, car.speed), l = [{ n: 'You', me: 1, p: race.done ? 1e8 : me, c: duty ? '#5aa2ff' : custom().color }, ...bots.map((b) => ({ n: b.name, p: b.gone || b.busted ? -1e9 : b.done ? 1e7 - b.finishT : b.progress(), out: b.gone || b.busted, c: b.mark || b.custom.color }))].sort((a, b) => b.p - a.p), mi = l.findIndex((e) => e.me), lo = Math.max(0, Math.min(mi - 1, l.length - 3)); // phones show only the cars around the player
     $('board').innerHTML = l.map((e, i) => `<li class="${e.me ? 'me' : ''}${e.out ? ' out' : ''}${i < lo || i > lo + 2 ? ' far' : ''}" style="--c:${e.c}"><b>${i + 1}</b>${esc(e.n)}<span>${e.me || e.out ? '' : e.p > 5e6 ? 'Done' : (e.p > me ? '+' : '−') + Math.min(99, Math.abs(e.p - me) / sp).toFixed(1)}</span></li>`).join(''); }
-  airHints(); race.roam && !race.live ? roamSign(dt) : turnSign(dt);
+  airHints(dt); race.roam && !race.live ? roamSign(dt) : turnSign(dt);
   // the event's own read-out
   const st = race.test ? null : race.roam ? roamStatus() : events.status(race, X), E = $('evt'); E.classList.toggle('on', !!st && race.count <= 0); if (st) { const [l, vv, b, su] = E.children; set(l, st.label); set(vv, st.value || ''); set(su, st.sub || ''); b.firstElementChild.style.width = Math.max(0, Math.min(100, st.bar * 100)).toFixed(0) + '%'; E.classList.toggle('hot', !!st.hot); }
   // skill chain
@@ -1228,8 +1244,14 @@ const metres = (d) => (profile.units === 'mph' ? (d < 160 ? Math.round(d * 3.28 
 function roamStatus() { const Z = drifts.status() || life.status(); if (Z) return Z; if (race.live) { const r = crew.on && crew.rival(); return r ? { label: r.b.name, value: `${Math.abs(Math.round(r.g))} m`, sub: r.g > 0 ? 'ahead of you' : 'behind you', bar: 0 } : null; } const I = roam.info(), d = I.dist; return { label: I.gate ? `${I.name}: start ahead` : I.name, value: d == null ? '' : profile.units === 'mph' ? (d / 1609).toFixed(1) + ' mi' : d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m', bar: 0, sub: '' }; }
 // in the air the pedals turn the car over, so the buttons say so
 const airBtns = [['tGas', 'GAS', 'BACK<br>FLIP'], ['tBrake', 'BRAKE', 'FRONT<br>FLIP'], ['tDrift', 'HAND<br>BRAKE', 'SPIN']]; let airUi = false;
-let slideUi = 0, tipTill = 0;
-function airHints() {
+let slideUi = 0, tipTill = 0, motoUi = null, rideT = 0;
+function motoTips(dt) { // the two buttons for the rider's weight, and what they do, the first few times
+  const on = !!carSpec.bike; if (on !== motoUi) { motoUi = on; document.body.classList.toggle('moto', on); } if (!on || race.test || race.done || race.count > 0 || race.intro > 0) return;
+  if ((rideT += dt) < 6 || rideT > 1e6 || car.speed < 8 || race.msgT > 0 || car.thrown) return; rideT = 2e6; if ((profile.motoTips || 0) >= 3) return; profile.motoTips = (profile.motoTips || 0) + 1; saveProfile();
+  flash('Your weight', 3.4, PHONE ? 'WHEELIE + GAS: front wheel up. LEAN FWD + BRAKE: back wheel up' : profile.manual ? 'K + gas: wheelie. I + brake: stoppie' : 'Q + gas: wheelie. E + brake: stoppie');
+}
+function airHints(dt = 1 / 60) {
+  if (mode === 'race' && race) motoTips(dt);
   if (!car.dd) slideUi = tipTill = 0; else if (!slideUi && mode === 'race' && !race.done && car.driftT > 0.35) { slideUi = 1; if ((profile.slideTips || 0) < 4 && !race.test) { tipTill = car.driftT + 2; profile.slideTips = (profile.slideTips || 0) + 1; saveProfile(); flash('Drifting', 1.9, 'Let go of the arrows to drive straight on. Hold the handbrake to turn in harder, but not too long'); } }
   const on = mode === 'race' && !race.done && car.contacts === 0 && car.airTime > 0.16 && car.airTime + car.landT > 0.9; if (on === airUi) return; airUi = on;
   for (const [id, a, b] of airBtns) $(id).innerHTML = on ? b : a; $('touch').classList.toggle('air', on);
@@ -1263,14 +1285,14 @@ const rush = (v) => (profile.rush ?? 1) * (1 - Math.exp(-Math.max(0, v - 8) / 28
 const wider = (v) => { const calm = Math.min(6, v * 0.18) + Math.min(17, Math.max(0, v - 33.3) * 0.34); return Math.max(calm, calm + (profile.rush ?? 1) * (25 * (1 - Math.exp(-Math.max(0, v - 5) / 34)) - calm)); };
 const ease = (r, dt) => 1 - Math.exp(-dt * r);
 function chaseCam0(dt) {
-  car.fw(_fw); car.up(_up);
+  car.fw(_fw); car.up(_up); const off = car.thrown, at = off ? off.at : car.pos, going = off ? off.vel : car.vel; if (off) { _fw.copy(camDir); if (camUp.y > 0.5) _up.set(0, 1, 0); } // it stays with the rider who was thrown off, not with the bike
   const desiredUp = car.contacts > 0 ? _up : _d.set(0, 1, 0);
   if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camAim.copy(_fw); camSoft.copy(_fw); camVf = car.vel.dot(_fw); camAcc = camPush = camLift = camApex = 0; camF.copy(_fw); camU.copy(_up); camRush = rush(car.speed); camPull = Math.min(2.2, car.speed * 0.03) - camRush * 2.1; snapCam = false; }
   camUp.lerp(desiredUp, ease(car.contacts > 0 ? 5 : 1.5, dt)).normalize();
   // the point the camera follows moves with the car's velocity and settles gently, so bumps and knocks do not reach the view
-  camPt.addScaledVector(car.vel, dt); camPt.lerp(car.pos, ease(7, dt)); if (camPt.distanceToSquared(car.pos) > 1.4) camPt.sub(car.pos).setLength(1.18).add(car.pos);
-  const vf = car.vel.dot(_fw), fly = car.contacts === 0 && car.airTime > 0.12 && car.speed > 10; camAir += ((fly && (car.landT > 0.35 || car.tricking) && car.airTime + car.landT > 1.1 ? 1 : 0) - camAir) * ease(fly ? 2.6 : 4, dt);
-  _d.copy(_fw); if (fly) _d.copy(car.vel).normalize(); else if (vf > 4) _d.lerp(_v.copy(car.vel).normalize(), (car.dd ? 0.78 : 0.6) * Math.min(1, (vf - 4) / 8)).normalize();
+  camPt.addScaledVector(going, dt); camPt.lerp(at, ease(7, dt)); if (camPt.distanceToSquared(at) > 1.4) camPt.sub(at).setLength(1.18).add(at);
+  const vf = car.vel.dot(_fw), fly = !off && car.contacts === 0 && car.airTime > 0.12 && car.speed > 10; camAir += ((fly && (car.landT > 0.35 || car.tricking) && car.airTime + car.landT > 1.1 ? 1 : 0) - camAir) * ease(fly ? 2.6 : 4, dt);
+  _d.copy(_fw); if (fly) _d.copy(car.vel).normalize(); else if (vf > 4 && !off) _d.lerp(_v.copy(car.vel).normalize(), (car.dd ? 0.78 : 0.6) * Math.min(1, (vf - 4) / 8)).normalize();
   // round the car the camera swings after it with a soft delay (twice eased, so it neither starts nor stops with a jerk); up and down it follows closely, for ramps and loops
   { const w = (car.bk ? 7.5 : 6.4) * (1 - 0.3 * Math.min(1, car.shock * 3)); camAim.lerp(_d, ease(w, dt)).normalize(); camSoft.lerp(camAim, ease(w, dt)).normalize(); }
   camDir.lerp(_d, ease(car.shock > 0 ? 4.5 : 8, dt)).normalize(); const dir = _d.copy(camDir), rise = dir.dot(camUp);
@@ -1279,7 +1301,7 @@ function chaseCam0(dt) {
     if (flat > 0.3) { soft.divideScalar(flat); const far = Math.acos(Math.min(1, Math.max(-1, soft.dot(_side)))), MOST = 0.75; if (far > 0.01) soft.lerp(_side, 1 - MOST * Math.tanh(far / MOST) / far).normalize(); dir.copy(soft).multiplyScalar(Math.sqrt(1 - rise * rise)).addScaledVector(camUp, rise).normalize(); }
   }
   // reversing: the chase camera swings smoothly round to look out of the back
-  const revT = car.contacts > 0 && vf < -1.5 ? 1 : vf > -0.3 || car.contacts === 0 ? 0 : revCam;
+  const revT = off ? 0 : car.contacts > 0 && vf < -1.5 ? 1 : vf > -0.3 || car.contacts === 0 ? 0 : revCam;
   revCam += (revT - revCam) * (1 - Math.exp(-dt * 2.5));
   if (revCam > 0.001) { const th = Math.PI * (revCam * revCam * (3 - 2 * revCam)); _side.crossVectors(camUp, dir).normalize(); dir.multiplyScalar(Math.cos(th)).addScaledVector(_side, Math.sin(th)).normalize(); }
   const tallScreen = camera.aspect < 0.8, [dist, hgt] = camMode === 2 ? [13, 4.5] : camMode === 5 ? (tallScreen ? [10.8, 3.5] : [9.2, 2.9]) : carSpec.bike ? (tallScreen ? [6.2, 2.1] : [3.9 + Math.min(0.7, car.speed * 0.01), 1.4]) : tallScreen ? [8.6, 2.5] : [5.5 + Math.min(0.7, car.speed * 0.01), 1.55];
@@ -1288,7 +1310,7 @@ function chaseCam0(dt) {
   camera.near = 0.3;
   if (camMode === 4 && !carSpec.bike && revCam < 0.5 && cabReady()) { inCab = true; const wy = carSpec.model?.wheelY || 0.34, roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2; camF.copy(_fw); camU.copy(_up); cabin.frame(dt, { car, mesh: carMesh, camera, env, high: roof - wy - 0.2, info: cabInfo(), boost: car.boost > 0 || car.nitroOn, rush: rush(car.speed) }); return; }
   if (inHelmet()) { inCab = true; camF.copy(_fw); camU.copy(_up); helmet.frame(dt, { car, mesh: carMesh, camera, env, id: carSpec.id, info: cabInfo(), boost: car.boost > 0 || car.nitroOn, rush: rush(car.speed) }); return; } // out of the helmet, over the bars
-  if (camMode === 1 || camMode === 3 || camMode === 4) {
+  if (!off && (camMode === 1 || camMode === 3 || camMode === 4)) {
     camF.lerp(_fw, ease(18, dt)).normalize(); camU.lerp(_up, ease(12, dt)).normalize(); const rev = revCam > 0.5 ? -1 : 1, hood = camMode === 1 || camMode === 4;
     const roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2, wy = carSpec.model?.wheelY || 0.34;
     if (hood) camera.position.copy(car.pos).addScaledVector(camU, roof - wy + 0.05).addScaledVector(camF, rev > 0 ? 0.75 : -0.6);

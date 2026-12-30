@@ -1,6 +1,6 @@
 // The rider of a motorcycle: racing leathers and a full-face helmet of our own (tools/rider, on a body from Microsoft Rocketbox, MIT licence).
 // Nothing here is recorded: the hips sit on the seat, the back leans as the bike asks, and arms and legs are led to the grips and pegs of whichever bike it is.
-import * as THREE from 'three'; import { raw, picture } from './body.js';
+import * as THREE from 'three'; import { raw, picture } from './body.js'; import { BODY } from './lean.js';
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion; let D = null, job = null;
 export const riderReady = () => !!D, riderParts = () => D;
 export function loadRider() {
@@ -39,11 +39,15 @@ export class Rider {
   fk(i) { const p = D.par[i]; if (p < 0) return; _q.copy(this.d[p]); this.p[i].copy(D.at[i]).sub(D.at[p]).applyQuaternion(_q).add(this.p[p]); } // d: how far a bone is turned away from its rest, in the bike's own axes
   pose(b, dt = 0.016) {
     const S = this.S, T = S.at, I = D.ix, d = this.d, p = this.p, P = this.P ||= {}; this.t += dt; const hang = b.hang || 0, up = Math.max(0, b.whl) * 0.55 + (b.brake ? 0.10 : 0); P.b = (P.b || 0) + (up - (P.b || 0)) * Math.min(1, dt * 6);
-    const A = mix(S.sit, S.tuck, b.tuck) - P.b + Math.sin(this.t * 1.7) * 0.008, roll = -0.20 * hang; // forward, and into the bend
+    const fwd = b.fwd || 0, bk = Math.max(0, -fwd), whl = Math.max(0, b.whl), nose = Math.max(0, -b.whl), fly = b.fly || 0, sq = b.sq || 0, pad = b.pad || 0; // weight back or forward, wheelie, stoppie, in the air, landing, walking backwards
+    let A = mix(S.sit, S.tuck, b.tuck) - P.b - bk * (0.16 + 0.30 * S.sit) + Math.max(0, fwd) * ((1 - b.tuck) * 0.3 + b.tuck * 0.2 * S.sit) - nose * 0.35 + (fly * 0.12 + sq * 0.22) * (1 - whl) + Math.sin(this.t * 1.7) * 0.008; const roll = -0.30 * hang; // forward, and into the bend
     // hips: on the seat, moved to the inside of a bend, further back when tucked in
-    const hip = _g.set(T.seat[0] + 0.085 * hang, T.seat[1] + 0.085 - 0.012 * Math.abs(hang), T.seat[2] - 0.09 * b.tuck * S.tuck + 0.01); p[I.root].copy(hip); p[I.Pelvis].copy(hip);
-    const set = (n, a, r, y = 0) => d[I[n]].setFromAxisAngle(Z, r).multiply(_r.setFromAxisAngle(X, a)).multiply(_s.setFromAxisAngle(Y, y)); set('root', A * 0.55, roll * 0.4, 0.12 * hang); d[I.Pelvis].copy(d[I.root]); this.fk(I.Spine); set('Spine', A * 0.78, roll * 0.6); this.fk(I.Spine1); set('Spine1', A * 0.98, roll * 0.85); this.fk(I.Spine2); set('Spine2', A * 1.12, roll); this.fk(I.Neck);
-    const hr = Math.max(-0.5, Math.min(0.5, b.lean * 0.42)), hy = 0.30 * hang, hp = 0.10 + 0.16 * b.tuck - Math.max(0, b.whl) * 0.2; set('Neck', mix(A, hp, 0.62), mix(roll, hr, 0.5), hy * 0.4); this.fk(I.Head); set('Head', hp, hr, hy); // the head stays level and looks into the bend
+    const hip = _g.set(T.seat[0] + 0.125 * hang, T.seat[1] + 0.085 - 0.02 * Math.abs(hang) + 0.14 * fly - 0.035 * sq + 0.03 * nose, T.seat[2] - 0.09 * b.tuck * S.tuck - 0.07 * bk - 0.12 * nose - 0.05 * fly + 0.01); p[I.root].copy(hip); p[I.Pelvis].copy(hip);
+    const set = (n, a, r, y = 0) => d[I[n]].setFromAxisAngle(Z, r).multiply(_r.setFromAxisAngle(X, a)).multiply(_s.setFromAxisAngle(Y, y));
+    const trunk = () => { set('root', A * 0.55, roll * 0.4, 0.12 * hang); d[I.Pelvis].copy(d[I.root]); this.fk(I.Spine); set('Spine', A * 0.78, roll * 0.6); this.fk(I.Spine1); set('Spine1', A * 0.98, roll * 0.85); this.fk(I.Spine2); set('Spine2', A * 1.12, roll); }; trunk();
+    // the arms are only so long: a rider who leans back too far for them is held by the bars
+    for (let n = 0; n < 9; n++) { let far = 0; for (const s of ['L_', 'R_']) { const sg = s === 'L_' ? 1 : -1; this.fk(I[s + 'Clavicle']); set(s + 'Clavicle', A * 1.12 + 0.10, roll, sg * -0.16); this.fk(I[s + 'UpperArm']); far = Math.max(far, p[I[s + 'UpperArm']].distanceTo(_a.set(T.grip[0] * sg, T.grip[1] + 0.03, T.grip[2] - 0.07))); } if (far < 0.545) break; A += 0.07; trunk(); } this.fk(I.Neck);
+    const hr = Math.max(-0.5, Math.min(0.5, b.lean * 0.42)), hy = 0.38 * hang + 1.0 * pad, hp = 0.10 + 0.16 * b.tuck - whl * 0.2 + nose * 0.3; set('Neck', mix(A, hp, 0.62), mix(roll, hr, 0.5), hy * 0.4); this.fk(I.Head); set('Head', hp, hr, hy); // the head stays level and looks into the bend
     for (const s of ['L_', 'R_']) {
       const sg = s === 'L_' ? 1 : -1, C = I[s + 'Clavicle'], U = I[s + 'UpperArm'], F = I[s + 'Forearm'], H = I[s + 'Hand']; this.fk(C); set(s + 'Clavicle', A * 1.12 + 0.10, roll, sg * -0.16); this.fk(U); if (b.eyes) p[U].set(sg * 0.20 + 0.07 * hang, T.grip[1] + 0.24, T.grip[2] - 0.45); // out of the helmet only the arms are drawn, from just behind the eye
       // the hand closes round the grip: index finger inwards, wrist behind and a little above it
@@ -52,13 +56,25 @@ export class Rider {
       this.limb(U, F, H, wrist, _c.set(sg * 0.80, -0.62 - 0.15 * b.tuck, -0.30), _d.set(0, 0, -1), h1, 0.55); p[H].copy(wrist);
     }
     for (const s of ['L_', 'R_']) {
-      const sg = s === 'L_' ? 1 : -1, H = I[s + 'Thigh'], K = I[s + 'Calf'], F = I[s + 'Foot'], O = I[s + 'Toe0']; this.fk0(H, I.root); const inn = Math.max(0, sg * hang), down = s === 'L_' ? b.foot || 0 : 0, low = T.peg[2] > 0; // feet forward on a cruiser
-      const ank = _a.set(sg * T.peg[0] * 1.0 + sg * 0.012, T.peg[1] + (low ? 0.125 : 0.085), T.peg[2] - (low ? 0.05 : 0.115)); if (down > 0.001) ank.lerp(_b.set(0.33, 0.115 + Math.max(0, 0) , T.peg[2] + (low ? -0.12 : 0.10)), down);
+      const sg = s === 'L_' ? 1 : -1, H = I[s + 'Thigh'], K = I[s + 'Calf'], F = I[s + 'Foot'], O = I[s + 'Toe0']; this.fk0(H, I.root); const inn = Math.max(0, sg * hang), out = S.leg ? Math.max(0, Math.min(1, (sg * b.lean - 0.3) * 4)) * (1 - fly) * (b.slow || 0) : 0, down = Math.max(s === 'L_' ? b.foot || 0 : 0, pad, out), low = T.peg[2] > 0; // feet forward on a cruiser
+      const ank = _a.set(sg * T.peg[0] * 1.0 + sg * 0.012, T.peg[1] + (low ? 0.125 : 0.085), T.peg[2] - (low ? 0.05 : 0.115)); if (down > 0.001) ank.lerp(_b.set(sg * (0.33 + 0.12 * out), 0.115 + 0.12 * out + pad * 0.05 * Math.max(0, Math.cos(this.t * 5 + sg * 1.57)), T.peg[2] + (low ? -0.12 : 0.10) + 0.38 * out + pad * 0.13 * Math.sin(this.t * 5 + sg * 1.57)), down); // on the ground, walking the bike back, or out in front in a slow bend
       set(s + 'Foot', mix(low ? -0.12 : 0.36, 0.04, down), 0, sg * mix(0.10 + inn * 0.25, 0.2, down)); d[O].copy(d[F]);
-      this.limb(H, K, F, ank, _c.set(sg * mix(0.24 + 0.62 * inn, 0.5, down), 0.55, 1), Z, null, 0); p[F].copy(ank); this.fk(O);
+      this.limb(H, K, F, ank, _c.set(sg * mix(0.24 + 0.75 * inn, 0.5, down), 0.55, 1), Z, null, 0); p[F].copy(ank); this.fk(O);
     }
     const B = this.bones; for (let i = 0; i < B.length; i++) { B[i].position.copy(p[i]); B[i].quaternion.copy(d[i]).multiply(D.rq[i]); }
   }
+  // thrown off: the body is where sixteen joints are (Fall in lean.js). The hips and the chest are turned by the joints around them, arms and legs follow their own
+  flop(P) {
+    const d = this.d, p = this.p, I = D.ix, o = this.root.position.copy(P[0]); o.y -= 0.9; const at = (i, v) => v.copy(P[i]).sub(o), L = (i) => _a.fromArray(BODY[i]).clone(), box = (out, x, y, X0, Y0) => out.setFromRotationMatrix(frame(_m1, y, x).multiply(frame(_m2, Y0, X0).transpose()));
+    const v = (this.v ||= P.map(() => new V3())); P.forEach((_, i) => at(i, v[i])); const sub = (a, b) => a.clone().sub(b).normalize();
+    const hipQ = box(new Q4(), sub(v[10], v[13]), sub(v[1], v[0]), X, sub(L(1), L(0))), top = box(new Q4(), sub(v[4], v[7]), sub(v[2], v[0]), X, sub(L(2), L(0)));
+    p[I.root].copy(v[0]); p[I.Pelvis].copy(v[0]); d[I.root].copy(hipQ); d[I.Pelvis].copy(hipQ); ['Spine', 'Spine1', 'Spine2'].forEach((n, k) => { this.fk(I[n]); d[I[n]].copy(hipQ).slerp(top, (k + 1) / 3); });
+    this.fk(I.Neck); const head = (q) => { const r = sub(L(3), L(2)).applyQuaternion(top), t = sub(v[3], v[2]); return q.setFromUnitVectors(r, t).multiply(top); }; head(d[I.Neck]); this.fk(I.Head); d[I.Head].copy(d[I.Neck]);
+    for (const [s, k] of [['L_', 4], ['R_', 7]]) { const C = I[s + 'Clavicle'], U = I[s + 'UpperArm'], F = I[s + 'Forearm'], H = I[s + 'Hand']; this.fk(C); d[C].copy(top); this.fk(U); this.bend(U, F, v[k], v[k + 1], top); this.fk(F); this.bend(F, H, v[k + 1], v[k + 2], d[U]); this.fk(H); d[H].copy(d[F]); }
+    for (const [s, k] of [['L_', 10], ['R_', 13]]) { const T = I[s + 'Thigh'], C = I[s + 'Calf'], F = I[s + 'Foot'], O = I[s + 'Toe0']; this.fk0(T, I.root); this.bend(T, C, v[k], v[k + 1], hipQ); this.fk(C); this.bend(C, F, v[k + 1], v[k + 2], d[T]); this.fk(F); d[F].copy(d[C]); this.fk(O); d[O].copy(d[F]); }
+    const B = this.bones; for (let i = 0; i < B.length; i++) { B[i].position.copy(p[i]); B[i].quaternion.copy(d[i]).multiply(D.rq[i]); }
+  }
+  bend(a, b, from, to, base) { const r = _a.subVectors(D.at[b], D.at[a]).normalize().applyQuaternion(base), t = _b.subVectors(to, from).normalize(); this.d[a].copy(_q.setFromUnitVectors(r, t)).multiply(base); } // base: how the part before it is turned
   fk0(i, j) { this.p[i].copy(D.at[i]).sub(D.at[j]).applyQuaternion(this.d[j]).add(this.p[j]); }
   // two bones and a goal: a -> b -> c, the middle joint keeps to the side of pole. f0: which way that side was at rest
   limb(A, B, C, goal, pole, f0, hand, share) {

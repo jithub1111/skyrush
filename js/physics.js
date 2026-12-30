@@ -306,7 +306,7 @@ export class Car {
   }
   // A rider who has been thrown off leaves the bike to slide along on its side. Whoever wrecks a rival sees its rider fly too
   saddle(dt, inp, world) {
-    const k = this.knock; this.knock = null; if (!this.thrown) { if (this.wrecked && !this.pro) this.thrown = new Fall(this, this.vel); else if (k && this.pro && this.canFall) this.throwOff(k.v, k.n); } else if (!this.pro && !this.wrecked) this.thrown = null;
+    const k = this.knock; this.knock = null; if (this.thrown?.film) this.thrown = null; /* left over from the replay */ if (!this.thrown) { if (this.wrecked && !this.pro) this.thrown = new Fall(this, this.vel); else if (k && this.pro && this.canFall) this.throwOff(k.v, k.n); } else if (!this.pro && !this.wrecked) this.thrown = null;
     if (!this.thrown) return inp; this.thrown.step(dt, world); this.dd = this.drift = this.spun = 0; return { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false, yaw: 0, fwd: 0 };
   }
   throwOff(v, n) { this.thrown = new Fall(this, v, n); this.falls = (this.falls || 0) + 1; const s = Math.sign(this.bk.lean) || (Math.random() < 0.5 ? 1 : -1); this.bk.side = s; this.bk.on = false; this.boost = this.kick = this.charge = 0; this.w.addScaledVector(this.up(_t1), s * (1.5 + Math.random() * 2.5)); }

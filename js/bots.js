@@ -1,7 +1,7 @@
 // AI rivals: each bot drives its own physics car along the track's sample line.
 // Steering: pure pursuit on a point ahead of the car. Speed: looks ahead for the tightest bend and brakes
 // to the speed its banking and grip allow. In the air it levels the car like a player would.
-import { flight } from './air.js';
+import { flight } from './air.js'; import { unseat } from './bike.js';
 import * as THREE from 'three';
 import { Car, WET } from './physics.js';
 import { racingLine, planSpeeds } from './raceline.js';
@@ -35,9 +35,9 @@ export class Bot {
     if (Bot.wait && this.mesh.userData.shared) await Bot.wait();
     if (!this.mesh.parent) return;
     const next = buildCarMesh(this.spec, this.custom); await Bot.prepare?.(next); if (!this.mesh.parent) return;
-    this.scene.remove(this.mesh); this.mesh = next; this.scene.add(this.mesh); this.onMesh?.(this.mesh); syncCarMesh(this.mesh, this.car);
+    unseat(this.mesh); this.scene.remove(this.mesh); this.mesh = next; this.scene.add(this.mesh); this.onMesh?.(this.mesh); syncCarMesh(this.mesh, this.car);
   }
-  dispose() { this.scene.remove(this.mesh); if (this.tag) { this.scene.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); } }
+  dispose() { unseat(this.mesh); this.scene.remove(this.mesh); if (this.tag) { this.scene.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); } }
   addTag() { this.tag = nameTag(this.name, this.custom.color); this.scene.add(this.tag); }
   place(idx, lat, speed = 0) {
     const S = this.path.samples, s = S[Math.max(0, Math.min(S.length - 1, idx))];
