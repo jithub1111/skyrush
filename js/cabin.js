@@ -155,7 +155,7 @@ export class Cabin {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ uniforms: { map: { value: t }, k: { value: 1 } }, transparent: true, depthWrite: false, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; vec4 m = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * m; float d = -m.z; gl_Position.z = -d + 0.02 * (d - 0.035); }', fragmentShader: 'uniform sampler2D map; uniform float k; varying vec2 vUv; void main() { vec4 c = texture2D(map, vUv); gl_FragColor = vec4(c.rgb * k, c.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); m.frustumCulled = false; m.renderOrder = -59; m.name = 'Cabin'; return { c, g: c.getContext('2d'), t, mesh: m }; }
   hide() { this.g.visible = this.on = false; }
   // places the cabin on the car and the camera on the driver's eyes
-  frame(dt, { car, mesh, camera, env, id, high, info, boost }) {
+  frame(dt, { car, mesh, camera, env, id, high, info, boost, rush }) {
     this.on = this.g.visible = true; const q = mesh.quaternion, K = this.K, S = this.look, c = Math.cos, tall = camera.aspect < 0.8, k = (r) => 1 - Math.exp(-dt * r);
     this.g.position.copy(mesh.position).addScaledVector(_a.set(0, 1, 0).applyQuaternion(q), high + K.y).addScaledVector(_a.set(0, 0, 1).applyQuaternion(q), -0.15); this.g.quaternion.copy(q);
     // the head: pushed about by the car, looking into the bend and along the way of a slide
@@ -163,7 +163,7 @@ export class Cabin {
     const slide = car.dd ? car.driftA : 0; S.yaw += (clamp(car.steer * 0.13 + slide * 0.62, -0.75, 0.75) - S.yaw) * k(5.5); S.roll += (S.ax * 0.0022 - S.roll) * k(6); this.t += dt * (4 + car.speed * 0.5); const sh = Math.min(1, car.speed / 70) * (car.contacts > 0 ? 1 : 0.2), hx = -S.ax * 0.0022, hy = Math.sin(this.t * 3.1) * 0.0011 * sh + Math.sin(this.t * 1.7) * 0.0009 * sh, hz = -S.az * 0.0026;
     _e.set(EYE + hx, hy, hz + (tall ? -0.04 : 0)); this.u.uEye.value.copy(_e); camera.position.copy(_e).applyQuaternion(q).add(this.g.position); camera.up.set(Math.sin(S.roll), Math.cos(S.roll), 0).applyQuaternion(q);
     const pitch = (tall ? -0.25 : -0.125) - S.az * 0.0012, y = S.yaw * (tall ? 0.8 : 1) - (tall ? 0 : 0.03); camera.lookAt(_a.set(_e.x + Math.sin(y) * c(pitch) * 9, _e.y + Math.sin(pitch) * 9, _e.z + c(y) * c(pitch) * 9).applyQuaternion(q).add(this.g.position));
-    camera.near = 0.3; const fov = (tall ? 84 : 66) + Math.min(7, car.speed * 0.08) + (boost ? 3 : 0); camera.fov += (fov - camera.fov) * k(4); if (Math.abs(camera.fov - fov) > 25) camera.fov = fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    camera.near = 0.3; const fov = (tall ? 84 : 66) + Math.min(7, car.speed * 0.08) + (rush || 0) * 6 + (boost ? 3 : 0); camera.fov += (fov - camera.fov) * k(4); if (Math.abs(camera.fov - fov) > 25) camera.fov = fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     // the wheel follows the front wheels, and turns against the slide as a driver would
     const want = -clamp(car.steer * 1.55 + slide * 2.1, -2.6, 2.6); this.turn += (want - this.turn) * k(14); this.parts.wheel.rotation.z = this.turn; this.arms.pose(this.turn, S, this.K, dt); this.g.updateMatrixWorld(true);
     this.parts.wheel.material.uniforms.uCar.value.multiplyMatrices(this.col.matrix, this.parts.wheel.matrix);
