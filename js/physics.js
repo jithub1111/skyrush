@@ -106,7 +106,7 @@ export class Car {
       const front = sz > 0;
       this.wheels.push({
         local: new V3(sx * spec.track / 2, spec.anchorY, sz * spec.wheelbase / 2 + (front ? 0 : 0)),
-        slide: 0, whirl: 0, ground: 0, front, driven: spec.drive === 'awd' || (spec.drive === 'rwd' ? !front : front),
+        slide: 0, whirl: 0, ground: undefined /* a number in GROUND once the car drives; see groundAt in main.js for cars that are only shown */, front, driven: spec.drive === 'awd' || (spec.drive === 'rwd' ? !front : front),
         r: spec.wheelR, rest, k, c, x: 0, contact: false, spin: 0, len: rest, n: new V3(0, 1, 0),
       });
     }
@@ -120,7 +120,7 @@ export class Car {
   reset(p, q, speed = 0) {
     this.pos.copy(p); this.q.copy(q); this.p0.copy(p); this.q0.copy(q); this.w.set(0, 0, 0);
     this.vel.set(0, 0, 1).applyQuaternion(q).multiplyScalar(speed); this.prevVel.copy(this.vel);
-    for (const w of this.wheels) { w.x = 0; w.contact = false; w.len = w.rest; w.whirl = 0; w.ground = 0; } this.tail = this.loose = this.looseT = this.nose = this.whirl = this.cut = this.caster = 0; this.gripNow = 1;
+    for (const w of this.wheels) { w.x = 0; w.contact = false; w.len = w.rest; w.whirl = 0; w.ground = undefined; } this.tail = this.loose = this.looseT = this.nose = this.whirl = this.cut = this.caster = 0; this.gripNow = 1;
     this.boost = 0; this.airTime = 0; this.drift = 0; this.dd = 0; this.driftT = 0; this.push = 0; this.kick = 0; this.charge = 0; this.burst = 0; this.hb = 0; this.spun = 0; this.brk = 0; this.hit = null; this.load = G; this.shock = 0; this.pitchR = 0; this.gear = 1 + Math.max(0, GEARS.findIndex((g) => speed < g * 0.9)); this.nitro = Math.max(this.nitro, 0.5);
     if (this.spec.bike) { this.bk = null; lean(this, 0); }
   }
@@ -159,7 +159,7 @@ export class Car {
       const dir = _dir.copy(up).negate(), maxT = w.rest + w.r;
       if (world.raycast(A, dir, maxT, _hit)) {
         if (_hit.s) w.ground = 0; else if ((this.tick + wi) % 6 === 0) w.ground = world.ground?.(A.x, A.y, A.z) || 0;
-        const soil = GROUND[w.ground]; if (soil.rough) _hit.t += soil.rough * Math.min(1, speed / 8) * (Math.sin(A.x * 2.1 + A.z * 1.3) + Math.sin(A.x * 0.7 - A.z * 2.9)) * 0.5;
+        const soil = GROUND[w.ground || 0]; if (soil.rough) _hit.t += soil.rough * Math.min(1, speed / 8) * (Math.sin(A.x * 2.1 + A.z * 1.3) + Math.sin(A.x * 0.7 - A.z * 2.9)) * 0.5;
         const x = maxT - _hit.t;
         const n = _hit.n, r = _r.subVectors(A, this.pos), vC = _v.crossVectors(this.w, r).add(this.vel);
         const xdot = Math.max(-6, Math.min(6, -vC.dot(n))); // from the real closing speed, so joints between road pieces do not kick the damper

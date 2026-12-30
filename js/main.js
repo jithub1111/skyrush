@@ -40,6 +40,7 @@ import { Director, INTRO } from './director.js';
 import { Career, allEvents, targets, medal, pace } from './career.js';
 import * as events from './events.js';
 import { TYPES, icon, renderCareer, renderTracks, renderParts, renderResults, badge, goalsHtml, goalText, fitted, rating, pic } from './ui.js';
+import * as CITYMATS from './citymats.js';
 import { Effects, Streaks } from './effects.js';
 import { Rings } from './rings.js';
 import { Takedowns } from './takedown.js';
@@ -96,14 +97,28 @@ const env = new Environment(scene, renderer);
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
 for (const t of [composer.renderTarget1, composer.renderTarget2]) t.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
 composer.addPass(new RenderPass(scene, camera));
-const wetPass = new WetPass(camera); composer.addPass(wetPass);
+const wetPass = new WetPass(camera); composer.addPass(wetPass); wetPass.sun = env;
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.16, 0.66, 1.0); composer.addPass(bloom);
 { const m = bloom.materialHighPassFilter; m.fragmentShader = m.fragmentShader.replace('varying vec2 vUv;', 'varying vec2 vUv; ' + SOUND).replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = vec4(sound(texture2D( tDiffuse, vUv ).rgb), 1.0);'); }
+// Motion blur: every dot is smeared along the way it really went since the last picture, worked out from its depth and from where the camera was. Cars have
+// their own movement, so the one you follow stays sharp while the road streaks past. mA: from a dot of the screen to where it was; mB, mC: the same for what lies in the box of a car.
+const MOB = PHONE ? 3 : 5, still = {
+  m4: () => new THREE.Matrix4(), was: null, at: new THREE.Vector3(), look: new THREE.Vector3(), cars: new WeakMap(),
+  step(cam, dt, on, list) { // just before the picture is drawn
+    const u = finalPass.uniforms, a = (_mA.copy(cam.matrixWorld)), look = _mv.set(0, 0, -1).transformDirection(a), ok = on && this.was && dt > 0.001 && this.at.distanceToSquared(cam.position) < 150 && look.dot(this.look) > 0.9; let n = 0;
+    _mB.multiplyMatrices(a, cam.projectionMatrixInverse); // from the screen to the world
+    if (ok) { u.mA.value.multiplyMatrices(this.was, _mB); u.mob.value = Math.min(1.6, (1 / 130) / dt); u.mZ.value.set(cam.projectionMatrix.elements[14], cam.projectionMatrix.elements[10]); } else u.mob.value = 0;
+    for (const [m, L] of on ? list : []) { if (!m) continue; m.updateMatrixWorld(); let w = this.cars.get(m); if (!w) this.cars.set(m, (w = { m: this.m4(), t: -1 }));
+      if (ok && n < MOB && m.position.distanceToSquared(cam.position) < 8000) { _mC.copy(m.matrixWorld).invert().multiply(_mB); u.mB.value[n].copy(_mC); u.mC.value[n].multiplyMatrices(this.was, w.t === this.tick ? w.m : m.matrixWorld).multiply(_mC); u.mS.value[n].set(L.w / 2 + 0.2, L.l / 2 + 0.25, L.g + 0.05); n++; } w.m.copy(m.matrixWorld); w.t = this.tick + 1; }
+    u.mN.value = n; this.tick++; this.at.copy(cam.position); this.look.copy(look); (this.was ||= this.m4()).multiplyMatrices(cam.projectionMatrix, _mD.copy(a).invert()); if (!on) this.was = null;
+  }, tick: 0 }, _mA = new THREE.Matrix4(), _mB = new THREE.Matrix4(), _mC = new THREE.Matrix4(), _mD = new THREE.Matrix4(), _mv = new THREE.Vector3();
 // final pass: speed blur towards the edges, filmic tone curve, colour grade, vignette and a little film grain
 const finalPass = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, exposure: { value: 1 }, blur: { value: 0 }, time: { value: 0 }, aspect: { value: 1 }, sat: { value: 1.14 }, con: { value: 0.22 }, wetLens: { value: 0 }, lift: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) }, sunP: { value: new THREE.Vector3() }, px: { value: new THREE.Vector2() } },
+  uniforms: { tDiffuse: { value: null }, exposure: { value: 1 }, blur: { value: 0 }, time: { value: 0 }, aspect: { value: 1 }, sat: { value: 1.14 }, con: { value: 0.22 }, wetLens: { value: 0 }, lift: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) }, sunP: { value: new THREE.Vector3() }, tDepth: { value: null }, mob: { value: 0 }, mZ: { value: new THREE.Vector2() }, mN: { value: 0 }, mA: { value: still.m4() }, mB: { value: Array.from({ length: MOB }, still.m4) }, mC: { value: Array.from({ length: MOB }, still.m4) }, mS: { value: Array.from({ length: MOB }, () => new THREE.Vector3()) }, px: { value: new THREE.Vector2() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float con, exposure, blur, time, aspect, sat; uniform float wetLens; uniform vec3 lift, gain, sunP; uniform vec2 px; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float con, exposure, blur, time, aspect, sat; uniform float wetLens; uniform vec3 lift, gain, sunP; uniform vec2 px; varying vec2 vUv; uniform sampler2D tDepth; uniform float mob; uniform vec2 mZ; uniform int mN; uniform mat4 mA, mB[${MOB}], mC[${MOB}]; uniform vec3 mS[${MOB}];
+    vec2 went(float z) { vec4 s = vec4(vec3(vUv, z) * 2.0 - 1.0, 1.0), q = mA * s; for (int i = 0; i < ${MOB}; i++) { if (i >= mN) break; vec4 b = mB[i] * s; vec3 o = b.xyz / b.w; if (abs(o.x) < mS[i].x && abs(o.z) < mS[i].y && o.y > mS[i].z && o.y < 2.1) { q = mC[i] * s; break; } }
+      if (q.w <= 0.0) return vec2(0.0); vec2 v = (vUv - (q.xy / q.w * 0.5 + 0.5)) * mob; float l = length(v * vec2(aspect, 1.0)); return v * min(1.0, 0.045 / max(l, 1e-5)); }
     vec3 aces(vec3 c) { c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c; c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
       return clamp(mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c, 0.0, 1.0); }
     float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -111,8 +126,10 @@ const finalPass = new ShaderPass({
       vec2 uv = vUv; float dr = 0.0; if (wetLens > 0.01) { vec2 q = vUv * vec2(11.0 * aspect, 11.0); q.y += time * 0.05; vec2 i = floor(q), f = fract(q) - 0.5; float a = h(i + 3.1), b = h(i + 17.7), life = fract(time * 0.23 + a * 7.0); f -= (vec2(a, b) - 0.5) * 0.5; float R = (0.05 + 0.08 * b) * step(0.74, h(i + 41.0)) * smoothstep(1.0, 0.75, life) * smoothstep(0.0, 0.03, life), l = length(f * vec2(1.0, 0.85)); // drops on the camera glass, kept to the edges
         if (l < R) { float m = wetLens * smoothstep(0.38, 0.62, r); float e = smoothstep(R, R * 0.35, l); dr = m * e; uv = vUv - f / R * e * 0.022 * m; } }
       vec3 c = mix(texture2D(tDiffuse, vUv).rgb, texture2D(tDiffuse, uv).rgb, 0.6 * step(0.01, dr)); float ca = r * r * 0.0022; c.r = mix(c.r, texture2D(tDiffuse, uv - d * ca * 2.0).r, step(dr, 0.01)); c.b = mix(c.b, texture2D(tDiffuse, uv + d * ca * 2.0).b, step(dr, 0.01));
+      float mv = 0.0; if (mob > 0.0 && dr < 0.01) { float z = texture2D(tDepth, vUv).r; vec2 v = went(z); mv = length(v / px) * 0.75; // in dots
+        if (mv > 1.2) { float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), w = 1.0, far = mZ.x / (z * 2.0 - 1.0 + mZ.y); for (int i = 0; i < ${PHONE ? 5 : 8}; i++) { vec2 u = vUv + v * ((float(i) + j) / ${PHONE ? '5.0' : '8.0'} - 0.5); float zs = mZ.x / (texture2D(tDepth, u).r * 2.0 - 1.0 + mZ.y), a = smoothstep(0.72, 0.9, zs / far); c += min(texture2D(tDiffuse, u).rgb, vec3(6.0)) * a; w += a; } c /= w; } } // what stands in front does not smear over what lies behind
       if (k > 0.002 && dr < 0.01) { float j = h(gl_FragCoord.xy + time) - 0.5, w = 1.0; for (int i = 1; i < 8; i++) { vec2 u = vUv - d * k * (float(i) + j) / 7.0; c += min(texture2D(tDiffuse, u).rgb, vec3(2.2)); w += 1.0; } c /= w; }
-      if (k <= 0.004 && dr < 0.01) { vec3 bl = texture2D(tDiffuse, vUv + px).rgb + texture2D(tDiffuse, vUv - px).rgb + texture2D(tDiffuse, vUv + vec2(px.x, -px.y)).rgb + texture2D(tDiffuse, vUv + vec2(-px.x, px.y)).rgb; vec3 lo = min(c, 4.0 - 0.0 * c); c = max(c + clamp((lo - min(bl * 0.25, vec3(4.0))) * 0.45, -0.25 * c, 0.25 * c + 0.01), 0.0); } // crisper detail
+      if (k <= 0.004 && mv < 1.5 && dr < 0.01) { vec3 bl = texture2D(tDiffuse, vUv + px).rgb + texture2D(tDiffuse, vUv - px).rgb + texture2D(tDiffuse, vUv + vec2(px.x, -px.y)).rgb + texture2D(tDiffuse, vUv + vec2(-px.x, px.y)).rgb; vec3 lo = min(c, 4.0 - 0.0 * c); c = max(c + clamp((lo - min(bl * 0.25, vec3(4.0))) * 0.45, -0.25 * c, 0.25 * c + 0.01), 0.0); } // crisper detail
       if (sunP.z > 0.01) { vec2 sd = (sunP.xy - vUv); float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); vec3 sh = vec3(0.0); float w = 1.0; for (int i = 0; i < 16; i++) { vec2 u = vUv + sd * (float(i) + j) / 16.0; if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) sh += clamp(texture2D(tDiffuse, u).rgb - 1.5, 0.0, 3.0) * w; w *= 0.93; }
         c += sh / 16.0 * sunP.z * exp(-length(sd * vec2(aspect, 1.0)) * 1.4); } // light shafts from a low sun
       c = aces(c * exposure * 1.55); c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(0.41666)) - 0.055, step(0.0031308, c));
@@ -120,7 +137,7 @@ const finalPass = new ShaderPass({
       c = c * gain + lift * (1.0 - l) + mix(vec3(-0.008, 0.001, 0.010), vec3(0.010, 0.003, -0.008), l); c *= mix(0.80, 1.0, smoothstep(0.98, 0.35, r)); c += (h(gl_FragCoord.xy + fract(time) * 91.0) - 0.5) * 0.014;
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); }`,
 });
-composer.addPass(finalPass);
+composer.addPass(finalPass); finalPass.uniforms.tDepth.value = composer.renderTarget2.depthTexture;
 { const draw = composer.render; composer.render = function (dt) { this.writeBuffer = this.renderTarget1; this.readBuffer = this.renderTarget2; draw.call(this, dt); }; } // the world always goes into the second picture, see smooth()
 if (!profile.look3) { profile.look3 = 1; if (matchMedia('(pointer:coarse)').matches) profile.res = profile.resTop = 1; } // the game got lighter: every phone starts sharp again
 if (!profile.look4) { profile.look4 = 1; for (const l of [profile.look, ...Object.values(profile.looks || {})]) if (l && (l.floor2 === 'bianco' || l.floor2 === 'oak')) l.floor2 = l.floor2 === 'oak' ? 'planks' : 'parquet'; } // the rooms upstairs got wooden floors
@@ -128,7 +145,7 @@ let resScale = Math.max(0.55, Math.min(1, profile.res || 1)); // the sharpness t
 function applyQuality() {
   const hi = profile.quality === 'high';
   const sm = hi ? (PHONE ? 2048 : 4096) : 1024, fm = hi && !PHONE ? 4096 : 2048; if (env.sm !== sm) { env.sm = sm; env.setShadowSize(sm, fm); }
-  bloom.enabled = hi; wetPass.enabled = hi; wetPass.m.defines.STEPS = PHONE ? 15 : 22; wetPass.m.needsUpdate = true; wetPass.ao.defines.N = PHONE ? 6 : 9; wetPass.ao.needsUpdate = true; city.near = hi ? (PHONE ? 520 : 900) : 300; city.fine = hi ? (PHONE ? 75 : 130) : 45; for (const t of [composer.renderTarget1, composer.renderTarget2]) smooth(t); sized = false;
+  bloom.enabled = hi; wetPass.enabled = hi; wetPass.m.defines.STEPS = PHONE ? 15 : 22; wetPass.m.needsUpdate = true; wetPass.ao.defines.N = PHONE ? 6 : 9; wetPass.ao.defines.RAYS = PHONE ? 7 : 14; wetPass.ao.needsUpdate = true; city.near = hi ? (PHONE ? 520 : 900) : 300; city.fine = hi ? (PHONE ? 75 : 130) : 45; for (const t of [composer.renderTarget1, composer.renderTarget2]) smooth(t); sized = false;
 }
 // The world is drawn into the second of the two pictures and every full-size effect into the first, so only the second needs its edges smoothed.
 const smooth = (t) => { const n = (profile.quality === 'high' && !lite || home.on > 1) && t !== composer.renderTarget1 ? (PHONE ? 2 : 4) : 0; if (t.samples !== n) { t.samples = n; t.dispose(); } };
@@ -252,6 +269,7 @@ let up = false; // the menu is there
 { const get = (n) => loadFleet().catch(() => n && setTimeout(() => get(n - 1), 6000)); setTimeout(() => get(5), 1500); } // the real shapes of the everyday cars
 { const get = (n) => folk.load().catch(() => n && setTimeout(() => get(n - 1), 8000)); setTimeout(() => get(5), 2400); } // the people in the streets
 const mover = (c, l) => ({ x: c.pos.x, y: c.pos.y, z: c.pos.z, vx: c.vel.x, vz: c.vel.z, h: Math.atan2(c.fw(_fw).x, _fw.z), l: l.l / 2, w: l.w / 2 });
+const moving = () => profile.mob !== false && profile.quality === 'high' && !lite; // the blur of real movement is on
 function streetLife(dt) { // who walks where, and who has to jump
   const low = profile.quality === 'low'; if (mode === 'garage' && showroom.ready && !leave.on) { for (const q of folk.mesh || []) for (const m of q) m.visible = false; return; } camera.updateMatrixWorld();
   folk.update(mode === 'paused' || mode === 'photo' ? 0 : dt, camera.position, camera, mode === 'race' ? [mover(car, carSpec.look), ...[...bots, ...police.units].filter((b) => b.car && !b.gone).map((b) => mover(b.car, b.car.spec?.look || carSpec.look))] : [], low ? 8 : undefined, low ? 60 : undefined);
@@ -567,6 +585,7 @@ function renderTimes() { document.querySelectorAll('.times').forEach((e) => { e.
 // settings
 $('sQuality').value = profile.quality; $('sUnits').value = profile.units; $('sGhost').checked = profile.ghost; $('sSound').checked = profile.sound; $('sBuzz').checked = profile.buzz !== false; $('sTags').checked = profile.tags !== false; $('sTurns').checked = profile.turns !== false; $('sFull').checked = profile.full !== false; $('sFull').onchange = (e) => { profile.full = e.target.checked; saveProfile(); };
 $('sGear').value = profile.manual ? '1' : '0'; { const f = () => document.body.classList.toggle('manual', !!profile.manual); $('sGear').onchange = (e) => { profile.manual = e.target.value === '1'; saveProfile(); f(); }; f(); }
+$('sMob').checked = profile.mob !== false; $('sMob').onchange = (e) => { profile.mob = e.target.checked; saveProfile(); };
 $('sTurns').onchange = (e) => { profile.turns = e.target.checked; saveProfile(); };
 $('sQuality').onchange = (e) => { profile.quality = e.target.value; saveProfile(); applyQuality(); };
 $('sUnits').onchange = (e) => { profile.units = e.target.value; saveProfile(); };
@@ -1178,7 +1197,13 @@ function chaseCam0(dt) {
 
 // ---------- effects ----------
 const storm = new Storm(scene); storm.onThunder = (d) => audio?.thunder(d);
-const rain = new Rain(scene, PHONE ? 520 : 900), fx = new Effects(scene), streaks = new Streaks(scene), BOT_GLOW = ['#ff2fb0', '#7a5cff', '#38ff9a', '#ffb020', '#ff3b3b'], sunTint = ((fx.eye = camera.position), new THREE.Vector3(1, 1, 1)), police = (X.police = new Police(scene, fx.glow));
+// what the tyres stand on, away from the race track and the streets: 0 asphalt or paving, 1 gravel, 2 grass
+function groundAt(x, z, c) {
+  const s = c.lastSample; if (s) { const dx = x - s.p.x, dz = z - s.p.z, dy = c.pos.y - s.p.y; if (dx * dx + dy * dy + dz * dz < (s.W || path?.W || 14) ** 2 * 0.5 + 40) return 0; } if (c.pos.y > Land.height(x, z, null, c.pos.y) + 2.5) return 0;
+  const L = Land.at(x, z); if (L) { if (L.id === 'bay') return 0; const [a, b] = L.turn.out(x, z); if (L.paved(a, b)) return 0; const g = L.toGrid(a, b), n = L.nearCanyon(a, b, 30), e = L.nearStreet(...g), D = L.DIST, town = g[0] > D.i0 * 100 && g[0] < D.i1 * 100 && g[1] > D.j0 * 100 && g[1] < D.j1 * 100; if (n && n.d < 7.5 || e.kind && e.e < 2.6) return 0; if (L.desert(a, b) > 0.4 || n && n.d < 13) return 1; return lawn.spot(x, z)[1] > 0 ? 2 : town || e.kind && e.e < 9.5 ? 0 : 1; } // yards in town are paved
+  return lawn.spot(x, z)[1] > 0 ? 2 : 0;
+}
+const rain = new Rain(scene, PHONE ? 520 : 900), fx = Object.assign(new Effects(scene), { ground: groundAt, puddle: CITYMATS.puddle }), streaks = new Streaks(scene), BOT_GLOW = ['#ff2fb0', '#7a5cff', '#38ff9a', '#ffb020', '#ff3b3b'], sunTint = ((fx.eye = camera.position), new THREE.Vector3(1, 1, 1)), police = (X.police = new Police(scene, fx.glow));
 const chase = (X.chase = new Chase({ car, scene, traffic, net, glow: fx.glow, get path() { return path; }, get idx() { return race.idx; }, get bots() { return bots; }, flash, pop, buzz, cue: (...a) => cue(...a),
   place(i, speed) { placeAt(i, speed); race.idx = race.lastCp = i; car.lastSample = path.samples[i]; const b = chase.target; if (b && path.closed) race.lap = b.lap + (i > b.idx + path.samples.length / 2 ? -1 : 0); race.was = i; race.offT = race.flipT = race.stuckT = 0; },
   busted(name) { race.bustedBy = chase.by?.peer; finish('Busted'); if (name) flash('Busted', 2.2, `by ${name}`); }, over() { finish(chase.caught ? '' : 'They got away'); },
@@ -1330,8 +1355,8 @@ function frame(now) {
   { camera.updateMatrixWorld(); _v.copy(env.sun).transformDirection(camera.matrixWorldInverse.copy(camera.matrixWorld).invert()); const f = -_v.z; const S = fu.sunP.value; if (gar || !env.p.shafts || f < 0.1 || profile.quality !== 'high') S.z = 0; else { const pm = camera.projectionMatrix.elements; S.set(0.5 + 0.5 * pm[0] * _v.x / f, 0.5 + 0.5 * pm[5] * _v.y / f, env.p.shafts * Math.min(1, (f - 0.1) * 3)); } }
   fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
   fu.exposure.value = gar ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = gar ? 0 : env.p.sunI + fl * 3.2; if (gar || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
-  fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * 0.075 + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
-  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); composer.render(dt); } } autoResolution(rawMs); home.frame(rawMs);
+  fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * (moving() ? 0.022 : 0.075) + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
+  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); still.step(camera, dt, moving() && (mode === 'race' || mode === 'replay') && !(race?.rew > 0), [[carMesh, carSpec.look], ...[...bots, ...police.units].filter((b) => b.mesh && !b.gone).sort((a, b) => a.mesh.position.distanceToSquared(camera.position) - b.mesh.position.distanceToSquared(camera.position)).map((b) => [b.mesh, b.car?.spec?.look || carSpec.look])]); composer.render(dt); } } autoResolution(rawMs); home.frame(rawMs);
 }
 applyQuality();
 if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); } // the wet night city shows the new lighting best
@@ -1351,7 +1376,7 @@ setTimeout(() => { ensureModel(carSpec); Promise.resolve(loadCarModel(carSpec)).
 director.bindPhoto(canvas, () => mode === 'photo');
 // the light cars of the rivals, dressed once in the quiet of the menu, so a race starts without a pause
 async function readyRivals() { for (const c of CARS) { if (!liteReady(c) || modelReady(c)) continue; await Bot.prepare(buildCarMesh(c, { ...DEFAULT_CUSTOM })).catch(() => {}); await new Promise((r) => setTimeout(r, 120)); } }
-window.__app = app; app.world = world; app.fuel = fuel; app.fuelAll = () => fuel.all(true).slice(city.fuel.length); app.car = car; app.lvl = () => [carMesh, ...bots.map((b) => b.mesh)].map((m) => (m.userData.lite ? 'lite' : m.userData.level + ':' + m.position.distanceTo(camera.position).toFixed(1) + 'x' + grain().toFixed(2))); app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
+window.__app = app; app.world = world; app.rivals = () => bots; app.fx = fx; app.fuel = fuel; app.fuelAll = () => fuel.all(true).slice(city.fuel.length); app.car = car; app.lvl = () => [carMesh, ...bots.map((b) => b.mesh)].map((m) => (m.userData.lite ? 'lite' : m.userData.level + ':' + m.position.distanceTo(camera.position).toFixed(1) + 'x' + grain().toFixed(2))); app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
 // test hooks (used by the screenshot script)
 Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; app.walk = walk; app.leave = leave; app.goWalk = goWalk; app.lift = lift; app.floor = floor; app.bring = bring; app.leaveHome = leaveHome; Object.assign(app, { chase, setDuty, net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
 renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { stillLife(); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };

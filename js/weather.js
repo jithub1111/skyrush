@@ -37,23 +37,30 @@ export class WetPass extends Pass {
     this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
     // ambient occlusion: darkens creases and contact points (kerbs, doorways, under cars)
     this.aoRt = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
-    this.ao = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, defines: { N: 9 }, uniforms: { tDepth: { value: null }, P: this.m.uniforms.P, PI: this.m.uniforms.PI, px: this.m.uniforms.px }, vertexShader: this.m.vertexShader,
-      fragmentShader: `uniform sampler2D tDepth; uniform mat4 P, PI; uniform vec2 px; varying vec2 vUv;
+    // in the same go, in green: how much sunlight hangs in the air on the way to each dot. The way is walked in RAYS steps, and each step asks the shadow map whether a house or a tree stands before the sun
+    this.sun = null; this.ao = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, defines: { N: 9, RAYS: 10 }, uniforms: { tSun: { value: null }, toSun: { value: new THREE.Matrix4() }, sunV: { value: new THREE.Vector3() }, upV: { value: new THREE.Vector4() }, air: { value: 0 }, tDepth: { value: null }, P: this.m.uniforms.P, PI: this.m.uniforms.PI, px: this.m.uniforms.px }, vertexShader: this.m.vertexShader,
+      fragmentShader: `#include <packing>
+        uniform sampler2D tDepth, tSun; uniform mat4 P, PI, toSun; uniform vec3 sunV; uniform vec4 upV; uniform float air; uniform vec2 px; varying vec2 vUv;
         vec3 vp(vec2 uv) { uv = (floor(uv / px + 0.001) + 0.5) * px; vec4 p = PI * vec4(vec3(uv, texture2D(tDepth, uv).r) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
-        void main(){ vec3 p = vp(vUv); float D = -p.z; gl_FragColor = vec4(1.0); if (D > 160.0 || D < 0.5) return;
+        void main(){ vec3 p = vp(vUv); float D = -p.z; gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); vec2 ip = mod(floor(gl_FragCoord.xy), 4.0); float j = fract(dot(ip, vec2(0.25, 0.0625)) * 1.0 + ip.x * ip.y * 0.19);
+          if (air > 0.0) { float l = length(p), m = min(l, 105.0), s = 0.0; vec3 v = p / l; float c = max(dot(v, sunV), 0.0), ph = 0.10 + 0.9 * pow(c, 5.0); if (c > 0.05) { vec3 a = (toSun * vec4(0.0, 0.0, 0.0, 1.0)).xyz, b = mat3(toSun) * v; // a shaft is brightest when you look towards the sun
+            for (int i = 0; i < RAYS; i++) { float t = m * (float(i) + j) / float(RAYS); vec3 q = a + b * t; vec2 e = abs(q.xy - 0.5); float in1 = smoothstep(0.5, 0.42, max(e.x, e.y)); if (in1 <= 0.0) continue; float y = dot(upV.xyz, v) * t + upV.w; s += in1 * step(q.z - 0.0006, unpackRGBAToDepth(texture2D(tSun, q.xy))) * exp(-max(y, 0.0) / 75.0); }
+            s /= float(RAYS); gl_FragColor.g = sqrt(clamp(s * (1.0 - 0.8 * s) * m / 105.0 * ph, 0.0, 1.0)); } } // out in the open, where nothing breaks the light, the air stays clear
+          if (D > 160.0 || D < 0.5) return;
           vec3 a = vp(vUv + vec2(px.x, 0.0)) - p, b = p - vp(vUv - vec2(px.x, 0.0)), c = vp(vUv + vec2(0.0, px.y)) - p, d = p - vp(vUv - vec2(0.0, px.y)); vec3 n = normalize(cross(abs(a.z) < abs(b.z) ? a : b, abs(c.z) < abs(d.z) ? c : d));
-          vec2 ip = mod(floor(gl_FragCoord.xy), 4.0); float j = fract(dot(ip, vec2(0.25, 0.0625)) * 1.0 + ip.x * ip.y * 0.19), R = min(0.45 + 0.06 * D, 3.2); vec2 sc = vec2(P[0][0], P[1][1]) * 0.5 * R / D; float o = 0.0;
+          float R = min(0.45 + 0.06 * D, 3.2); vec2 sc = vec2(P[0][0], P[1][1]) * 0.5 * R / D; float o = 0.0;
           for (int i = 0; i < N; i++) { float f = (float(i) + 0.5 + j * 0.8) / float(N), t = (float(i) + j) * 2.4; vec3 q = vp(vUv + vec2(cos(t), sin(t)) * sc * f) - p; float l2 = dot(q, q); o += max(dot(n, q) - 0.012 * D * 0.35 - 0.02, 0.0) / (l2 + 0.06 * R) * smoothstep(R * R * 2.5, R * R * 0.5, l2) * R; }
-          gl_FragColor = vec4(vec3(mix(pow(clamp(1.0 - o * 2.3 / float(N), 0.0, 1.0), 1.25), 1.0, smoothstep(90.0, 160.0, D))), 1.0); }` });
-    this.mix = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tDiffuse: { value: null }, tRef: { value: this.rt.texture }, tAO: { value: this.aoRt.texture }, hp: { value: new THREE.Vector2() } }, vertexShader: this.m.vertexShader,
-      fragmentShader: `uniform sampler2D tDiffuse, tRef, tAO; uniform vec2 hp; varying vec2 vUv; ${SOUND} void main(){ vec4 s = texture2D(tDiffuse, vUv); float wet = clamp((1.0 - s.a) / 0.95, 0.0, 1.0); vec3 c = min(sound(s.rgb), vec3(9.0)); // one blinding pixel must not flood the bloom
-        vec2 ac = floor(vUv / hp + 0.5) * hp; float ao = 0.25 * (texture2D(tAO, ac - hp).r + texture2D(tAO, ac + hp * vec2(1.0, -1.0)).r + texture2D(tAO, ac + hp * vec2(-1.0, 1.0)).r + texture2D(tAO, ac + hp).r); /* on the grid, so that the 4 x 4 grain cancels out */ c *= mix(1.0, ao, 0.9 * smoothstep(3.0, 0.9, max(c.r, max(c.g, c.b))));
+          gl_FragColor.r = mix(pow(clamp(1.0 - o * 2.3 / float(N), 0.0, 1.0), 1.25), 1.0, smoothstep(90.0, 160.0, D)); }` });
+    this.mix = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tDiffuse: { value: null }, tRef: { value: this.rt.texture }, tAO: { value: this.aoRt.texture }, ray: { value: new THREE.Vector3() }, hp: { value: new THREE.Vector2() } }, vertexShader: this.m.vertexShader,
+      fragmentShader: `uniform sampler2D tDiffuse, tRef, tAO; uniform vec3 ray; uniform vec2 hp; varying vec2 vUv; ${SOUND} void main(){ vec4 s = texture2D(tDiffuse, vUv); float wet = clamp((1.0 - s.a) / 0.95, 0.0, 1.0); vec3 c = min(sound(s.rgb), vec3(9.0)); // one blinding pixel must not flood the bloom
+        vec2 ac = floor(vUv / hp + 0.5) * hp; vec2 as = 0.25 * (texture2D(tAO, ac - hp).rg + texture2D(tAO, ac + hp * vec2(1.0, -1.0)).rg + texture2D(tAO, ac + hp * vec2(-1.0, 1.0)).rg + texture2D(tAO, ac + hp).rg); float ao = as.x; /* on the grid, so that the 4 x 4 grain cancels out */ c *= mix(1.0, ao, 0.9 * smoothstep(3.0, 0.9, max(c.r, max(c.g, c.b))));
         if (wet > 0.02) { vec4 r = vec4(0.0); float w = 0.0; for (int y = -2; y <= 2; y++) for (int x = -1; x <= 1; x++) { float k = (2.0 - abs(float(x))) * (3.0 - abs(float(y))); vec4 q = texture2D(tRef, vUv + vec2(float(x), float(y)) * hp); r += vec4(sound(q.rgb), q.a < 1.5 ? max(q.a, 0.0) : 0.0) * k; w += k; } r /= w; float m = smoothstep(0.02, 0.2, wet); c = c * (1.0 - 0.75 * r.a * m) + r.rgb * m; }
-        gl_FragColor = vec4(c, 1.0); }` });
+        c += ray * as.y * as.y; gl_FragColor = vec4(c, 1.0); }` });
     this.q = new FullScreenQuad(this.m); this.q2 = new FullScreenQuad(this.mix); this.q3 = new FullScreenQuad(this.ao);
   }
   render(renderer, writeBuffer, readBuffer) {
     const u = this.m.uniforms; u.tDiffuse.value = readBuffer.texture; u.tDepth.value = readBuffer.depthTexture; u.P.value.copy(this.camera.projectionMatrix); u.PI.value.copy(this.camera.projectionMatrixInverse); u.px.value.set(1 / readBuffer.width, 1 / readBuffer.height); u.time.value = U.fogP.value[3] % 10; const M = this.mix.uniforms; M.tDiffuse.value = readBuffer.texture; M.hp.value.set(1 / this.rt.width, 1 / this.rt.height); u.rain.value = U.fx.value[1]; u.CW.value.copy(this.camera.matrixWorld);
+    { const A = this.ao.uniforms, s = this.sun?.near.shadow, k = s?.map && this.sun.p?.rays || 0; A.air.value = k; M.ray.value.fromArray(U.hazeSun.value).multiplyScalar(k); if (k) { A.tSun.value = s.map.texture; A.toSun.value.multiplyMatrices(s.matrix, this.camera.matrixWorld); const V = this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert(); A.sunV.value.copy(this.sun.sun).transformDirection(V); const e = V.elements; A.upV.value.set(e[4], e[5], e[6], this.camera.position.y); } }
     this.ao.uniforms.tDepth.value = readBuffer.depthTexture; renderer.setRenderTarget(this.aoRt); this.q3.render(renderer);
     renderer.setRenderTarget(this.rt); if (U.fx.value[0] > 0) this.q.render(renderer); else renderer.clear(true, false, false);
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.q2.render(renderer);
