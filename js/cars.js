@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { model } from './unpack.js'; import { lamps } from './lamps.js'; import { BIKES } from './bikes.js'; import { bikeParts, syncBike } from './bike.js'; import { loadRider } from './rider.js';
 import { fitHarm, showHarm } from './crumple.js'; import { lampMat, coatMat, fitLamps, glassMat, coverMat, PANES, wheelPart, wheelMat, fitWheels, addPlates, shellPanes, TINT, setTint } from './finish.js';
+import { fitKit } from './kits.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const base = { rest: 0.3, sag: 0.45, anchorY: -0.05, steer: 0.62, brake: 1.25, drag: 0.42 };
@@ -248,6 +249,7 @@ function buildModelCar(car, custom, lite) {
     f.w.quaternion.premultiply(d); f.w.position.applyQuaternion(d);
     f.pads.forEach((p) => { p.quaternion.premultiply(d); p.position.applyQuaternion(d); });
   }
+  fitKit(car, root, body, custom, () => { const pm = new THREE.MeshPhysicalMaterial({ name: 'KitPaint' }); pm.defines = { STANDARD: '', PHYSICAL: '', LOCAL_PROBE: 1 }; finishMat(pm, custom, custom.color); return pm; });
   fitHarm(root, body, car.look.g); underglow();
   root.userData.paint = [...mats.values()].find((m) => (m.name || '').startsWith('Paint'));
   return root;
