@@ -18,7 +18,7 @@ import { Outlands } from './outland.js';
 import { Lawn } from './green.js';
 import { PRESETS } from './tracks.js';
 import { Editor } from './editor.js';
-import { Bot } from './bots.js';
+import { Bot, pull } from './bots.js';
 import { collideCars } from './collide.js';
 import { planSpeeds, racingLine, LineGuide } from './raceline.js';
 import { Wheel, readRoad, BARS } from './steer.js';
@@ -658,8 +658,9 @@ function placeAt(idx, speed, lat = 0) {
 let bots = [];
 const traffic = new Traffic(scene, city.mats.prop, null), kerb = (app.kerb = new Parked(city)), guide = new LineGuide(scene), rewind = new Rewind(), director = new Director(camera);
 const skills = new Skills({ car, on: skillPop }), replay = (app.replay = new Replay()), MOMENTS = { Takedown: 9, 'Stuck the landing': 8, Loop: 5, 'Insane drift': 6, 'Huge drift': 5, 'Great drift': 3, Overtake: 3, 'Near miss': 2, 'Paint swap': 3, 'Big air': 4 };
-// how hard the rivals drive: pace, where they aim to be around the player (metres), and how far the game may help them stay there
-const LEVELS = { easy: { skill: 0.9, goal: [-6, -24, -42, -60, -75], min: 0.78, max: 1.3 }, normal: { skill: 1, goal: [18, 2, -14, -30, -46], min: 0.86, max: 1.5 }, hard: { skill: 1.03, goal: [40, 22, 5, -12, -30], min: 0.93, max: 1.6 }, expert: { skill: 1.06, goal: [75, 50, 28, 8, -12], min: 0.98, max: 1.75 } };
+// how hard the rivals drive: pace, where they aim to be around the player (metres), how far the game may speed them up when they are behind, and
+// reach: metres behind the player for each full step of help (smaller = closer racing). Nobody in front is slowed down: min 1. canyon: the limit in canyon duels, hold: metres from its own place where a rival stops boosting
+const LEVELS = { easy: { skill: 0.9, goal: [-6, -18, -28, -38, -48], min: 1, max: 2.2, reach: 60, canyon: 1.3, hold: 0 }, normal: { skill: 1, goal: [18, 2, -10, -20, -30], min: 1, max: 3, reach: 30, canyon: 1.5 }, hard: { skill: 1.03, goal: [40, 22, 5, -8, -20], min: 1, max: 3.2, reach: 26, canyon: 1.6 }, expert: { skill: 1.06, goal: [75, 50, 28, 8, -8], min: 1, max: 3.4, reach: 22, canyon: 1.75 } };
 function clearBots() { bots.forEach((b) => b.dispose()); bots = []; if (race) race.bots = []; }
 const FIELDS = [['brute', 'tormenta', 'comet', 'outlaw', 'vortex', 'ridge'], ['fiamma', 'notte', 'hammer', 'aurora', 'wasp', 'comet'], ['monarch', 'brio', 'lynx', 'brute', 'bastion', 'vortex'], ['toro', 'regent', 'ridge', 'coaster', 'summit', 'brute'], ['argent', 'kurier', 'falke', 'baron', 'kanzler', 'comet']]; // each track has its own line-up of rivals
 const BIKES = CARS.filter((c) => c.bike && c.id !== 'sentinel').map((c) => c.id); // on a motorcycle you race motorcycles
@@ -671,7 +672,7 @@ function spawnBots(n, gridIdx, duel) {
   const pool = rivalCars(path.track);
   const slots = [[gridIdx, gridLat(1)], [gridIdx - 12, gridLat(-1)], [gridIdx - 12, gridLat(1)], [gridIdx - 24, gridLat(-1)], [gridIdx - 24, gridLat(1)]];
   for (let i = 0; i < n; i++) {
-    const b = new Bot(pool[i % pool.length], i, path, world, scene, ([1.0, 0.96, 0.92, 0.9, 0.88][i] ?? 0.88) * D.skill * (duel ? 1.03 : 1)); b.goal = D.goal[i] + (duel ? 14 : 0); b.levels = D; if (duel && CARS.length) b.name = duel; const G = GANGS[race.ev?.gang]; if (G) { b.name = race.ev.boss ? G.boss : [...G.crew, 'Finch', 'Marlow'][i]; b.custom.color = [G.color, '#15171c', '#e9ebf0', G.color, '#15171c'][i % 5]; b.car.paint = b.custom.color; if (race.ev.boss) Object.assign(b.custom, BOSS[race.ev.gang], { wrap: race.ev.gang, neonOn: true, tint: 0.85 }); else if (career.on) Object.assign(b.custom, kitFor(Math.min(2, tierFor(race.ev)), i + race.ev.name.length)); b.remesh(); if (race.type === 'canyon') { b.goal = race.opts.run === 2 ? -32 : 20; b.levels = { min: 0.7, max: D.max }; } } else if (career.on && race.ev && !race.mp) { const t = tierFor(race.ev); if (t) { Object.assign(b.custom, kitFor(t - 1, i + race.ev.name.length)); b.remesh(); } }
+    const b = new Bot(pool[i % pool.length], i, path, world, scene, ([1.0, 0.96, 0.92, 0.9, 0.88][i] ?? 0.88) * D.skill * (duel ? 1.03 : 1)); b.goal = D.goal[i] + (duel ? 14 : 0); b.levels = D; if (duel && CARS.length) b.name = duel; const G = GANGS[race.ev?.gang]; if (G) { b.name = race.ev.boss ? G.boss : [...G.crew, 'Finch', 'Marlow'][i]; b.custom.color = [G.color, '#15171c', '#e9ebf0', G.color, '#15171c'][i % 5]; b.car.paint = b.custom.color; if (race.ev.boss) Object.assign(b.custom, BOSS[race.ev.gang], { wrap: race.ev.gang, neonOn: true, tint: 0.85 }); else if (career.on) Object.assign(b.custom, kitFor(Math.min(2, tierFor(race.ev)), i + race.ev.name.length)); b.remesh(); if (race.type === 'canyon') { b.goal = race.opts.run === 2 ? -32 : 20; b.levels = { min: 0.7, max: D.canyon }; } } else if (career.on && race.ev && !race.mp) { const t = tierFor(race.ev); if (t) { Object.assign(b.custom, kitFor(t - 1, i + race.ev.name.length)); b.remesh(); } }
     b.foe = car; b.wait = b.way.react * (0.7 + Math.random() * 0.6); b.addTag(); b.lane = slots[i][1] * 0.25; b.place(Math.max(1, slots[i][0]), slots[i][1]); syncCarMesh(b.mesh, b.car); bots.push(b);
   }
   const cars = [car, ...bots.map((b) => b.car)]; for (const b of bots) b.setRivals(cars);
@@ -719,7 +720,7 @@ let lineWas = null;
 function startRace(track, opts = {}) {
   roam.close(); drifts.close(); west(!!track.west); chase.stop(); const side = opts.type === 'patrol' ? 'cop' : opts.type === 'chase' ? 'run' : null; setDuty(side === 'cop' ? opts.mp?.car || profile.copCar || unit().id : null);
   if (opts.laps) track = { ...track, laps: opts.laps };
-  sharpen(); if (PHONE && !opts.mp) rhythm.start(); initAudio(); clearBots(); traffic.stop(); police.stop(); loadTrack(track, { runoff: !opts.fromPiece }); const spec = liveSpec(); car.configure(spec, tune()); car.assist = 1;
+  sharpen(); if (PHONE && !opts.mp) rhythm.start(); initAudio(); clearBots(); traffic.stop(); police.stop(); loadTrack(track, { runoff: !opts.fromPiece }); const spec = liveSpec(); car.configure(spec, tune()); car.assist = car.pull = 1;
   const mp = opts.mp || null, nb = mp ? mp.others.length : opts.test ? 0 : (opts.bots | 0), type = opts.test ? 'time' : opts.type || (nb ? 'race' : 'time'), ev = opts.ev || null;
   const startIdx = opts.fromPiece != null ? Math.max(0, path.pieceRange[opts.fromPiece]?.[0] ?? 0) : nb || type === 'getaway' ? 42 : 2;
   const order = [...path.cps.filter((i) => i > startIdx || path.closed && i > 50), path.finish], laps = path.closed ? Math.max(1, track.laps | 0) : 1;
@@ -748,7 +749,7 @@ function * roaming(id, at, how) { // in small steps, so the city can be made rea
   chase.stop(); setDuty(null); sharpen(); initAudio(); clearBots(); traffic.stop(); police.stop(); roam.close(); const goal = id || Roam.next(profile.roamed || TOUR.at(-1));
   race = { roam: true, live: false, type: 'time', opts: {}, order: [0], next: 0, idx: 0, lastCp: 0, t: 0, lap: 1, laps: 1, count: 0, intro: 0, done: false, splits: [], lapTimes: [], bestSplits: [], rewinds: rewindsFull(), rew: 0, rate: 1, rev: 0, hits: 0, wrong: 0, place: 0, lapStart: 0, rec: [], recT: 0, offT: 0, flipT: 0, msgT: 0, bots, s: {}, ghost: null, crew: joint };
   yield* roam.opening(goal); let out = null; if (how.rolls) { out = !joint && streetOf(homeId()); yield* rehearse(out || roam.spot(at)); yield 'go'; } cityAt = Date.now(); setTimeout(() => { if (race?.roam && !walk.man) bring(profile.who); }, 7000);
-  kerb.reset(); car.configure(liveSpec(), tune()); car.assist = 1; car.nitro = 1; takedowns.start([], car, null); car.paint = custom().color; car.wrecked = false; car.harm = null; skills.reset(); skills.only = ''; clips.stop(); drifts.close(); drifts.open(); life.open(); if (!crew.on) car.bonus = 0; race.T = targets('time', path, 1, 0); race.plan ||= planSpeeds(path, liveSpec(), 0.93 * roadGrip(), racingLine(path));
+  kerb.reset(); car.configure(liveSpec(), tune()); car.assist = car.pull = 1; car.nitro = 1; takedowns.start([], car, null); car.paint = custom().color; car.wrecked = false; car.harm = null; skills.reset(); skills.only = ''; clips.stop(); drifts.close(); drifts.open(); life.open(); if (!crew.on) car.bonus = 0; race.T = targets('time', path, 1, 0); race.plan ||= planSpeeds(path, liveSpec(), 0.93 * roadGrip(), racingLine(path));
   let w = out || roam.spot(at); if (joint) { crew.start(goal, by); const b = bots.find((q) => q.peer === by), q = b && crew.beside(b); if (q) w = q; else if (!homeOf(at)) { const i = how.slot ?? crew.out().length; const f = 24 - 9 * (i >> 1); w.x += Math.sin(w.h) * f; w.z += Math.cos(w.h) * f; w.side = i % 2 ? 5.4 : 1.9; } } roam.put(w, joint ? 0 : out ? leave.v : w.lot || w.still || at ? 0 : 5); rent(); syncCarMesh(carMesh, car); audio?.setCar(carSpec.id); soundMates(); if (audio) audio.music.play(++songN, 0.3); warmUp(); fx.clear(); probes.cur = null; for (const k of ['pops', 'msg']) $(k).innerHTML = ''; $('chain').className = $('split').className = $('fin').className = ''; showroom.show(null, false); roam.streets.begun = false;
   mode = 'race'; show('hud'); board.key = ''; const H = $('hud').classList; H.add('solo', 'roam'); H.remove('chase', 'down'); $('hint').textContent = ''; $('tUse').style.display = 'none'; $('intro').classList.remove('on'); cine(false); onRun(false); highlightGate();
 }
@@ -1043,10 +1044,11 @@ function raceStep(dt, inp) {
   if (steps >= 14) acc = 0; offBike(dt, inp); if (race.count > 0) car.rpm = race.rev;
   if (race.done && car.speed > 2) car.vel.multiplyScalar(Math.max(0, 1 - (path.closed ? 0.12 : 0.62) * dt));
   race.idx = findIdx(race.idx); const units = police.units, all = [car, ...bots.filter((b) => !b.gone).map((b) => b.car), ...units.map((b) => b.car)];
-  for (const b of units) { if (race.count > 0) { b.hold(steps, DT); continue; } b.catchUp(playerProgress() % 1e8); if (race.done) b.done = true; b.step(dt, steps, DT); }
+  for (const b of units) { if (race.count > 0) { b.hold(steps, DT); continue; } b.catchUp(playerProgress() % 1e8, dt); if (race.done) b.done = true; b.step(dt, steps, DT); }
+  if (race.count <= 0 && !race.done && !race.mp && bots[0]?.levels?.reach) pull(car, playerProgress(), bots, dt); // behind the leader: the player gets faster too
   for (const b of bots) {
     if (race.count > 0) { b.hold(steps, DT); continue; }
-    if (!race.done) b.catchUp(playerProgress()); const r0 = b.car.speed; b.step(dt, steps, DT); if (b.done && !path.closed && r0 > 2) b.car.vel.multiplyScalar(Math.max(0, 1 - 0.55 * dt));
+    if (!race.done) b.catchUp(playerProgress(), dt); const r0 = b.car.speed; b.step(dt, steps, DT); if (b.done && !path.closed && r0 > 2) b.car.vel.multiplyScalar(Math.max(0, 1 - 0.55 * dt));
     if (b.live) { if (b.done && !b.told) { b.told = true; if (!race.done && !b.gone && !b.cop) flash(!race.chase ? `${b.name} finished` : b.busted ? `${b.name} was caught` : `${b.name} got away`, 1.2); } continue; }
     if (!b.done && !b.gone && (path.closed ? b.lap > race.laps : b.idx >= path.finish - 2)) { b.done = true; b.finishT = race.t; if (!race.done) flash(race.chase ? `${b.name} got away` : `${b.name} finished`, 1); }
   }

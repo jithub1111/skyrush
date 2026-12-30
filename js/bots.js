@@ -21,6 +21,12 @@ export function nameTag(name, color) { // a driver's name, floating over the car
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true, sizeAttenuation: false, fog: false, toneMapped: false })); s.scale.set(0.16, 0.04, 1); s.renderOrder = 20; s.visible = false; return s;
 }
 
+// the catch-up. near: metres behind the player before the strong pull starts (drivers who aim to be further back wait longer), close: how much faster than the player they may come
+// (m/s) while it pulls, tank: how much sooner the boost of a rival fills (tanks a second),
+// from, over, most: the player gets the same when the leader is away: extra engine pull from `from` metres behind, `most` once it is `over` metres more
+const BAND = { near: 10, close: 15, tank: 0.2, from: 30, over: 150, most: 0.4 };
+export function pull(car, at, bots, dt) { let d = 0; for (const b of bots) if (!b.gone && !b.done) d = Math.max(d, b.progress() - at); const want = 1 + BAND.most * Math.max(0, Math.min(1, (d - BAND.from) / BAND.over)); car.pull += (want - car.pull) * Math.min(1, dt * 1.8); }
+
 export class Bot {
   constructor(spec, i, path, world, scene, skill, paint = null) {
     this.spec = spec; this.name = NAMES[i % NAMES.length]; this.path = path; this.world = world; this.scene = scene;
@@ -50,9 +56,15 @@ export class Bot {
   setRivals(cars) { this.rivals = cars.filter((c) => c !== this.car); }
   // on the grid: hold still with the handbrake (the foot brake would select reverse)
   hold(steps, DT) { const i = this.inp; i.throttle = i.brake = i.steer = 0; i.nitro = false; i.handbrake = true; for (let k = 0; k < steps; k++) { this.car.step(DT, i, this.world); this.car.park(); } syncCarMesh(this.mesh, this.car); }
-  // keep the race close: a rival that has dropped back pulls harder and boosts more, one far in front eases off
-  catchUp(player) { const gap = player + this.goal - this.progress(); this.behind = gap; this.playerAt = player; const L = this.levels || {}, a = Math.max(L.min ?? 0.86, Math.min(L.max ?? 1.5, 1 + gap / (gap > 0 ? 130 : 500))); this.car.assist += (a - this.car.assist) * 0.03; }
-  plan() { const L = racingLine(this.path), S = this.path.samples; this.lat = L.map((x, i) => x * (S[i].walls ? 0.74 : 0.45)); /* margin: aiming ahead already cuts the corner a little */ const p = planSpeeds(this.path, this.spec, 0.86 * this.skill * (1 - WET * (this.world?.wet || 0)), this.lat); this.vmax = p.max; this.need = p.need; }
+  // keep the race close: whoever has dropped back gets faster, the more the further back. In a race (levels.reach) nobody in front is ever slowed down:
+  // a gentle pull towards the place this rival aims for, and a strong one for every metre behind the player. Only the police, canyon duels and
+  // the games with their own levels still ease off in front (min below 1)
+  catchUp(player, dt = 1 / 60) {
+    const at = this.progress(), gap = player + this.goal - at, L = this.levels || {}; let far = L.reach ? Math.max(0, player - at - Math.max(BAND.near, -0.8 * this.goal)) : 0; if (far > 0 && this.foe) far *= Math.max(0, Math.min(1, 1 - ((this.car.speed || 0) - (this.foe.speed || 0) - Math.min(BAND.close, 5 + far * 0.12)) / 8)); /* closing in fast enough already: arrive beside the player instead of shooting past */ this.behind = gap; this.playerAt = player;
+    const a = Math.max(L.min ?? 0.86, Math.min(L.max ?? 1.5, 1 + Math.min(L.reach ? 0.5 : 9, gap / (gap > 0 ? 130 : 500)) + far / (L.reach || 1))); this.car.assist += (a - this.car.assist) * Math.min(1, dt * (a < this.car.assist && L.reach ? 4 : 1.8));
+    if (far > 0 && !this.done) this.car.nitro = Math.min(1, this.car.nitro + dt * BAND.tank * Math.min(1, far / 60)); // and its boost fills up sooner
+  }
+  plan() { const L = racingLine(this.path), S = this.path.samples; this.lat = L.map((x, i) => x * (S[i].walls ? 0.74 : 0.45)); /* margin: aiming ahead already cuts the corner a little */ const p = planSpeeds(this.path, this.spec, 0.86 * this.skill * (1 - WET * (this.world?.wet || 0)), this.lat); this.vmax = p.max; this.need = p.need; this.crest = p.crest; }
   think() {
     const S = this.path.samples, car = this.car, n = S.length; if (!this.vmax) this.plan();
     let best = this.idx, bd = 1e9;
@@ -77,8 +89,8 @@ export class Bot {
     }
     // brake just early enough for every bend ahead
     let allow = 999; const W = this.way || CALM, grip = Math.sqrt(0.6 + 0.4 * car.assist) * (this.hunt ? 1 : W.push), dec = Math.max(2.5, 8.5 + 9 * here.T.y), look = Math.min(300, Math.max(40, v * v / (1.7 * dec))); let jump = false;
-    for (let k = 0; k < look; k += 3) { if (at(k).brk || at(k + 1).brk || at(k + 2).brk) { jump = k < 90; const m = this.vmax[wrap(Math.max(0, k - 1))]; if (m < 900) allow = Math.min(allow, Math.sqrt(m * m + 2 * dec * k)); break; } const m = this.vmax[wrap(k)]; if (m < 900) allow = Math.min(allow, Math.sqrt(m * m * grip * grip + 2 * dec * Math.max(0, k - v * 0.08))); }
-    if (this.behind < -12 && !(this.need[this.idx] > v * 0.8)) allow = Math.min(allow, 85) * Math.max(0.62, 1 + (this.behind + 12) / 220); // well in front: lift a little and let the player back into it
+    for (let k = 0; k < look; k += 3) { if (at(k).brk || at(k + 1).brk || at(k + 2).brk) { jump = k < 90; const m = this.vmax[wrap(Math.max(0, k - 1))]; if (m < 900) allow = Math.min(allow, Math.sqrt(m * m + 2 * dec * k)); break; } const w = wrap(k), m = Math.min(this.vmax[w] * grip, this.crest[w] * 1.12); /* help lets a car corner faster, but not cross a brow faster: it would fly off */ if (m < 900) allow = Math.min(allow, Math.sqrt(m * m + 2 * dec * Math.max(0, k - v * 0.08))); }
+    if ((this.levels?.min ?? 0.86) < 1 && this.behind < -12 && !(this.need[this.idx] > v * 0.8)) allow = Math.min(allow, 85) * Math.max(0.62, 1 + (this.behind + 12) / 220); // well in front: lift a little and let the player back into it
     // pick a lane: start from the car's own line, and pull out to pass anyone slower in front
     const half = this.path.W / 2 - 2.3, me = _t.subVectors(car.pos, here.p).dot(here.R); const half0 = this.path.W / 2 - 2.3; let want = Math.max(-half0, Math.min(half0, this.lat[wrap(Math.round(12 + v * 0.35))] + (this.lane || 0) * 0.5)), block = false; const onLine = want;
     if (this.rivals && !here.pipe) for (let q = 0, A = this.rivals, L = this.traffic?.on ? this.traffic.list : NONE, n = A.length; q < n + L.length; q++) { const o = q < n ? A[q] : L[q - n]; _d.subVectors(o.pos, car.pos); const z = _d.dot(here.T), x = _d.dot(here.R), y = Math.abs(_d.dot(here.U)); if (y > 3) continue;
@@ -104,7 +116,7 @@ export class Bot {
     if (this.stay && v < 2) { inp.throttle = 0; inp.brake = 0; inp.handbrake = true; }
     const short = !this.stay && this.need[this.idx] > v + 1; if (short) inp.throttle = 1; // must be faster for the jump ahead
     // boost on clear road; more freely when behind
-    inp.nitro = short && car.nitro > 0.03 || over < -9 && Math.abs(alpha) < 0.12 && !block && car.nitro > (this.nitroOn ? 0.03 : this.behind > 15 ? 0.2 : W.nitro) && (this.behind ?? 1) > -25; this.nitroOn = inp.nitro;
+    inp.nitro = short && car.nitro > 0.03 || over < -9 && Math.abs(alpha) < 0.12 && !block && car.nitro > (this.nitroOn ? 0.03 : this.behind > 15 ? 0.2 : W.nitro) && (this.behind ?? 1) > (this.levels?.hold ?? -25); this.nitroOn = inp.nitro;
   }
   step(dt, steps, DT) {
     if (this.gone) { this.mesh.visible = false; return; } // knocked out of the race

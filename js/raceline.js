@@ -44,7 +44,7 @@ export function planSpeeds(path, spec, grip, lat = null) {
   // jumps: the speed at the lip that lands a little way down the far side
   for (let i = 5; i < n - 30; i++) { if (!S[i].brk && !S[i + 1].brk) continue; const j = S[i].brk ? i : i + 1, lip = S[j - 1], fly = (k) => { const p = S[Math.min(n - 1, j + k)].p, d = Math.hypot(p.x - lip.p.x, p.z - lip.p.z), h = Math.hypot(lip.T.x, lip.T.z), dy = p.y - lip.p.y, q = d * lip.T.y / h - dy; return q > 0.2 ? Math.sqrt(9.8 * d * d / (2 * h * h * q)) : 999; };
     const L = landing(path, Math.max(0, j - 1), lip.p, lip.T.x / Math.hypot(lip.T.x, lip.T.z), lip.T.z / Math.hypot(lip.T.x, lip.T.z)), room = L ? Math.max(22, (L.b - L.a) * 0.62) : 22; const lo = fly(4), hi = Math.min(fly(22) * 1.75, fly(Math.round(room))); for (let k = 1; k < 200 && j - k >= 0; k++) { if (k < 40 && k > 1 && S[j - k].brk) break; if (k < 25) V[j - k] = hi < 990 ? Math.max(hi, lo + 3) * 1.03 : 999; if (lo < 990) need[j - k] = Math.max(need[j - k], lo * 1.07); } i = j + 20; }
-  return { max: V, need };
+  return { max: V, need, crest };
 }
 
 // the fastest speed at sample i that still leaves room to brake for everything ahead

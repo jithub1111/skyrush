@@ -87,7 +87,7 @@ export class Car {
   constructor(spec, tune = DEFAULT_TUNE) {
     this.pos = new V3(); this.p0 = new V3(); this.q0 = new Q(); this.pr = new V3(); this.qr = new Q(); this.vel = new V3(); this.q = new Q(); this.w = new V3();
     this.boost = 0; this.nitro = 1; this.bonus = 0; /* the two earned bars, 0 to 2 */ this.nitroOn = false; this.gf = new V3(); this.prevVel = new V3(); this.lastSample = null; this.contacts = 0;
-    this.steer = 0; this.rpm = 0; this.gear = 1; this.shiftT = 0; this.drift = 0; this.driftA = 0; this.draft = 0; this.hit = null; this.justLanded = 0; this.lastAir = 0; this.slip = 0; this.airTime = 0; this.landing = 0; this.load = G; this.shock = 0; this.pitchR = 0; this.assist = 1;
+    this.steer = 0; this.rpm = 0; this.gear = 1; this.shiftT = 0; this.drift = 0; this.driftA = 0; this.draft = 0; this.hit = null; this.justLanded = 0; this.lastAir = 0; this.slip = 0; this.airTime = 0; this.landing = 0; this.load = G; this.shock = 0; this.pitchR = 0; this.assist = 1; this.pull = 1; /* the player's own catch-up, only the engine */
     this.manual = false; this.caster = 0; this.tail = 0; this.loose = 0; this.looseT = 0; this.nose = 0; this.gripNow = 1; this.whirl = 0; this.cut = 0; this.tick = 0; this.pro = 0; this.slick = 1; /* below 1: oil or flat tyres */ this.dd = 0; this.driftT = 0; this.offT = 0; this.push = 0; this.kick = 0; this.charge = 0; this.burst = 0; this.hb = 0; this.spun = 0; this.brk = 0; this.idleT = 0; this.road = 0; this.roadK = 0; this.airG = 1; this.flyT = 0; this.land = null; this.landT = 0; this.held = {}; this.turned = new V3(); this.turns = {}; this.tricks = []; this.tricking = false; // pro: the player's handling (rivals keep the plain tyre model their line is planned for)
     this.configure(spec, tune);
   }
@@ -152,7 +152,7 @@ export class Car {
     if (this.spun) inp = this.spinning(dt, inp, speed); else if (pro) inp = this.slide(dt, inp, speed, beta);
     else if (inp.handbrake && speed > 11 && Math.abs(inp.steer) > 0.25 && this.contacts > 2) this.drift = 1;
     else if (this.drift > 0 && !inp.handbrake) { if (Math.abs(beta) < 0.09 || speed < 8 || inp.throttle < 0.1) this.drift = Math.max(0, this.drift - dt * 3.2); else if (Math.abs(beta) > 0.75) this.drift = Math.max(0.35, this.drift - dt * 1.5); }
-    const reverse = inp.brake > 0.1 && vf < 1.5 && inp.throttle < 0.1; let drive = this.engine(dt, inp, vf) * (inp.throttle > 0 ? help : 1);
+    const reverse = inp.brake > 0.1 && vf < 1.5 && inp.throttle < 0.1; let drive = this.engine(dt, inp, vf) * (inp.throttle > 0 ? help * this.pull : 1);
     if (reverse) drive = -inp.brake * spec.maxForce * 0.45 * (moto ? Math.max(0, Math.min(0.4, RIDE.crawl + vf)) : 1); // a rider walks a bike backwards
     const aero = spec.downforce * t.downforce * vf * vf / 4; this.contacts = 0; let slip = 0, load = 0; let boostHit = false, loadF = 0, gripS = 0, whirl = 0;
     for (const [wi, w] of this.wheels.entries()) {
