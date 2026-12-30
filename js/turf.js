@@ -52,14 +52,16 @@ for (const z of zones) for (const r of z.races) Object.assign(r, { zone: z, gang
 export const allRaces = [...zones.flatMap((z) => z.races), ...DISTRICTS.flatMap((d) => [d.boss.street, d.boss.canyon])];
 
 // ---------- a race becomes a track like any other ----------
-const built = {}, DEG = 180 / Math.PI;
+const built = {}, DEG = 180 / Math.PI, wayOf = (e) => { const D = e.zone?.district || e.district; return [D.region ? e.marks.map((p) => Land.junction(D.region, p)) : e.marks, { loop: e.loop, R: D.flat ? 18 : 27 }]; }, cutOf = (e, n) => (e.loop ? n - 1 : n - 1 - (e.end || (e.road ? 160 : 170)));
 export function trackOf(e) {
   if (built[e.id]) return built[e.id]; const g = GANGS[e.gang], base = { id: e.id, name: e.zone ? e.zone.name : e.district.name, kind: 'Turf', west: true, width: e.road === 'bay' ? 17 : e.road ? 12 : 14, laps: e.laps || 1, theme: { a: g.color, b: '#ffb43a' } }; let P;
-  if (e.road) { const L = Land.canyon(e.road); P = []; for (let i = e.from; i <= e.to; i++) { const q = L[i]; P.push({ x: q.x, z: q.z, h: q.h, y: q.y + 0.07, b: q.b }); } } else P = Land.course(((D) => (D.region ? e.marks.map((p) => Land.junction(D.region, p)) : e.marks))(e.zone?.district || e.district), { loop: e.loop, R: (e.zone?.district || e.district)?.flat ? 18 : 27 });
-  const n = P.length, piece = (a, b) => ({ type: 'route', pts: P.slice(a, b + 1), y1: P[b].y }), cut = e.loop ? n - 1 : n - 1 - (e.end || (e.road ? 160 : 170));
+  if (e.road) { const L = Land.canyon(e.road); P = []; for (let i = e.from; i <= e.to; i++) { const q = L[i]; P.push({ x: q.x, z: q.z, h: q.h, y: q.y + 0.07, b: q.b }); } } else P = Land.course(...wayOf(e));
+  const n = P.length, piece = (a, b) => ({ type: 'route', pts: P.slice(a, b + 1), y1: P[b].y }), cut = cutOf(e, n);
   return (built[e.id] = { ...base, start: { pos: [P[0].x, P[0].y, P[0].z], heading: P[0].h * DEG }, pieces: [piece(0, cut)], tail: e.loop ? null : piece(cut, n - 1), desc: '' });
 }
-export const startOf = (e) => { const p = trackOf(e).start; return { x: p.pos[0], y: p.pos[1], z: p.pos[2], h: p.heading / DEG }; };
+// where a race starts and how long it is, without working out the heights of the whole course
+export const startOf = (e) => { let p, n; if (e.road) { p = Land.canyon(e.road)[e.from]; n = e.to - e.from + 1; } else { const P = Land.plan(...wayOf(e)); p = P[0]; n = P.length; } sizes[e.id] = cutOf(e, n) + 1; return { x: p.x, z: p.z, h: p.h, get y() { return Land.level(p.x, p.z) + 0.07; } }; };
+const sizes = {}; export const sizeOf = (e) => { if (!sizes[e.id]) startOf(e); return sizes[e.id]; }; // metres of one lap
 
 // the start of a race as a place in the city, named '!' and the race
 const SPOTS = {}; export const turfSpot = (id) => { if (SPOTS[id]) return SPOTS[id]; const e = allRaces.find((q) => '!' + q.id === id); return e ? (SPOTS[id] = { id, e, name: `${e.name}, ${e.zone ? e.zone.name : GANGS[e.gang].boss}`, street: startOf(e) }) : null; };

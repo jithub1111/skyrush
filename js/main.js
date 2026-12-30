@@ -11,7 +11,7 @@ import { rideGhost } from './bike.js'; import { Mount } from './mount.js';
 import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, setTint, tintOf, syncCarMesh, loadCarModel, loadLite, liteReady, modelReady, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
 import * as Land from './land.js';
-import { Turf, GANGS, allRaces as turfRaces, trackOf, turfSpot, findSpots } from './turf.js';
+import { Turf, GANGS, allRaces as turfRaces, trackOf, sizeOf, turfSpot, findSpots } from './turf.js';
 import { renderTurf } from './turfmap.js';
 import { Outlands } from './outland.js';
 import { Lawn } from './green.js';
@@ -515,7 +515,7 @@ function endLoan() { const L = profile.loan; if (!L) return; delete profile.loan
 function goWalk() { if (!showroom.ready) return; mode = 'garage'; lift.busy = 0; showroom.riding = false; showroom.lift = 0; $('wFloors').classList.remove('on'); floor(0); show('walk'); $('wCars').classList.remove('on'); setTimeout(() => walk.on && showroom.prepareUp().catch(() => {}), 1500); $('wDecor').classList.remove('on'); walk.start(3.4, 6.4, Math.PI + 0.5); return bring(profile.who); }
 async function bring(id, fit = profile.fits?.[id]) { // the person, dressed; without them it stays in first person
   const w = PEOPLE.find((p) => p.id === id) || PEOPLE[0], f = fit || w.fit, M = walk.man, same = M?.who.id === w.id; if (same && M.fit === f) return; const n = (bring.n = (bring.n || 0) + 1);
-  try { if (same) { const o = await loadFit(f, hue(f)); if (n === bring.n && walk.man === M) M.wear(o); return; } const m = await loadPerson(w.id, f, hue(f), profile.build?.[w.id]); if (n !== bring.n) return m.dispose(); walk.put(m); } catch (e) { console.warn('person', e.message); }
+  try { if (same) { const o = await loadFit(f, hue(f)); if (n === bring.n && walk.man === M) M.wear(o); return; } const m = await loadPerson(w.id, f, hue(f), profile.build?.[w.id], busy()); if (n !== bring.n) return m.dispose(); walk.put(m); } catch (e) { console.warn('person', e.message); }
 }
 const hue = (f) => profile.hue?.[f] || 0, swims = (f) => !!FITS.find((q) => q.id === f)?.swim, wearing = () => profile.fits?.[me()] || PEOPLE.find((p) => p.id === me()).fit, me = () => (PEOPLE.find((p) => p.id === profile.who) || PEOPLE[0]).id;
 function dress(id, fit) { profile.who = id; if (fit) { const old = wearing(); if (swims(fit)) { if (!swims(old) && FITS.find((q) => q.id === old)?.g === fit[0]) profile.dry = { ...profile.dry, [id]: old }; profile.wet = { ...profile.wet, [id]: fit }; } profile.fits = { ...profile.fits, [id]: fit }; } saveProfile(); return bring(id); }
@@ -641,7 +641,7 @@ function spawnBots(n, gridIdx, duel) {
   const cars = [car, ...bots.map((b) => b.car)]; for (const b of bots) b.setRivals(cars);
 }
 function carMaterials(mesh) { // sets the car up for local reflections and lists its textures
-  const tex = new Set(); mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) { if (t.isMeshStandardMaterial) { if (!t.defines.LOCAL_PROBE) { t.defines.LOCAL_PROBE = 1; t.needsUpdate = true; } if (probes.cur) t.envMap = probes.cur.rt.texture; } for (const k in t) if (t[k]?.isTexture && !t[k].isRenderTargetTexture) tex.add(t[k]); } });
+  const tex = new Set(); mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) { if (t.isMeshStandardMaterial) { if (!t.defines.LOCAL_PROBE) { t.defines.LOCAL_PROBE = 1; t.needsUpdate = true; } if (probes.cur) t.envMap = probes.cur.rt.texture; } for (const k in t) if (t[k]?.isTexture && !t[k].isRenderTargetTexture) tex.add(t[k]); if (t.userData.art?.isTexture) tex.add(t.userData.art); } });
   return tex;
 }
 const ahead = (what) => { const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); const done = renderer.compileAsync(what, camera, scene); renderer.setRenderTarget(rt); return done; }; // prepares the programs of something before it is drawn
@@ -655,7 +655,19 @@ async function bit(what) {
   for (const o of new Set(l.values())) { await ahead({ traverse: (f) => f(o), traverseVisible() { } }); await new Promise((r) => setTimeout(r, 40)); }
 }
 Bot.wait = PHONE ? calm : null; // on a phone the rivals keep their light copies until the race is over
+// The shape of a detailed car is up to 16 MB. It goes to the graphics chip in portions of about a megabyte, long before the car is seen
+const feeder = { sc: new THREE.Scene(), cam: new THREE.PerspectiveCamera(), rt: null, o: null, seen: new WeakSet(),
+  draw(g) { const o = (this.o ||= new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#000' }))); this.rt ||= new THREE.WebGLRenderTarget(1, 1); if (!o.parent) { o.frustumCulled = false; this.sc.add(o); } o.geometry = g; const rt = renderer.getRenderTarget(), h = casts.hold; casts.hold = true; renderer.setRenderTarget(this.rt); try { renderer.render(this.sc, this.cam); } finally { casts.hold = h; renderer.setRenderTarget(rt); } } };
+async function feed(mesh) {
+  const L = new Set(); mesh.traverse((o) => { if (o.isMesh && !feeder.seen.has(o.geometry)) L.add(o.geometry); }); let n = 0; const rest = async (b) => { if ((n += b) > 1e6) { n = 0; await new Promise((r) => setTimeout(r, 40)); } };
+  for (const g of L) {
+    feeder.seen.add(g); g.boundingSphere || g.computeBoundingSphere();
+    for (const [k, a] of Object.entries(g.attributes)) { const t = new THREE.BufferGeometry(); t.setAttribute(k, a); t.boundingSphere = g.boundingSphere; t.setDrawRange(0, 0); feeder.draw(t); await rest((a.data || a).array.byteLength); } // never dispose of t: the buffers belong to g
+    feeder.draw(g); await rest(g.index?.array.byteLength || 0);
+  }
+}
 Bot.prepare = async (mesh) => {
+  await feed(mesh);
   for (const t of carMaterials(mesh)) { renderer.initTexture(t); await new Promise((r) => setTimeout(r, 30)); }
   await Promise.race([bit(mesh), new Promise((r) => setTimeout(r, busy() ? 30000 : 8000))]); // a graphics chip that loses track must not leave a car out for good
   if (probes.cur) setEnv(mesh, probes.cur.rt.texture);
@@ -765,7 +777,7 @@ const TURF_BOTS = { race: 3, knockout: 3, wreck: 5, duel: 1, canyon: 1 }, turfOp
 function turfRace(e) { $('fade').classList.add('on'); setTimeout(() => { startRace(trackOf(e), { ...turfOpts(e), back: '!' + e.id }); $('fade').classList.remove('on'); }, 420); } // from the street into the race, and afterwards back to the same place
 function turfCard(e) { // the gang waits at the start
   const G = GANGS[e.gang], z = e.zone; mode = 'paused'; show('offer'); cue([392, 523], 0.25, 0.12, 0.1);
-  $('ofB').innerHTML = `<div class="ofT"><span class="k" style="color:${G.color}">${esc(G.name)}, ${esc(z ? z.name : e.district.name)}</span><h2>${esc(e.boss ? `${G.boss}: ${e.name}` : e.name)}</h2><p>${esc(TYPES[e.type].name)}, ${(trackOf(e).pieces[0].pts.length / 1000 * (e.laps || 1)).toFixed(1)} km. ${Turf.need(e)}.</p><p class="ofP">${z ? (turf.mine(z) ? 'You hold this area.' : `${turf.wins(z)} of 2 wins to take ${esc(z.name)}.`) : `Win and ${e.boss === 2 ? esc(e.district.name) + ' is yours' : 'the canyon duel comes next'}.`}</p><div class="row"><button class="pri" id="ofYes">Race</button><button id="ofNo">Drive on</button></div></div>`;
+  $('ofB').innerHTML = `<div class="ofT"><span class="k" style="color:${G.color}">${esc(G.name)}, ${esc(z ? z.name : e.district.name)}</span><h2>${esc(e.boss ? `${G.boss}: ${e.name}` : e.name)}</h2><p>${esc(TYPES[e.type].name)}, ${(sizeOf(e) / 1000 * (e.laps || 1)).toFixed(1)} km. ${Turf.need(e)}.</p><p class="ofP">${z ? (turf.mine(z) ? 'You hold this area.' : `${turf.wins(z)} of 2 wins to take ${esc(z.name)}.`) : `Win and ${e.boss === 2 ? esc(e.district.name) + ' is yours' : 'the canyon duel comes next'}.`}</p><div class="row"><button class="pri" id="ofYes">Race</button><button id="ofNo">Drive on</button></div></div>`;
   $('ofNo').onclick = () => { mode = 'race'; show('hud'); acc = 0; }; $('ofYes').onclick = () => turfRace(e); }
 function rent() { if (!owned('glasswater')) return; const d = Math.floor(Date.now() / 864e5); if (profile.rent === d) return; profile.rent = d; saveProfile(); career.spend(-1000); flash('+1,000 credits', 2, 'Glasswater, today'); }
 const rewindsFull = () => (owned('palmera') ? 4 : 3);
