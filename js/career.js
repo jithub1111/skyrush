@@ -69,12 +69,14 @@ export function medal(T, value) { let m = 0; T.at.forEach((x, i) => { if (T.kind
 
 // ---------- parts ----------
 export const PARTS = {
-  engine: { name: 'Engine', desc: 'More power', apply: (s, k) => { s.power *= 1 + 0.065 * k; s.maxForce *= 1 + 0.03 * k; } },
-  tyres: { name: 'Tyres', desc: 'More grip', apply: (s, k) => { s.grip += 0.035 * k; } },
-  brakes: { name: 'Brakes', desc: 'Stops later and harder', apply: (s, k) => { s.brake += 0.11 * k; } },
-  weight: { name: 'Weight', desc: 'Quicker everywhere', apply: (s, k) => { s.mass = Math.round(s.mass * (1 - 0.033 * k)); } },
-  aero: { name: 'Aero', desc: 'Pressed down at speed', apply: (s, k) => { s.downforce *= 1 + 0.14 * k; s.drag *= 1 - 0.035 * k; } },
-  boost: { name: 'Boost', desc: 'Lasts longer, refills faster', apply: (s, k) => { s.nitroK = 1 + 0.22 * k; } },
+  // cost: its share of the price table below. steps: what each stage puts in. A small engine has more to give: a plain everyday car gains up to three times as much
+  engine: { name: 'Engine', desc: 'More power', cost: 1, steps: ['Air filter, new map: more power', 'Camshafts and injectors: more power', 'Big turbo, forged pistons: full power'], apply: (s, k) => { const room = Math.max(0, Math.min(1, (390 - s.power) / 170)); s.power *= 1 + (0.065 + 0.13 * room) * k; s.maxForce *= 1 + (0.03 + 0.06 * room) * k; } },
+  exhaust: { name: 'Exhaust', desc: 'Louder, with flames', cost: 0.5, steps: ['Steel tips, a deeper sound', 'Titanium, pops and flames', 'Cannons, loud with big flames'], apply: (s, k) => { s.power *= 1 + 0.015 * k; s.loud = k; } },
+  tyres: { name: 'Tyres', desc: 'More grip', cost: 0.6, steps: ['Sport tyres: more grip', 'Soft tyres: more grip', 'Slicks: most grip'], apply: (s, k) => { s.grip += 0.035 * k; } },
+  brakes: { name: 'Brakes', desc: 'Stops later and harder', cost: 0.45, steps: ['Sport pads', 'Slotted discs', 'Ceramic discs'], apply: (s, k) => { s.brake += 0.11 * k; } },
+  weight: { name: 'Weight', desc: 'Quicker everywhere', cost: 0.8, steps: ['Out with the back seats', 'Thin glass, light seats', 'Carbon panels'], apply: (s, k) => { s.mass = Math.round(s.mass * (1 - 0.033 * k)); } },
+  aero: { name: 'Aero', desc: 'Pressed down at speed', cost: 0.7, steps: ['Flat floor', 'Shaped underbody', 'Full racing floor'], apply: (s, k) => { s.downforce *= 1 + 0.14 * k; s.drag *= 1 - 0.035 * k; } },
+  boost: { name: 'Nitrous', desc: 'Lasts longer, refills faster', cost: 0.75, steps: ['Bigger bottle: longer boost', 'Two bottles, fast refill', 'Race system: longest boost'], apply: (s, k) => { s.nitroK = 1 + 0.22 * k; } },
 };
 export const COST = [900, 2400, 5200];
 export function fitted(spec, up = {}) { const s = { ...spec }; for (const k in PARTS) if (up[k]) PARTS[k].apply(s, up[k]); return s; }
@@ -93,7 +95,7 @@ export class Career {
   has = () => false; // which houses are owned: each of them pays off in its own way
   cost(k) { return Math.round(COST[k] * (this.has('ashford') ? 0.85 : 1) / 5) * 5; }
   spend(n) { if (this.d.credits < n) return false; this.d.credits -= n; this.save(); return true; }
-  buy(id, part) { const u = (this.d.up[id] ||= {}), k = u[part] || 0, c = this.cost(k); if (k >= 3 || this.d.credits < c) return false; this.d.credits -= c; u[part] = k + 1; this.save(); return true; }
+  buy(id, part, price) { const u = (this.d.up[id] ||= {}), k = u[part] || 0, c = price ?? this.cost(k); if (k >= 3 || this.d.credits < c) return false; this.d.credits -= c; u[part] = k + 1; this.save(); return true; }
   // the running score against every named rival: { w: times you beat them, l: times they beat you, d: takedowns }
   versus(name) { return ((this.d.vs ||= {})[name] ||= { w: 0, l: 0, d: 0 }); }
   met(list) { for (const { name, beaten, downs } of list) { const v = this.versus(name); v[beaten ? 'w' : 'l']++; v.d += downs || 0; } this.save(); }
