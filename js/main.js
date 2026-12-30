@@ -239,6 +239,9 @@ app.loadTrack = loadTrack; app.getPath = () => path;
 
 // recordings and split times made on an older layout of a track no longer fit the road
 if ((profile.layout || 0) < 2) { for (const id of ['harbor', 'skyline', 'loops', 'insane', 'grandprix', 'descent', 'rooftops', 'gravity']) store.set('ghost.' + id, null); store.set('splits', {}); profile.layout = 2; saveProfile(); }
+if (profile.layout < 3) { // Wall Climb and Skyline Ascent were moved into the city: the ghosts of the best runs move along, and a drive that was left half way on one of them is let go
+  for (const [id, x, z] of [['wall', -1400, -700], ['skyline', -300, 0]]) { const g = store.get('ghost.' + id, null); if (Array.isArray(g)) { for (let i = 0; i + 6 < g.length; i += 7) { g[i] += x; g[i + 2] += z; } store.set('ghost.' + id, g); } for (const S of ['localStorage', 'sessionStorage']) try { if (window[S].getItem('skyrush.place')?.includes(`"${id}"`)) window[S].removeItem('skyrush.place'); } catch { } }
+  profile.layout = 3; saveProfile(); }
 
 // ---------- car ----------
 if (!profile.name) profile.name = 'Driver ' + (100 + Math.floor(Math.random() * 900));
