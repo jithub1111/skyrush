@@ -242,7 +242,7 @@ export class City {
       if (c.n >= 150) continue;
       c.o += c.v * c.dir * dt; if (c.o > 1500) c.o -= 3000; else if (c.o < -1500) c.o += 3000; }
       const x = drv ? c.x : c.ax ? c.o : c.line, z = drv ? c.z : c.ax ? c.line : c.o; if (!drv && this.blocked && this.blocked.has((Math.round(x / 10)) * 10007 + Math.round(z / 10))) continue;
-      if (E && !E.sees(x, 1 + (drv && c.g || 0), z, 4) && !E.lights(x, 1, z)) continue; const y = drv ? c.y : c.ax ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI), m = M[cam && (cam.x - x) ** 2 + cam.y * cam.y + (cam.z - z) ** 2 < fine2 ? 0 : 1], a = m.instanceMatrix.array, o = m.count * 16;
+      if (E && !E.seen(x, 1 + (drv && c.g || 0), z, 4) && !E.lights(x, 1, z)) continue; const y = drv ? c.y : c.ax ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI), m = M[cam && (cam.x - x) ** 2 + cam.y * cam.y + (cam.z - z) ** 2 < fine2 ? 0 : 1], a = m.instanceMatrix.array, o = m.count * 16;
       a.fill(0, o, o + 16); a[o] = a[o + 10] = C(y); a[o + 2] = -S(y); a[o + 5] = 1; a[o + 8] = S(y); a[o + 12] = x; a[o + 13] = (drv ? c.g || 0 : -KERB) - 0.05; a[o + 14] = z; a[o + 15] = 1; m.instanceColor.array.set(c.rgb, m.count * 3); m.count++; }
       for (const m of M) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; });
     this.marks.update(dt); if (!cam) return;
@@ -251,6 +251,8 @@ export class City {
   }
   // what is too small to be seen in the reflections on a car
   small() { const l = [...this.trafficMesh.flat(), ...this.stock.small()]; for (const k in this.sets) if (!/^(leaf|trunk|fuel)/.test(k)) l.push(...this.sets[k].mesh); return l; }
+  // the batches sorted for the view ahead, which the picture in the mirrors leaves out
+  ahead() { const l = [this.trim.g]; for (const s of [...Object.values(this.stock.sets).map((q) => q.m), ...Object.values(this.sets).map((q) => q.mesh)]) l.push(...s); return l; }
   // the photographs of the surroundings (probes in main.js) look in all directions: they also draw what is out of the picture. Needs `wide`
   around(on) { this.stock.around(on); for (const k in this.sets) for (const m of this.sets[k].mesh) if (m.full != null) m.count = on ? m.full : m.main; }
   // choose which props to draw: full detail close by, simple shapes further out, nothing beyond `near`.

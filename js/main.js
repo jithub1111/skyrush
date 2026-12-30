@@ -11,7 +11,7 @@ import { rideGhost } from './bike.js'; import { Mount } from './mount.js';
 import { CARS, PAINTS, FINISHES, DEFAULT_CUSTOM, buildCarMesh, setTint, tintOf, syncCarMesh, loadCarModel, loadLite, liteReady, modelReady, carLevel, castPass } from './cars.js';
 import { City } from './city.js';
 import * as Land from './land.js';
-import { Turf, GANGS, allRaces as turfRaces, trackOf, turfSpot, findSpots } from './turf.js';
+import { Turf, GANGS, allRaces as turfRaces, trackOf, sizeOf, turfSpot, findSpots } from './turf.js';
 import { renderTurf } from './turfmap.js';
 import { Outlands } from './outland.js';
 import { Lawn } from './green.js';
@@ -65,7 +65,7 @@ import { Closet } from './closet.js';
 import { Depart, Trip } from './depart.js';
 import { Enter } from './enter.js';
 import { Ride } from './lift.js';
-import { Cabin } from './cabin.js'; import { Helmet } from './helmet.js';
+import { Cabin } from './cabin.js'; import { Mirror } from './mirror.js'; import { Helmet } from './helmet.js';
 import { bays } from './bays.js';
 
 const $ = (id) => document.getElementById(id);
@@ -516,7 +516,7 @@ function endLoan() { const L = profile.loan; if (!L) return; delete profile.loan
 function goWalk() { if (!showroom.ready) return; mode = 'garage'; lift.busy = 0; showroom.riding = false; showroom.lift = 0; $('wFloors').classList.remove('on'); floor(0); show('walk'); $('wCars').classList.remove('on'); setTimeout(() => walk.on && showroom.prepareUp().catch(() => {}), 1500); $('wDecor').classList.remove('on'); walk.start(3.4, 6.4, Math.PI + 0.5); return bring(profile.who); }
 async function bring(id, fit = profile.fits?.[id]) { // the person, dressed; without them it stays in first person
   const w = PEOPLE.find((p) => p.id === id) || PEOPLE[0], f = fit || w.fit, M = walk.man, same = M?.who.id === w.id; if (same && M.fit === f) return; const n = (bring.n = (bring.n || 0) + 1);
-  try { if (same) { const o = await loadFit(f, hue(f)); if (n === bring.n && walk.man === M) M.wear(o); return; } const m = await loadPerson(w.id, f, hue(f), profile.build?.[w.id]); if (n !== bring.n) return m.dispose(); walk.put(m); } catch (e) { console.warn('person', e.message); }
+  try { if (same) { const o = await loadFit(f, hue(f)); if (n === bring.n && walk.man === M) M.wear(o); return; } const m = await loadPerson(w.id, f, hue(f), profile.build?.[w.id], busy()); if (n !== bring.n) return m.dispose(); walk.put(m); } catch (e) { console.warn('person', e.message); }
 }
 const hue = (f) => profile.hue?.[f] || 0, swims = (f) => !!FITS.find((q) => q.id === f)?.swim, wearing = () => profile.fits?.[me()] || PEOPLE.find((p) => p.id === me()).fit, me = () => (PEOPLE.find((p) => p.id === profile.who) || PEOPLE[0]).id;
 function dress(id, fit) { profile.who = id; if (fit) { const old = wearing(); if (swims(fit)) { if (!swims(old) && FITS.find((q) => q.id === old)?.g === fit[0]) profile.dry = { ...profile.dry, [id]: old }; profile.wet = { ...profile.wet, [id]: fit }; } profile.fits = { ...profile.fits, [id]: fit }; } saveProfile(); return bring(id); }
@@ -615,7 +615,7 @@ let race = null, camMode = 0, acc = 0;
 // cameras: 0 chase, 1 hood (looking over the bonnet), 2 far chase, 3 bumper
 const CAM_NAMES = ['Chase camera', 'Hood camera', 'Far chase camera', 'Bumper camera', 'Inside the car', 'Middle chase camera'], CAM_ORDER = [0, 4, 1, 5, 2, 3];
 // ---------- the view from the driver's seat ----------
-const cabin = (app.cabin = new Cabin({ scene })); const helmet = (app.helmet = new Helmet({ scene })); let inCab = false, cabWas = false; const inHelmet = () => carSpec.bike && (camMode === 3 || camMode === 4) && !!carMesh.userData.bike;
+const cabin = (app.cabin = new Cabin({ scene })); const helmet = (app.helmet = new Helmet({ scene })), mirror = (app.mirror = new Mirror(renderer, city, PHONE)), mirAt = new THREE.Vector3(); let inCab = false, cabWas = false; const inHelmet = () => carSpec.bike && (camMode === 3 || camMode === 4) && !!carMesh.userData.bike;
 const cabReady = () => camMode === 4 && !carSpec.bike && cabin.prepare(duty ? 'toro' : carSpec.id, custom().color);
 function cabInfo() { // what the gauges and the screen show
   const st = race.test ? null : race.roam ? roamStatus() : events.status(race, X), pos = !race.chase && !race.crew && bots.length ? race.place || racePosition() : 0, mph = profile.units === 'mph', b = car.bonus; return { v: Math.round(Math.abs(car.vf || 0) * (mph ? 2.237 : 3.6)), mph, rpm: Math.min(1, car.rpm), gear: car.vf < -0.5 ? 'R' : car.gear, boost: [car.boost > 0 ? 1 : car.nitro, Math.min(1, b), Math.max(0, b - 1)], map: mini, round: race.roam,
@@ -639,7 +639,7 @@ const LEVELS = { easy: { skill: 0.9, goal: [-6, -24, -42, -60, -75], min: 0.78, 
 function clearBots() { bots.forEach((b) => b.dispose()); bots = []; if (race) race.bots = []; }
 const FIELDS = [['brute', 'tormenta', 'comet', 'outlaw', 'vortex', 'ridge'], ['fiamma', 'notte', 'hammer', 'aurora', 'wasp', 'comet'], ['monarch', 'brio', 'lynx', 'brute', 'bastion', 'vortex'], ['toro', 'regent', 'ridge', 'coaster', 'summit', 'brute'], ['argent', 'kurier', 'falke', 'baron', 'kanzler', 'comet']]; // each track has its own line-up of rivals
 const BIKES = CARS.filter((c) => c.bike && c.id !== 'sentinel').map((c) => c.id); // on a motorcycle you race motorcycles
-const turnBy = (l, k) => l.map((_, i) => l[(i + k) % l.length]), rivalCars = (track) => (carSpec.bike && !(track?.west && race.ev?.boss) ? turnBy(BIKES, Math.max(0, PRESETS.findIndex((t) => t.id === track?.id))): track?.west ? ((g) => (path.samples.length && race.ev?.boss ? [g.bossCar] : g.cars))(GANGS[race.ev?.gang] || GANGS.heirs) : FIELDS[Math.max(0, PRESETS.findIndex((t) => t.id === track?.id)) % FIELDS.length]).filter((id) => id !== carSpec.id || race?.ev?.boss).map((id) => CARS.find((c) => c.id === id));
+const turnBy = (l, k) => l.map((_, i) => l[(i + k) % l.length]), rivalCars = (track) => (carSpec.bike && !(track?.west && race?.ev?.boss) ? turnBy(BIKES, Math.max(0, PRESETS.findIndex((t) => t.id === track?.id))): track?.west ? ((g) => (path.samples.length && race?.ev?.boss ? [g.bossCar] : g.cars))(GANGS[race?.ev?.gang] || GANGS.heirs) : FIELDS[Math.max(0, PRESETS.findIndex((t) => t.id === track?.id)) % FIELDS.length]).filter((id) => id !== carSpec.id || race?.ev?.boss).map((id) => CARS.find((c) => c.id === id));
 function spawnBots(n, gridIdx, duel) {
   const D = LEVELS[profile.diff] || LEVELS.normal;
   const pool = rivalCars(path.track);
@@ -651,7 +651,7 @@ function spawnBots(n, gridIdx, duel) {
   const cars = [car, ...bots.map((b) => b.car)]; for (const b of bots) b.setRivals(cars);
 }
 function carMaterials(mesh) { // sets the car up for local reflections and lists its textures
-  const tex = new Set(); mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) { if (t.isMeshStandardMaterial) { if (!t.defines.LOCAL_PROBE) { t.defines.LOCAL_PROBE = 1; t.needsUpdate = true; } if (probes.cur) t.envMap = probes.cur.rt.texture; } for (const k in t) if (t[k]?.isTexture && !t[k].isRenderTargetTexture) tex.add(t[k]); } });
+  const tex = new Set(); mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) { if (t.isMeshStandardMaterial) { if (!t.defines.LOCAL_PROBE) { t.defines.LOCAL_PROBE = 1; t.needsUpdate = true; } if (probes.cur) t.envMap = probes.cur.rt.texture; } for (const k in t) if (t[k]?.isTexture && !t[k].isRenderTargetTexture) tex.add(t[k]); if (t.userData.art?.isTexture) tex.add(t.userData.art); } });
   return tex;
 }
 const ahead = (what) => { const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); const done = renderer.compileAsync(what, camera, scene); renderer.setRenderTarget(rt); return done; }; // prepares the programs of something before it is drawn
@@ -665,7 +665,19 @@ async function bit(what) {
   for (const o of new Set(l.values())) { await ahead({ traverse: (f) => f(o), traverseVisible() { } }); await new Promise((r) => setTimeout(r, 40)); }
 }
 Bot.wait = PHONE ? calm : null; // on a phone the rivals keep their light copies until the race is over
+// The shape of a detailed car is up to 16 MB. It goes to the graphics chip in portions of about a megabyte, long before the car is seen
+const feeder = { sc: new THREE.Scene(), cam: new THREE.PerspectiveCamera(), rt: null, o: null, seen: new WeakSet(),
+  draw(g) { const o = (this.o ||= new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#000' }))); this.rt ||= new THREE.WebGLRenderTarget(1, 1); if (!o.parent) { o.frustumCulled = false; this.sc.add(o); } o.geometry = g; const rt = renderer.getRenderTarget(), h = casts.hold; casts.hold = true; renderer.setRenderTarget(this.rt); try { renderer.render(this.sc, this.cam); } finally { casts.hold = h; renderer.setRenderTarget(rt); } } };
+async function feed(mesh) {
+  const L = new Set(); mesh.traverse((o) => { if (o.isMesh && !feeder.seen.has(o.geometry)) L.add(o.geometry); }); let n = 0; const rest = async (b) => { if ((n += b) > 1e6) { n = 0; await new Promise((r) => setTimeout(r, 40)); } };
+  for (const g of L) {
+    feeder.seen.add(g); g.boundingSphere || g.computeBoundingSphere();
+    for (const [k, a] of Object.entries(g.attributes)) { const t = new THREE.BufferGeometry(); t.setAttribute(k, a); t.boundingSphere = g.boundingSphere; t.setDrawRange(0, 0); feeder.draw(t); await rest((a.data || a).array.byteLength); } // never dispose of t: the buffers belong to g
+    feeder.draw(g); await rest(g.index?.array.byteLength || 0);
+  }
+}
 Bot.prepare = async (mesh) => {
+  await feed(mesh);
   for (const t of carMaterials(mesh)) { renderer.initTexture(t); await new Promise((r) => setTimeout(r, 30)); }
   await Promise.race([bit(mesh), new Promise((r) => setTimeout(r, busy() ? 30000 : 8000))]); // a graphics chip that loses track must not leave a car out for good
   if (probes.cur) setEnv(mesh, probes.cur.rt.texture);
@@ -775,7 +787,7 @@ const TURF_BOTS = { race: 3, knockout: 3, wreck: 5, duel: 1, canyon: 1 }, turfOp
 function turfRace(e) { $('fade').classList.add('on'); setTimeout(() => { startRace(trackOf(e), { ...turfOpts(e), back: '!' + e.id }); $('fade').classList.remove('on'); }, 420); } // from the street into the race, and afterwards back to the same place
 function turfCard(e) { // the gang waits at the start
   const G = GANGS[e.gang], z = e.zone; mode = 'paused'; show('offer'); cue([392, 523], 0.25, 0.12, 0.1);
-  $('ofB').innerHTML = `<div class="ofT"><span class="k" style="color:${G.color}">${esc(G.name)}, ${esc(z ? z.name : e.district.name)}</span><h2>${esc(e.boss ? `${G.boss}: ${e.name}` : e.name)}</h2><p>${esc(TYPES[e.type].name)}, ${(trackOf(e).pieces[0].pts.length / 1000 * (e.laps || 1)).toFixed(1)} km. ${Turf.need(e)}.</p><p class="ofP">${z ? (turf.mine(z) ? 'You hold this area.' : `${turf.wins(z)} of 2 wins to take ${esc(z.name)}.`) : `Win and ${e.boss === 2 ? esc(e.district.name) + ' is yours' : 'the canyon duel comes next'}.`}</p><div class="row"><button class="pri" id="ofYes">Race</button><button id="ofNo">Drive on</button></div></div>`;
+  $('ofB').innerHTML = `<div class="ofT"><span class="k" style="color:${G.color}">${esc(G.name)}, ${esc(z ? z.name : e.district.name)}</span><h2>${esc(e.boss ? `${G.boss}: ${e.name}` : e.name)}</h2><p>${esc(TYPES[e.type].name)}, ${(sizeOf(e) / 1000 * (e.laps || 1)).toFixed(1)} km. ${Turf.need(e)}.</p><p class="ofP">${z ? (turf.mine(z) ? 'You hold this area.' : `${turf.wins(z)} of 2 wins to take ${esc(z.name)}.`) : `Win and ${e.boss === 2 ? esc(e.district.name) + ' is yours' : 'the canyon duel comes next'}.`}</p><div class="row"><button class="pri" id="ofYes">Race</button><button id="ofNo">Drive on</button></div></div>`;
   $('ofNo').onclick = () => { mode = 'race'; show('hud'); acc = 0; }; $('ofYes').onclick = () => turfRace(e); }
 function rent() { if (!owned('glasswater')) return; const d = Math.floor(Date.now() / 864e5); if (profile.rent === d) return; profile.rent = d; saveProfile(); career.spend(-1000); flash('+1,000 credits', 2, 'Glasswater, today'); }
 const rewindsFull = () => (owned('palmera') ? 4 : 3);
@@ -1366,6 +1378,12 @@ function showCam(dt) {
 // ---------- main loop ----------
 const editor = new Editor(app);
 let last = performance.now(), menuT = 0, lastInp = { throttle: 0, brake: 0 };
+// What is behind, for the mirrors seen from inside the car and out of the helmet: a small picture every third frame on phones, every second elsewhere, less often where the game already struggles.
+// Left out: the car itself, rain, grass, people and everything made of glow and smoke
+function mirrors() {
+  if (!mirror.due((PHONE ? 3 : 2) + (lite || profile.quality !== 'high' ? 2 : 0))) return; const keep = [env.dome, traffic.glow, roam.streets?.glow];
+  mirror.draw(scene, [carMesh, ghostMesh, cabin.g, lawn.mesh, ...bots.map((b) => b.tag), ...(folk.mesh || []).flat(), ...scene.children.filter((o) => (o.isMesh || o.isPoints || o.isLine) && !o.material.isMeshStandardMaterial && !keep.includes(o))]); for (const u of [cabin.u, helmet.pane.uniforms]) if (u) { u.uRear.value = mirror.texture; u.uSeen.value = 1; }
+}
 function stillLife() { if (showroom.ready) showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(0); }); else composer.render(0); }
 function frame(now) {
   renderer.info.reset();
@@ -1422,6 +1440,7 @@ function frame(now) {
   const cabNow = inCab && !carSpec.bike; if (cabin.on && !cabNow) cabin.hide(); if (helmet.on && !(inCab && carSpec.bike)) helmet.hide(); if (inCab !== cabWas) { cabWas = inCab; $('hud').classList.toggle('cab', inCab); }
   tags(); if (mode !== 'race') { streaks.set(car.vel, 0); if ($('dmeter').className) $('dmeter').className = ''; }
   mpFrame(dt); if (mode !== 'race') updateAudio(mode === 'replay' ? lastInp : { throttle: leave.on ? leave.th : 0 }, dt);
+  if (cabin.on) mirror.aim(mirAt.set(0, 0.06, 0.3).applyQuaternion(cabin.g.quaternion).add(cabin.g.position), cabin.g.quaternion); else if (helmet.on && helmet.panes) mirror.aim(mirAt.set(0, 0.85, 0.3).applyQuaternion(carMesh.quaternion).add(carMesh.position), carMesh.quaternion); else mirror.off();
   const away = leave.on && leave.trip; /* the city is being made ready out of sight */ if (!away) city.wide = mode === 'race' && probes.list.some((q) => !q.rt); if (mode !== 'garage') city.glance(camera); estates.frame(dt, race?.roam && mode !== 'garage' ? car.pos : null, env.p.night); if (!away) { city.sight.light(env.sun, env.near.target.position, env.span); city.update(dt, camera.position, camera); outland.update(camera.position, camera); lawn.frame(camera.position, camera.getWorldDirection(_look), !!world.land && mode !== 'garage'); } streetLife(dt); env.time(now / 1000); probes.update(); for (const c of shown) c.showDone(); shown = [];
   const gar = mode === 'garage' && (showroom.ready || leave.on); U.fogP.value[2] = leave.on && leave.t > 0.4 ? 0.9 : gar ? 0 : env.p.night; U.fx.value[0] = gar ? 0 : env.p.wet; U.fx.value[1] = gar ? 0 : env.p.rain; // the hall is indoors
   wetPass.enabled = profile.quality === 'high' && !lite && !gar; show3d.update(dt, camera.position, gar ? null : camera.getWorldDirection(_v), renderer.domElement.height, city.wide || gar ? null : city.sight); bloom.strength = gar ? 0.26 : env.p.bloom * 1.15; rain.update(dt, camera.position, mode === 'race' ? car.vel : _d.set(0, 0, 0), !gar && camera.position.y > 0);
@@ -1430,7 +1449,7 @@ function frame(now) {
   fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
   fu.exposure.value = gar ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = gar ? 0 : env.p.sunI + fl * 3.2; if (gar || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
   fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * (moving() ? 0.022 : 0.075) + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
-  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); still.step(camera, dt, moving() && (mode === 'race' || mode === 'replay') && !(race?.rew > 0), [[carMesh, carSpec.look], ...[...bots, ...police.units].filter((b) => b.mesh && !b.gone).sort((a, b) => a.mesh.position.distanceToSquared(camera.position) - b.mesh.position.distanceToSquared(camera.position)).map((b) => [b.mesh, b.car?.spec?.look || carSpec.look])], rush(car.speed) / 220); composer.render(dt); } } autoResolution(rawMs); home.frame(rawMs); leave.after();
+  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); still.step(camera, dt, moving() && (mode === 'race' || mode === 'replay') && !(race?.rew > 0), [[carMesh, carSpec.look], ...[...bots, ...police.units].filter((b) => b.mesh && !b.gone).sort((a, b) => a.mesh.position.distanceToSquared(camera.position) - b.mesh.position.distanceToSquared(camera.position)).map((b) => [b.mesh, b.car?.spec?.look || carSpec.look])], rush(car.speed) / 220); composer.render(dt); mirrors(); } } autoResolution(rawMs); home.frame(rawMs); leave.after();
 }
 applyQuality();
 if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); } // the wet night city shows the new lighting best

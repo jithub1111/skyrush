@@ -27,7 +27,7 @@ export const ZONES = [
 const lines = {};
 export function lineOf(z) {
   if (lines[z.id]) return lines[z.id]; let l;
-  if (z.road) { const L = Land.canyon(z.road); l = []; for (let i = z.from - LEAD; i <= z.to; i += 2) l.push({ x: L[i].x, z: L[i].z, h: L[i].h }); } else if (z.marks) l = Land.course(z.marks, { R: 18 }).filter((_, i) => i % 2 === 0); else l = Land.wayTo({ x: z.a[0], z: z.a[1], h: z.a[2] }, { x: z.b[0], z: z.b[1], h: null });
+  if (z.road) { const L = Land.canyon(z.road); l = []; for (let i = z.from - LEAD; i <= z.to; i += 2) l.push({ x: L[i].x, z: L[i].z, h: L[i].h }); } else if (z.marks) l = Land.plan(z.marks, { R: 18 }).filter((_, i) => i % 2 === 0); else l = Land.wayTo({ x: z.a[0], z: z.a[1], h: z.a[2] }, { x: z.b[0], z: z.b[1], h: null });
   let d = 0; l = l.map((p, i) => { if (i) d += Math.hypot(p.x - l[i - 1].x, p.z - l[i - 1].z); return { x: p.x, z: p.z, h: p.h, d }; }); l.g0 = l.findIndex((p) => p.d >= LEAD); l.g1 = l.findLastIndex((p) => p.d <= d - 14); l.len = l[l.g1].d - l[l.g0].d; return (lines[z.id] = l);
 }
 let known = false; export const linesKnown = () => known;

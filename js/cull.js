@@ -6,7 +6,7 @@ const TURN = 0.14, MOVE = 12; // how far the camera may turn and move before the
 const _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3(), _d = new THREE.Vector3();
 
 export class Sight {
-  constructor() { this.n = new Float32Array(12); this.p = new THREE.Vector3(); this.f = new THREE.Vector3(); this.u = new THREE.Vector3(); this.fov = 0; this.asp = 0; this.off = ''; this.on = false; this.seq = 0; this.hz = new Horizon(); this.lit = { on: false, x: new THREE.Vector3(), y: new THREE.Vector3(), a: 0, b: 0, w: 0 }; }
+  constructor() { this.n = new Float32Array(12); this.p = new THREE.Vector3(); this.f = new THREE.Vector3(); this.u = new THREE.Vector3(); this.fov = 0; this.asp = 0; this.off = ''; this.on = false; this.back = null; this.seq = 0; this.hz = new Horizon(); this.lit = { on: false, x: new THREE.Vector3(), y: new THREE.Vector3(), a: 0, b: 0, w: 0 }; }
   // has the camera moved enough for a new choice?
   stale(cam) {
     _f.set(0, 0, -1).applyQuaternion(cam.quaternion); _u.set(0, 1, 0).applyQuaternion(cam.quaternion); const c = Math.cos(TURN), v = cam.view?.enabled ? cam.view.offsetX + ',' + cam.view.offsetY : '';
@@ -21,6 +21,9 @@ export class Sight {
   }
   // is a thing of about `r` metres standing at x, y, z in the picture, and not behind a house or a hill? top: how high it reaches
   sees(x, y, z, r, top = y + r) { return this.faces(x, y, z, r) && !this.hz.hides(x, top, z, r); }
+  // the same, or in the picture of the mirrors (`back`, see mirror.js), which reaches 200 m
+  seen(x, y, z, r, top) { return this.sees(x, y, z, r, top) || this.behind(x, y, z, r); }
+  behind(x, y, z, r) { const B = this.back; return !!B && (x - B.p.x) ** 2 + (z - B.p.z) ** 2 < 40000 && B.faces(x, y, z, r); }
   // the same without looking for what stands in front
   faces(x, y, z, r) { const P = this.n, a = x - this.p.x, b = y - this.p.y, c = z - this.p.z, k = -r - MOVE; return a * P[0] + b * P[1] + c * P[2] > k && a * P[3] + b * P[4] + c * P[5] > k && a * P[6] + b * P[7] + c * P[8] > k && a * P[9] + b * P[10] + c * P[11] > k; }
   // the square of the city that the sharp shadow map covers, seen from the sun
@@ -42,5 +45,5 @@ export function release(o) { if (o.lent) { o.index = null; o.attributes = {}; } 
 export class Herd {
   constructor(parent, hi, lo, mat, list, { near = 90, r = 15, cast = false } = {}) { this.L = list.map((m) => m.clone().toArray()); this.near = near; this.r = r; this.cast = cast; this.q = -1; this.m = [hi, lo].map((g) => { const m = shadowFirst(new THREE.InstancedMesh(g, mat, list.length)); m.castShadow = cast; m.receiveShadow = true; m.frustumCulled = false; parent.add(m); return m; }); this.update(null, null); }
   update(cam, E) { const q = E ? E.seq : 0; if (this.q === q) return; this.q = q; const n = [0, 0], late = [], put = (l, k) => this.m[k].instanceMatrix.array.set(l, n[k]++ * 16);
-    for (const l of this.L) { const x = l[12], y = l[13], z = l[14], k = cam && Math.hypot(x - cam.x, y - cam.y, z - cam.z) > this.near ? 1 : 0; if (!E || this.cast && E.shades(x, z, this.r, y + this.r)) put(l, k); else if (E.sees(x, y, z, this.r)) late.push([l, k]); } this.m.forEach((m, k) => { m.cast = n[k]; }); for (const [l, k] of late) put(l, k); this.m.forEach((m, k) => { m.count = n[k]; m.visible = n[k] > 0; m.castShadow = this.cast && m.cast > 0; if (n[k]) send(m); }); }
+    for (const l of this.L) { const x = l[12], y = l[13], z = l[14], k = cam && Math.hypot(x - cam.x, y - cam.y, z - cam.z) > this.near ? 1 : 0; if (!E || this.cast && E.shades(x, z, this.r, y + this.r)) put(l, k); else if (E.seen(x, y, z, this.r)) late.push([l, k]); } this.m.forEach((m, k) => { m.cast = n[k]; }); for (const [l, k] of late) put(l, k); this.m.forEach((m, k) => { m.count = n[k]; m.visible = n[k] > 0; m.castShadow = this.cast && m.cast > 0; if (n[k]) send(m); }); }
 }

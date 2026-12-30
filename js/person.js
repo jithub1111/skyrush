@@ -2,7 +2,7 @@
 // so a hand can reach for a door handle and a foot can step over a sill wherever the car stands.
 import * as THREE from 'three';
 import { castU } from './cast.js';
-import { get, raw, picture, headMesh, bodyMesh, FACE } from './body.js';
+import { get, raw, picture, headSteps, bodySteps, all, FACE } from './body.js';
 import { headMats, bodyMat } from './skin.js';
 import { SETS, garment, swimMat } from './swimwear.js';
 import { Mold } from './shape.js';
@@ -22,17 +22,21 @@ const TIE = { zoe: [0, 164, -12.5], leo: [0, 162, -9], kim: [0, 171, -10], lea: 
 const shots = async (d) => Object.fromEntries(await Promise.all(Object.entries(d.pics).map(async ([k, p]) => [k, await picture(p, k.endsWith('_n'))])));
 const outfit = async (id, set = 0) => { const o = await get(id === 'm_swim' ? 'm_trunk' : id), /* m_swim.json is the body under every garment of the men */ d = o.base ? await get(o.base) : o; return { id, set, d, over: o.base ? o : null, pics: await shots(d) }; };
 export const loadFit = (id, set) => outfit(id, set);
-export async function loadPerson(id, fit, set, build) {
-  const who = PEOPLE.find((p) => p.id === id) || PEOPLE[0], wear = FITS.find((f) => f.id === fit && f.g === who.g)?.id || who.fit, [d, o, mv] = await Promise.all([get(who.id), outfit(wear, set), get('move_' + who.g)]); return new Person(who, d, mv, await shots(d), o, build);
+const rest = () => new Promise((r) => setTimeout(r, 20));
+export async function loadPerson(id, fit, set, build, slow) { // slow: a few milliseconds at a time, for when somebody is driving
+  const who = PEOPLE.find((p) => p.id === id) || PEOPLE[0], wear = FITS.find((f) => f.id === fit && f.g === who.g)?.id || who.fit, [d, o, mv] = await Promise.all([get(who.id), outfit(wear, set), get('move_' + who.g)]); const P = new Person(who, d, await shots(d), build), it = P.begin(o, mv); if (slow) { await rest(); for (let t = performance.now(); !it.next().done;) if (performance.now() - t > 5) { await rest(); t = performance.now(); } } else all(it); return P;
 }
 export class Person {
-  constructor(who, d, mv, pics, fit, build) {
+  constructor(who, d, pics, build) { // begin() has to follow
     this.who = who; this.d = d; this.pics = pics; const G = (this.root = new THREE.Group()), rig = (this.rig = new THREE.Group()); rig.scale.setScalar(0.01); G.add(rig); this.b = {}; this.rest = {};
     const bones = d.bones.map((b) => { const o = new THREE.Bone(); o.name = b.n; o.position.fromArray(b.t); o.quaternion.fromArray(b.q); this.b[b.n.slice(6) || 'root'] = o; this.rest[b.n.slice(6)] = o.quaternion.clone(); return o; }); d.bones.forEach((b, i) => (b.p < 0 ? rig : bones[b.p]).add(bones[i])); this.skel = new THREE.Skeleton(bones, d.inv.map((a) => new THREE.Matrix4().fromArray(a)));
     this.U = { uKc: { value: new THREE.Color(1, 0.9, 0.78) }, uKa: { value: 1 }, uRim: { value: new THREE.Color(0.2, 0.25, 0.35) }, uTone: { value: new V3(1, 1, 1) }, uSway: { value: new V3() }, uFit: { value: new THREE.Vector2(1, 1) }, uWet: { value: new THREE.Vector2(0, 0) }, uMouth: { value: 0.05 }, uSoft: { value: [new V3(), new V3(), new V3(), new V3()] }, uHy: { value: new THREE.Vector2(d.lo[1] + d.sz[1] * 0.25, d.lo[1] + d.sz[1] * 0.72) } };
-    this.headMats = headMats({ ...d, g: who.g, tie: TIE[who.id] }, pics, this.U, !matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory || 4) > 4); this.mold = new Mold(d.bones, d.inv, who.g); this.build = build || null; this.wear(fit);
+    this.headMats = headMats({ ...d, g: who.g, tie: TIE[who.id] }, pics, this.U, !matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory || 4) > 4); this.mold = new Mold(d.bones, d.inv, who.g); this.build = build || null;
+  }
+  * begin(fit, mv) {
+    const { rig } = this; yield* this.dressing(fit); yield;
     this.mix = new THREE.AnimationMixer(rig); this.act = {}; this.sp = {};
-    this.teach(mv);
+    yield* this.lessons(mv); yield;
     this.arm = { w: 0, t: 0, d: 0, s: 0 }; this.w = {}; this.want = {}; this.play('idle', 0); this.ik = {}; this.v = 0; this.mix.update(0);
   }
   stand(dt) { // standing still: long recordings of people who wait, in turn, joined by the short one. All of them begin and end in the same place
@@ -41,22 +45,25 @@ export class Person {
     const calm = this.arm.w > 0.01 || this.room?.arm > 0.1 || this.look, W = this.wait; if (W && ((calm && W !== this.waits[0]) || this.act[W].time > this.act[W].getClip().duration - 0.6)) { this.wait = null; this.waitT = 0.8 + Math.random() * 2.5; this.fade = 0.7; }
     if (!this.wait && (this.waitT -= dt) < 0) { const A = calm ? this.waits.slice(0, 1) : this.waits.filter((k) => k !== this.last), k = (this.wait = this.last = A[Math.random() * A.length | 0]); this.act[k].reset().play(); this.fade = 0.7; } return this.wait || 'idle';
   }
-  teach(mv) { // recordings, made into moves of this skeleton
+  teach(mv) { all(this.lessons(mv)); }
+  * lessons(mv) { // recordings, made into moves of this skeleton
     const d = this.d;
     for (const [k, c] of Object.entries(mv)) {
       const q = raw(c.q, Int16Array), T = Float32Array.from({ length: c.n }, (_, i) => i / (c.n - 1) * c.dur), tr = c.names.map((nm, i) => new THREE.QuaternionKeyframeTrack(nm + '.quaternion', T, Float32Array.from(q.subarray(i * c.n * 4, (i + 1) * c.n * 4), (v) => v / 32767))); tr.push(new THREE.VectorKeyframeTrack(d.bones[0].n + '.position', T, k === 'sit' || k === 'up' ? c.r.map((v, i) => (i % 3 === 2 ? v - 46 : v)) : c.r)); // sitting and getting up go on where sitting down ended: 46 cm behind the feet
-      const a = (this.act[k] = this.mix.clipAction(new THREE.AnimationClip(k, c.dur, tr))); this.sp[k] = c.sp; if (!LOOPS[k]) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } a.enabled = true; a.setEffectiveWeight(0);
+      const a = (this.act[k] = this.mix.clipAction(new THREE.AnimationClip(k, c.dur, tr))); this.sp[k] = c.sp; if (!LOOPS[k]) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } a.enabled = true; a.setEffectiveWeight(0); yield;
     }
   }
   async swims() { if (this.act.breast) return; this.teach(await get('swim_' + this.who.g)); } // strokes: CMU motion capture database, made to fit by tools/people/strokes.py
-  wear(fit) { // puts the head on these clothes
+  wear(fit) { all(this.dressing(fit)); }
+  * dressing(fit) { // puts the head on these clothes
     const part = (g, mats) => { const m = new THREE.SkinnedMesh(g, mats); m.frustumCulled = false; this.rig.add(m); m.bind(this.skel, new THREE.Matrix4()); return m; }, old = this.parts; this.fit = fit.id; this.set = fit.set; this.dark = null; const o = fit.d, t = (this.d.necks[fit.over ? fit.over.base : fit.id]?.n === 0 && this.d.scan || this.d.tone).map((v, i) => Math.min(1.6, Math.max(0.02, v / o.tone[i]))); this.U.uTone.value.set(...t);
-    const hg = headMesh(this.d, fit.over ? fit.over.base : fit.id, FINE), bg = bodyMesh(o, fit.over); if (this.headMats.length > 2) hg.addGroup(hg.groups[1].start, hg.groups[1].count, 2); this.parts = [part(hg, this.headMats), part(bg, [bodyMat(o, fit.pics, this.U, bg.userData.cm)])]; this.mats = [...this.headMats, ...this.parts[1].material]; if (fit.over) { this.cloth = part(garment(fit.over, fit.id), [swimMat(fit.id, fit.set, this.U)]); this.parts.push(this.cloth); this.mats.push(...this.cloth.material); } else this.cloth = null;
-    this.shape(this.build);
+    const hg = yield* headSteps(this.d, fit.over ? fit.over.base : fit.id, FINE), bg = yield* bodySteps(o, fit.over); yield; if (this.headMats.length > 2) hg.addGroup(hg.groups[1].start, hg.groups[1].count, 2); this.parts = [part(hg, this.headMats), part(bg, [bodyMat(o, fit.pics, this.U, bg.userData.cm)])]; this.mats = [...this.headMats, ...this.parts[1].material]; if (fit.over) { this.cloth = part(garment(fit.over, fit.id), [swimMat(fit.id, fit.set, this.U)]); this.parts.push(this.cloth); this.mats.push(...this.cloth.material); } else this.cloth = null;
+    yield; yield* this.shaping(this.build);
     if (old) { for (const m of old) { m.geometry.dispose(); m.removeFromParent(); } this.free(old[1].material); old[2]?.material[0].dispose(); if (this.lit) { this.env = null; this.light(...this.lit); } if (this.hid) this.hide = true; }
   }
-  shape(S) { // the build of this person, see shape.js
-    this.build = S; const f = Math.min(2, S?.fit || 0), w = Math.min(2, S?.weight || 0); /* past 2 the shape still grows, the skin markings do not */ this.U.uFit.value.set(Math.max(0.25, 1 + (f > 0 ? 0.55 : 0.6) * f - 0.35 * Math.max(0, w) + 0.15 * Math.max(0, -w)), Math.max(0.35, 1 + (f > 0 ? 0.32 : 0.5) * f - 0.3 * Math.max(0, w))); this.mold.loose = !/bikini|two|high|wrap/.test(this.fit); this.mold.survey(this.parts.slice(1).map((m) => m.geometry)); for (const m of this.parts) { this.mold.give(m.geometry); this.mold.apply(m.geometry, S); } (this.soft ||= new Give(this)).build(S); this.room = this.mold.pose(S); const k = this.room?.wide || 1; for (const s of ['L', 'R']) { const b = this.b[s + '_UpperArm']; (b.userData.at ||= b.position.clone()); b.position.copy(b.userData.at).multiplyScalar(k); } this.rig.scale.setScalar(0.01 * (this.room?.tall || 1));
+  shape(S) { all(this.shaping(S)); }
+  * shaping(S) { // the build of this person, see shape.js
+    this.build = S; const f = Math.min(2, S?.fit || 0), w = Math.min(2, S?.weight || 0); /* past 2 the shape still grows, the skin markings do not */ this.U.uFit.value.set(Math.max(0.25, 1 + (f > 0 ? 0.55 : 0.6) * f - 0.35 * Math.max(0, w) + 0.15 * Math.max(0, -w)), Math.max(0.35, 1 + (f > 0 ? 0.32 : 0.5) * f - 0.3 * Math.max(0, w))); this.mold.loose = !/bikini|two|high|wrap/.test(this.fit); this.mold.survey(this.parts.slice(1).map((m) => m.geometry)); for (const m of this.parts) { yield; this.mold.give(m.geometry); yield; this.mold.apply(m.geometry, S); } yield; (this.soft ||= new Give(this)).build(S); this.room = this.mold.pose(S); const k = this.room?.wide || 1; for (const s of ['L', 'R']) { const b = this.b[s + '_UpperArm']; (b.userData.at ||= b.position.clone()); b.position.copy(b.userData.at).multiplyScalar(k); } this.rig.scale.setScalar(0.01 * (this.room?.tall || 1));
   }
   spread(dt = 0) { // thicker arms and a wider body need room; standing in deep water the arms lie on it and scull
     if (/breast|crawl|back/.test(this.cur)) return; const K = (this.sk = (this.sk || 0) + ((this.scull || 0) - (this.sk || 0)) * (1 - Math.exp(-dt * 4))), q = this.L.t * 1.5, R = this.room || { arm: 0, leg: 0 }, up = _u.set(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(_q)).clone(), sit = this.cur === 'sit' || this.cur === 'down' || this.cur === 'up'; for (const [s, k] of [['L', 1], ['R', -1]]) { const w = 1 - Math.min(1, this.ik['hand' + s]?.w || 0), h = s === 'R' ? 1 - 0.6 * this.arm.w : 1; if (w > 0.01) this.turn(this.b[s + '_UpperArm'], _u4.setFromAxisAngle(up, k * (R.arm * (sit ? 0.5 : 1) * h + K * (0.62 + 0.10 * Math.sin(q))) * w)); if (R.arm > 0.06 && !sit && w > 0.01) this.turn(this.b[s + '_Forearm'], _u4.setFromAxisAngle(up, -k * 0.7 * (R.arm - 0.06) * h * w)); /* the elbows go round the body, the forearms hang down again */ if (K > 0.02 && w > 0.01) this.turn(this.b[s + '_Forearm'], _u4.setFromAxisAngle(_w.set(0, 1, 0), k * K * (-0.55 + 0.35 * Math.sin(q + 0.8)))); if (!sit && !(this.ik['foot' + s]?.w > 0.01)) this.turn(this.b[s + '_Thigh'], _u4.setFromAxisAngle(up, k * R.leg)); }
