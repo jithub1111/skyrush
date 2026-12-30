@@ -5,14 +5,15 @@ import * as THREE from 'three';
 
 // ---------- presets ----------
 const dirOf = (el, az) => { el *= Math.PI / 180; az *= Math.PI / 180; return new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); };
+// rays: how much of the sunlight hangs in the air of the streets.
 // sky: file, HDR range it was encoded with, tint. sun: elevation, azimuth (+z = 0, +x = 90), colour, strength.
 export const SKIES = {
   day: { name: 'Day', file: 'day', range: 4.2, tint: [1, 1, 1], el: 47.86, az: 205, sun: '#ffecd0', sunI: 5.4, env: 1.0, ground: [0.23, 0.22, 0.2],
-    haze: [0.42, 0.56, 0.74], hazeSun: [0.75, 0.74, 0.68], density: 0.00006, night: 0, exposure: 0.84, disk: 60, wet: 0, rain: 0, bloom: 0.16, shafts: 0.25, lift: [0.0, 0.0, 0.004], gain: [1.02, 1.0, 0.97] },
+    haze: [0.42, 0.56, 0.74], hazeSun: [0.75, 0.74, 0.68], density: 0.00006, night: 0, exposure: 0.84, disk: 60, wet: 0, rain: 0, bloom: 0.16, rays: 0.12, shafts: 0.25, lift: [0.0, 0.0, 0.004], gain: [1.02, 1.0, 0.97] },
   dawn: { name: 'Dawn', file: 'dawn', range: 3, tint: [1.1, 1.1, 1.1], el: 9, az: 20, sun: '#ffc2a0', sunI: 4.6, env: 1.35, ground: [0.1, 0.1, 0.12],
-    haze: [0.46, 0.49, 0.62], hazeSun: [1.55, 1.02, 0.80], density: 0.00034, night: 0.42, exposure: 0.96, disk: 0, wet: 0.45, rain: 0, bloom: 0.24, shafts: 0.3, sat: 1.22, con: 0.44, lift: [0.0, 0.004, 0.016], gain: [1.0, 0.99, 1.0] },
+    haze: [0.46, 0.49, 0.62], hazeSun: [1.55, 1.02, 0.80], density: 0.00034, night: 0.42, exposure: 0.96, disk: 0, wet: 0.45, rain: 0, bloom: 0.24, rays: 1.2, shafts: 0.3, sat: 1.22, con: 0.44, lift: [0.0, 0.004, 0.016], gain: [1.0, 0.99, 1.0] },
   sunset: { name: 'Sunset', file: 'set', range: 5, tint: [1, 1, 1], el: 9, az: 20, sun: '#ffa65c', sunI: 6.4, env: 1.3, ground: [0.12, 0.1, 0.1],
-    haze: [0.44, 0.4, 0.42], hazeSun: [2.0, 1.02, 0.42], density: 0.00008, night: 0.3, exposure: 0.92, disk: 0, wet: 0.7, rain: 0, bloom: 0.20, shafts: 0.28, sat: 1.3, con: 0.5, lift: [0.0, 0.0, 0.012], gain: [1.05, 0.99, 0.93] },
+    haze: [0.44, 0.4, 0.42], hazeSun: [2.0, 1.02, 0.42], density: 0.00008, night: 0.3, exposure: 0.92, disk: 0, wet: 0.7, rain: 0, bloom: 0.20, rays: 1.1, shafts: 0.28, sat: 1.3, con: 0.5, lift: [0.0, 0.0, 0.012], gain: [1.05, 0.99, 0.93] },
   night: { name: 'Night', file: 'nt', range: 0.7, gam: 3, tint: [1, 1, 1], el: 47.86, az: 20, sun: '#9fbcff', sunI: 0.34, env: 3.2, ground: [0.02, 0.018, 0.018],
     haze: [0.052, 0.046, 0.092], hazeSun: [0.085, 0.055, 0.11], density: 0.00026, night: 1, exposure: 1.32, disk: 0, glow: [0.105, 0.060, 0.115], wet: 1, rain: 1, bloom: 0.34, shafts: 0, sat: 1.16, con: 0.36, lift: [0.0, 0.004, 0.014], gain: [1.03, 0.99, 1.0] },
   storm: { name: 'Storm', file: 'storm', range: 0.35, gam: 3, tint: [1, 1, 1], el: 48, az: 20, sun: '#a9c4ff', sunI: 0.30, env: 3.0, ground: [0.016, 0.02, 0.022],

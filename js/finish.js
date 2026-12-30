@@ -179,12 +179,20 @@ export function coatMat(m, finish) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp, vPn, vPv;').replace('#include <fog_vertex>', '#include <fog_vertex>\n vPp = position; vPn = normal; vPv = transpose(mat3(modelMatrix)) * (mvPosition.xyz * mat3(viewMatrix));');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vPp, vPn, vPv; uniform vec3 uCoat;
+float wearK = 0.0; float cell(vec3 q) { return fract(sin(dot(q, vec3(41.3, 289.1, 97.7))) * 43758.5); }
 float under(vec2 q, float s) { vec2 d = abs(q) - vec2(0.80, 2.05); return 1.0 - smoothstep(-s, s, max(d.x, d.y)); } // the car's own shadow on the road`)
       .replace('#include <lights_physical_fragment>', `{ float nv = clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0); vec3 c = diffuseColor.rgb; float l = dot(c, vec3(0.3, 0.6, 0.1)); // flop
    vec3 deep = max(mix(vec3(l), c, 1.22), 0.0) * 0.42; diffuseColor.rgb = mix(c, mix(deep, c * 1.12, smoothstep(0.05, 0.95, nv)), uCoat.x);
    if (uCoat.z > 0.5) { float px = max(length(dFdx(vPp)), length(dFdy(vPp))), k = smoothstep(0.0042, 0.0012, px); if (k > 0.01) { vec3 q = floor(vPp * 460.0), h = fract(sin(vec3(dot(q, vec3(12.7, 78.2, 37.7)), dot(q, vec3(39.3, 11.1, 83.2)), dot(q, vec3(73.2, 52.2, 9.2)))) * 43758.5); normal = normalize(normal + (h - 0.5) * 0.15 * k); } } }
+ { float px = max(length(dFdx(vPp)), length(dFdy(vPp))); vec3 n = normalize(vPn), dx = dFdx(vPp), dy = dFdy(vPp), nx = dFdx(n), ny = dFdy(n); // a car that is driven: polished thin on its sharp edges, peppered by stones low at the front and behind the wheels, dusty along the sills
+   float bend = max(dot(nx, dx) / max(dot(dx, dx), 1e-9), dot(ny, dy) / max(dot(dy, dy), 1e-9)), near = smoothstep(0.0060, 0.0016, px); float grit = cell(floor(vPp * 90.0)) * 0.6 + cell(floor(vPp * 240.0)) * 0.4;
+   float edge = smoothstep(55.0, 190.0, bend) * step(length(nx) + length(ny), 0.9) * smoothstep(0.45, 0.75, grit) * near;
+   float front = smoothstep(0.35, 0.8, n.z) * smoothstep(0.95, 0.35, vPp.y) * step(0.9, vPp.z) + smoothstep(0.5, 0.25, vPp.y) * 0.6; vec3 s = vPp * 170.0, i = floor(s), f = fract(s) - 0.5; float r = cell(i); f -= (vec3(cell(i + 3.1), cell(i + 7.7), cell(i + 13.3)) - 0.5) * 0.5; float chip = step(1.0 - 0.022 * min(front, 1.0), r) * smoothstep(0.34, 0.24, length(f)) * smoothstep(0.0040, 0.0014, px);
+   float grime = smoothstep(0.52, 0.16, vPp.y) * (0.65 + 0.35 * cell(floor(vPp * 34.0))) * smoothstep(0.75, 0.1, n.y);
+   wearK = clamp(max(edge * 0.55, chip * 0.8), 0.0, 1.0) * uCoat.y; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.225, 0.22), wearK * 0.8); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.095), grime * 0.16); metalnessFactor *= 1.0 - 0.7 * wearK; roughnessFactor = mix(roughnessFactor, 0.6, max(wearK, grime * 0.4)); }
  #include <lights_physical_fragment>
  #ifdef USE_CLEARCOAT
+ material.clearcoat *= 1.0 - 0.85 * wearK; material.clearcoatRoughness += 0.05 * smoothstep(0.5, 0.18, vPp.y);
  material.clearcoatF0 = vec3(0.082);
  #endif`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
@@ -195,5 +203,5 @@ float under(vec2 q, float s) { vec2 d = abs(q) - vec2(0.80, 2.05); return 1.0 - 
    { float e = dot(clearcoatSpecularIndirect, vec3(0.3, 0.6, 0.1)); e /= e + 0.030 + 0.05 * float(uFogP.z < 0.2); clearcoatSpecularIndirect *= mir * mix(0.55, 1.9, e) * (1.0 + 1.3 * uFogP.z); } // lacquer mirrors with more contrast than a blurred photograph has
    #endif
  }`); };
-  m.customProgramCacheKey = () => 'paint1';
+  m.customProgramCacheKey = () => 'paint2';
 }

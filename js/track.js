@@ -312,7 +312,7 @@ function surface(o, code, uniforms = {}) { // standard material whose colour, ro
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uNoise: { value: nz }, uAsph: { value: as }, uAsN: { value: ASPHN }, uHW: HALF_W, uLn: LANES }, uniforms);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D uNoise, uAsph, uAsN; uniform float uHW; uniform vec4 uLn; float sR, sM, sW; vec3 sE; vec2 sN; ${Object.entries(uniforms).map(([k, u]) => `uniform ${u.value.isTexture ? 'sampler2D' : 'vec3'} ${k};`).join('')}
+      uniform sampler2D uNoise, uAsph, uAsN; uniform float uHW; uniform vec4 uLn; float sR, sM, sW, sA = 1.0; vec3 sE; vec2 sN; ${Object.entries(uniforms).map(([k, u]) => `uniform ${u.value.isTexture ? 'sampler2D' : 'vec3'} ${k};`).join('')}
       float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
       float bx(float x, float a, float b, float w) { return clamp((x - a) / w + 0.5, 0.0, 1.0) - clamp((x - b) / w + 0.5, 0.0, 1.0); }`)
       .replace('#include <color_fragment>', `{ vec2 p = vUv; vec2 w = max(fwidth(p), vec2(0.0015)); vec3 c = vec3(0.5); sR = 0.6; sM = 0.0; sE = vec3(0.0); sN = vec2(0.0); sW = 0.0; float night = uFogP.z;
@@ -323,6 +323,7 @@ function surface(o, code, uniforms = {}) { // standard material whose colour, ro
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); vec2 ux = dFdx(vUv), uy = dFdy(vUv); float dt = ux.x * uy.y - ux.y * uy.x; if (abs(dt) > 1e-9) { vec3 tu = normalize((dx * uy.y - dy * ux.y) * sign(dt)), tv = normalize((dy * ux.x - dx * uy.x) * sign(dt)); normal = normalize(normal + tu * sN.x + tv * sN.y); } }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += sE;')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectDiffuse *= sA; reflectedLight.indirectSpecular *= sA;') // the pores between the stones see little sky
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a = 1.0 - 0.95 * sW;'); // alpha carries "how wet" to the reflection pass
   };
   return m;
@@ -347,7 +348,9 @@ const ROAD = `
   sN += (vec2(n1.g, n1.b) - 0.5) * 0.07; // long, shallow waves in the surface
   sR += 0.16 * (n0.g - 0.5) + 0.14 * (n1.b - 0.5); // polished and dusty patches
   sN.y += 0.5 * seam * sign(fract(p.y / 48.0) - 0.5) * clamp(0.04 / w.y, 0.0, 1.0);
-  if (uFx.x > 0.01) { float pud = smoothstep(0.47, 0.60, n1.b * 0.55 + n2.g * 0.45) * (1.0 - 0.5 * clamp(rub, 0.0, 1.0)); float W = uFx.x; c *= 1.0 - W * (0.42 + 0.22 * pud);
+  { float slope = r1 > 0.02 ? (exp(-pow((rx - 0.85) / 0.36, 2.0)) * (rx - 0.85) + exp(-pow((rx + 0.85) / 0.36, 2.0)) * (rx + 0.85)) : 0.0; sN.x += slope * 0.34 * (uLn.x > 0.5 ? sign(x) : 1.0); // the lines where everybody drives are worn a little deeper, so low light rolls through them
+    float pore = smoothstep(0.34, 0.12, gl) * clamp(0.03 / px, 0.0, 1.0); sA = 1.0 - 0.55 * pore - 0.18 * clamp(seam, 0.0, 1.0); }
+  if (uFx.x > 0.01) { float lie = n1.b * 0.55 + n2.g * 0.45 + 0.045 * r1, pud = smoothstep(0.48, 0.60, lie), rim = smoothstep(0.40, 0.48, lie) * (1.0 - pud); float W = uFx.x; c *= 1.0 - 0.14 * rim * W; sR -= 0.10 * rim * W; c *= 1.0 - W * (0.42 + 0.22 * pud);
     sR = mix(sR, mix(0.30, 0.05, pud), W); sN *= 1.0 - 0.9 * pud * W; sW = W * mix(0.42, 1.0, pud); }
   if (night > 0.05) { float pool = 0.35 + 0.65 * exp(-pow((fract(p.y / 24.0) - 0.5) * 24.0 / 7.5, 2.0)); sE = c * night * (vec3(1.0, 0.86, 0.72) * (1.5 - 0.7 * uFx.x) * pool * (0.45 + 0.55 * exp(-d * 0.22)) + uB * 2.2 * exp(-d * 1.1)); } // rail lights`;
 const KERB = `
