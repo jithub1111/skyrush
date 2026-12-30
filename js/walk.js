@@ -132,3 +132,35 @@ export class Walk {
   free() { let b = null, d = 1e9; for (const q of this.seats()) { const e = Math.hypot(q[0] - this.x, q[2] - this.z); if (e < d) { d = e; b = q; } } return b; } // the closest place on the couch at the moment of sitting down
 }
 const _q3 = new V3();
+
+// Looking around at the wheel: a thumb across the free part of the screen on the right (or the mouse, held down) turns the camera round the car, or the head
+// inside it. A thumb that holds GAS can slide off the button and look too, the gas stays on. Let go, and on the move the view swings back behind the car.
+const LOOK = { side: 0.45, off: 14, wait: 1.1, back: 2.6, roll: 3, up: 0.32, down: -1.05, low: 0.35 }; // where a thumb counts, metres per second that count as moving, limits up and down, lowest camera above the middle of the car
+export class Look {
+  constructor({ canvas, gas, may }) {
+    Object.assign(this, { id: null, gas: false, x: 0, y: 0, ty: 0, tp: 0, yaw: 0, pitch: 0, idle: 0 });
+    canvas.addEventListener('pointerdown', (e) => { if (this.id !== null || !may() || (e.pointerType === 'mouse' ? e.button !== 0 : e.clientX < innerWidth * LOOK.side)) return; this.take(e, false); });
+    gas?.addEventListener('pointerdown', (e) => { if (this.id === null && may()) this.take(e, true); });
+    addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.id) return; if (!may() || e.pointerType === 'mouse' && !e.buttons) { this.id = null; return; }
+      if (this.gas) { const r = gas.getBoundingClientRect(), o = LOOK.off; if (e.clientX > r.left - o && e.clientX < r.right + o && e.clientY > r.top - o && e.clientY < r.bottom + o) return; this.gas = false; this.x = e.clientX; this.y = e.clientY; return; } // still on the button
+      const k = 2.3 / Math.max(420, Math.min(innerWidth, innerHeight * 1.4)); this.ty -= (e.clientX - this.x) * k * 1.25; this.tp = clamp(this.tp - (e.clientY - this.y) * k, LOOK.down, LOOK.up); this.x = e.clientX; this.y = e.clientY; this.idle = 0;
+    });
+    for (const n of ['pointerup', 'pointercancel']) addEventListener(n, (e) => { if (e.pointerId === this.id) this.id = null; }); addEventListener('blur', () => (this.id = null));
+  }
+  take(e, gas) { this.id = e.pointerId; this.gas = gas; this.x = e.clientX; this.y = e.clientY; }
+  reset() { this.ty = this.tp = this.yaw = this.pitch = 0; }
+  get on() { return Math.abs(this.yaw) + Math.abs(this.pitch) > 1e-4; }
+  step(dt, speed, most) { // most: how far the head turns (inside the car); none round the car
+    if (most) this.ty = clamp(this.ty, -most, most);
+    if (this.id !== null && !this.gas) this.idle = 0; else if ((this.idle += dt) > LOOK.wait && speed > LOOK.roll) { const t = near(this.ty, 0); this.yaw += t - this.ty; const k = Math.exp(-dt * LOOK.back); this.ty = t * k; this.tp *= k; if (Math.abs(this.ty) + Math.abs(this.tp) < 0.002) this.ty = this.tp = 0; }
+    const k = 1 - Math.exp(-dt * 16); this.yaw += (this.ty - this.yaw) * k; this.pitch += (this.tp - this.pitch) * k; if (!this.ty && !this.tp && Math.abs(this.yaw) + Math.abs(this.pitch) < 1e-3) this.yaw = this.pitch = 0;
+  }
+  spin(camera, up) { return _q.setFromAxisAngle(up, this.yaw).multiply(_q2.setFromAxisAngle(_a.set(1, 0, 0).applyQuaternion(camera.quaternion), this.pitch)); }
+  head(camera) { if (!this.on) return; camera.quaternion.premultiply(this.spin(camera, _b.copy(camera.up).normalize())); camera.updateMatrixWorld(); }
+  orbit(camera, mid, up, clear) { // round a point above the car, in front of whatever stands in the way
+    if (!this.on) return; const q = this.spin(camera, up); _b.subVectors(camera.position, mid).applyQuaternion(q); camera.quaternion.premultiply(q); const h = _b.dot(up) + 1; if (h < LOOK.low) _b.addScaledVector(up, LOOK.low - h);
+    camera.position.copy(mid).add(_b); clear(mid, camera.position); camera.updateMatrixWorld();
+  }
+}
+const _q2 = new THREE.Quaternion();
