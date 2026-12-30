@@ -1,5 +1,5 @@
 // The place where the player left off. Leaving the app pauses whatever is going on; when the phone throws the page away in the meantime,
-// the same spot is there again, paused, as soon as the game is opened. After the app was closed for good it starts at the menu, which offers to go on.
+// the same spot is there again, paused, as soon as the game is opened. After the app was closed for good it starts in the garage, which offers to go on, as the menu does.
 import * as THREE from 'three';
 import { snap, put } from './rewind.js';
 const KEY = 'skyrush.place', DAY = 864e5, r5 = (v) => (Number.isFinite(v) ? Math.round(v * 1e5) / 1e5 : v);
