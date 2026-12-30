@@ -30,6 +30,8 @@ Kanzler 7: "BMW 7-series (F01)" by Black Snow (https://sketchfab.com/BlackSnow02
 Falke S5: "Audi A5 Sportback S Line - 2021" by Unn Interativa (https://sketchfab.com/unninterativa), CC BY 4.0, https://sketchfab.com/3d-models/audi-a5-sportback-s-line-2021-aa9b8d495d324fa1adfe6eab519e21a9
 Summit Sport: "Range Rover Sport SVR" by iSteven (https://sketchfab.com/Steven007), CC BY-NC 4.0 (non-commercial use only), https://sketchfab.com/3d-models/range-rover-sport-svr-956ca9d890304450bb8c448557c2c07e
 Bastion V8: "Mercedes Benz G-class W263" by Lexyc16 (https://sketchfab.com/Lexyc16), CC BY 4.0, https://sketchfab.com/3d-models/mercedes-benz-g-class-w263-1a2a52b16cad4e618af347461817895c
+Hopper 1.6: "Volkswagen Golf II" by ARDmation (https://sketchfab.com/ardmation), CC BY 4.0, https://sketchfab.com/3d-models/volkswagen-golf-ii-740500f10bc94e7a91c2290e445fcb39
+Kitsune 78: "[FREE] Datsun 280Z" by Martin Trafas (https://sketchfab.com/Bexxie), CC BY 4.0, https://sketchfab.com/3d-models/free-datsun-280z-0789ab2ece9442de94b3c41595e0ecbd
 Motorcycles (own names, badges, maker's letters, plates and luggage removed, repainted, made lighter, moving parts split off):
 Ronin 636: "Kawasaki ninja ZX-6R" by valvetin (https://sketchfab.com/valvetin), CC BY 4.0, https://sketchfab.com/3d-models/kawasaki-ninja-zx-6r-4af2b6840b8045a5af5e8df8a85f04fa
 Shiden 750: engine, frame and wheels of the same "Kawasaki ninja ZX-6R" by valvetin, CC BY 4.0; nose, screen, tail, exhaust and paint made for Skyrush (tools/bikes/shiden.py)

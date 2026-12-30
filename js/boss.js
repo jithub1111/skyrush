@@ -1,0 +1,59 @@
+// The cars of the eight bosses: each has a livery of its own, drawn on one sheet and laid onto the paint like that of the police (livery.js), with rims, neon and parts to match.
+import * as THREE from 'three';
+import { wrap, PX, ROW } from './livery.js';
+import { GSIGNS } from './turf.js';
+
+// what a boss drives with. color: for name tags and maps, and what is left when the livery is painted over
+export const LOOKS = {
+  heirs: { color: '#6a3fc4', rims: '#d9a520', neon: '#9a5cff', wheel: 'turbine', kit: 'track', wing: 'gt', pipes: 'cannon', finish: 'gloss' },
+  voltage: { color: '#0d4f8c', rims: '#1b1c1f', neon: '#00d5ff', wheel: 'aero', kit: 'track', wing: 'gt', pipes: 'cannon', finish: 'gloss' },
+  aces: { color: '#ff4f9a', rims: '#f1f2f0', neon: '#ff2bd6', wheel: 'split', kit: 'wide', wing: 'gt', pipes: 'cannon', finish: 'gloss' },
+  rustline: { color: '#c8591a', rims: '#1b1c1f', neon: '#ff7a1a', wheel: 'dish', kit: 'wide', wing: 'gt', pipes: 'cannon', finish: 'gloss' },
+  lanterns: { color: '#d62618', rims: '#d9a520', neon: '#ff3b1f', wheel: 'mesh', kit: 'wide', wing: 'gt', pipes: 'cannon', finish: 'gloss' },
+  runners: { color: '#1f9d57', rims: '#f1f2f0', neon: '#22ff66', wheel: 'five', kit: 'wide', wing: 'gt', pipes: 'cannon', finish: 'gloss' },
+  breakwater: { color: '#e08a2a', rims: '#8a6a35', neon: '#ffb300', wheel: 'dish', kit: 'wide', wing: 'gt', pipes: 'cannon', finish: 'gloss' },
+  union: { color: '#8b929c', rims: '#e0a800', neon: '#ffd23a', wheel: 'five', kit: '', wing: '', pipes: 'cannon', finish: 'gloss' },
+};
+const NAME = { heirs: 'THE HEIRS', voltage: 'VOLTAGE', aces: 'BLACK ACES', rustline: 'RUSTLINE', lanterns: 'PAPER LANTERNS', runners: 'RIVERSIDE', breakwater: 'BREAKWATER', union: 'HILLFOOT UNION' }, INK = { heirs: '#f0c65a', voltage: '#7ff0ff', aces: '#ffffff', rustline: '#ffb46a', lanterns: '#fff1d8', runners: '#0d3a22', breakwater: '#ffd9a0', union: '#141518' };
+const rnd = (seed) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+// Every pattern draws the same picture for the sides and for the view from above. V: X(z) along the car (nose at +2.4), Y(q) across it, q from 0 (sill, or the right edge of the roof) to 1 (belt line, or the left edge), L: pixels of a metre
+const poly = (g, V, pts, col) => { g.beginPath(); for (const [z, q] of pts) g.lineTo(V.X(z), V.Y(q)); g.closePath(); g.fillStyle = col; g.fill(); };
+const fade = (g, V, stops) => { const q = g.createLinearGradient(V.X(2.5), 0, V.X(-2.5), 0); stops.forEach(([k, c]) => q.addColorStop(k, c)); g.fillStyle = q; g.fillRect(0, 0, 2048, V.H); };
+const wave = (g, V, base, amp, len, col, up = false) => { g.beginPath(); g.moveTo(V.X(2.7), V.Y(up ? 1.4 : -0.4)); for (let z = 2.7; z >= -2.7; z -= 0.05) g.lineTo(V.X(z), V.Y(base(z) + amp * Math.sin(z * len) + amp * 0.4 * Math.sin(z * len * 2.3 + 1))); g.lineTo(V.X(-2.7), V.Y(up ? 1.4 : -0.4)); g.closePath(); g.fillStyle = col; g.fill(); };
+const ART = {
+  heirs(g, V) { // midnight to violet, with a net of gold diamonds that gets thicker towards the tail
+    fade(g, V, [[0, '#4a1fa8'], [0.45, '#5b2cc4'], [1, '#9a62ff']]); const s = 0.17; g.lineJoin = 'miter'; for (let z = 2.6, n = 0; z > -2.7; z -= s, n++) for (let q = -0.2; q < 1.3; q += s * 1.5) { const k = Math.max(0, Math.min(1, (1.6 - z) / 3)), y = q + (n % 2 ? s * 0.75 : 0), w = s * (0.45 + 0.35 * k); g.strokeStyle = `rgba(240,198,90,${0.3 + 0.6 * k})`; g.lineWidth = 2 + 5 * k; g.beginPath(); g.moveTo(V.X(z + w), V.Y(y)); g.lineTo(V.X(z), V.Y(y + w * 1.4)); g.lineTo(V.X(z - w), V.Y(y)); g.lineTo(V.X(z), V.Y(y - w * 1.4)); g.closePath(); g.stroke(); }
+    if (V.side) for (const [q, w] of [[0.16, 9], [0.11, 4]]) { g.fillStyle = '#f0c65a'; g.fillRect(0, V.Y(q), 2048, w); } },
+  voltage(g, V) { // lightning from the tail to the nose
+    fade(g, V, [[0, '#0a3a78'], [0.5, '#0a2f63'], [1, '#0d62b4']]); const r = rnd(V.side ? 77 : 501); for (let b = 0; b < (V.side ? 6 : 9); b++) { let z = -2.8 + r() * 0.5, q = r() * 1.1 - 0.05, w = 0.055 + r() * 0.05; const end = 1.4 + r() * 1.2, up = [], low = []; while (z < end) { const k = 1 - Math.max(0, (z - end + 1.2) / 1.2); up.push([z, q + w * k]); low.push([z + 0.05, q - w * k]); z += 0.18 + r() * 0.3; q += (r() - 0.5) * 0.36; } up.push([end + 0.25, q]); g.shadowColor = '#00c8ff'; g.shadowBlur = 46; poly(g, V, [...up, ...low.reverse()], b % 3 ? '#16b9ff' : '#d8fbff'); g.shadowBlur = 0; } },
+  aces(g, V) { // black at the nose breaks into squares that turn into pink
+    fade(g, V, [[0, '#0b0a0d'], [1, '#0b0a0d']]); const s = 0.105; for (let i = 0; i < 52; i++) for (let j = -3; j < 14; j++) { const z = 2.5 - i * s, k = Math.min(1, Math.max(0, (2.35 - z) / 2.7)) ** 0.8, w = s * 0.5 * Math.min(1.02, k * 1.5 + ((i + j) % 2 ? 0 : 0.22 * k)); if (w < 0.004) continue; g.fillStyle = (i + j) % 2 ? '#ff4f9a' : '#ff9cc9'; const q = V.side ? j * s * 0.95 : j * s * 0.6; const x = V.X(z), y = V.Y(q), a = w * V.L; g.fillRect(x - a, y - a, a * 2, a * 2); } },
+  rustline(g, V) { // bare sheet metal with rust eating in from the edges, and warning stripes on the nose
+    fade(g, V, [[0, '#4a4e55'], [0.5, '#5b6068'], [1, '#3c3f45']]); const r = rnd(V.side ? 9 : 31); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '0,0,0'},${0.03 + r() * 0.05})`; g.fillRect(r() * 2048, r() * V.H, 40 + r() * 260, 1 + r() * 2); }
+    for (let i = 0; i < 420; i++) { const e = r() ** 2.2, z = -2.7 + r() * 5, q = V.side ? e * 0.75 - 0.05 : (r() < 0.5 ? e * 0.5 : 1 - e * 0.5), d = 0.02 + r() * 0.13 * (1 - e * 0.7); g.fillStyle = ['rgba(200,89,26,.75)', 'rgba(150,58,18,.7)', 'rgba(230,130,50,.6)', 'rgba(92,36,14,.7)'][i % 4]; g.beginPath(); for (let a = 0; a < 9; a++) { const t = a / 9 * 6.283, u = d * (0.6 + r() * 0.6); g.lineTo(V.X(z + Math.cos(t) * u * 1.7), V.Y(q) + Math.sin(t) * u * V.L); } g.closePath(); g.fill(); }
+    g.save(); g.beginPath(); g.rect(Math.min(V.X(2.7), V.X(1.62)), 0, 1.08 * V.L, V.H); g.clip(); g.fillStyle = '#ff8a2a'; g.fillRect(0, 0, 2048, V.H); g.fillStyle = '#121316'; for (let k = -6; k < 12; k++) { g.beginPath(); const x = Math.min(V.X(2.7), V.X(1.62)) + k * 0.24 * V.L; g.moveTo(x, V.H); g.lineTo(x + 0.12 * V.L, V.H); g.lineTo(x + 0.12 * V.L + V.H * 0.7, 0); g.lineTo(x + V.H * 0.7, 0); g.fill(); } g.restore();
+    for (const z of [1.55, 0.95, -0.95, -1.7]) for (let q = 0.05; q < 1; q += 0.13) { g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.arc(V.X(z) + 2, V.Y(q) + 2, 7, 0, 7); g.fill(); g.fillStyle = '#9aa0a8'; g.beginPath(); g.arc(V.X(z), V.Y(q), 6, 0, 7); g.fill(); } },
+  lanterns(g, V) { // rays of light behind a paper lantern
+    fade(g, V, [[0, '#e8200f'], [1, '#ef2a16']]); const cx = V.X(V.side ? 0.1 : -0.25), cy = V.Y(V.side ? 0.52 : 0.5); for (let i = 0; i < 20; i++) { g.beginPath(); g.moveTo(cx, cy); for (const a of [i, i + 0.5]) g.lineTo(cx + Math.cos(a / 20 * 6.2832 + 0.1) * 2600, cy + Math.sin(a / 20 * 6.2832 + 0.1) * 2600); g.closePath(); g.fillStyle = i % 2 ? 'rgba(255,241,216,.92)' : 'rgba(232,32,15,1)'; g.fill(); }
+    const q = g.createRadialGradient(cx, cy, 60, cx, cy, 900); q.addColorStop(0, 'rgba(30,2,2,0)'); q.addColorStop(1, 'rgba(120,6,4,.25)'); g.fillStyle = q; g.fillRect(0, 0, 2048, V.H); g.fillStyle = '#b31a10'; g.beginPath(); g.arc(cx, cy, 0.36 * V.L, 0, 7); g.fill(); g.strokeStyle = '#fff1d8'; g.lineWidth = 9; g.stroke(); },
+  runners(g, V) { // clear water, rising to the tail
+    fade(g, V, [[0, '#f4f8f4'], [1, '#e3efe6']]); const b = (o) => (z) => o + 0.34 * Math.max(0, (1.4 - z) / 3) ** 1.3; wave(g, V, b(0.42), 0.075, 3.1, '#b9ecc9'); wave(g, V, b(0.3), 0.075, 3.4, '#5bd18a'); wave(g, V, b(0.17), 0.07, 3.7, '#1f9d57'); wave(g, V, b(0.03), 0.06, 4.2, '#0d3a22'); },
+  breakwater(g, V) { // a dark sea under an orange evening
+    fade(g, V, [[0, '#f0a24a'], [0.5, '#e07a26'], [1, '#c4501a']]); if (V.side) { wave(g, V, () => 0.62, 0.05, 3.2, '#ffe2b4'); wave(g, V, () => 0.57, 0.05, 3.2, '#0e2a45'); wave(g, V, () => 0.3, 0.05, 3.9, '#0a1c30'); } else { g.fillStyle = '#0e2a45'; g.fillRect(0, V.Y(0.66), 2048, V.Y(0.34) - V.Y(0.66)); g.fillStyle = '#ffe2b4'; for (const q of [0.7, 0.32]) g.fillRect(0, V.Y(q), 2048, 12); } },
+  union(g, V) { // broken grey blocks and stencils in warning yellow
+    fade(g, V, [[0, '#a3abb6'], [1, '#8f97a2']]); const r = rnd(V.side ? 5 : 14); for (let i = 0; i < 46; i++) { const z = -2.7 + r() * 5.4, q = r() * 1.2 - 0.1, w = 0.16 + r() * 0.34, h = 0.1 + r() * 0.2; poly(g, V, [[z, q], [z + w, q + h * 0.3], [z + w * 1.15, q + h], [z + w * 0.3, q + h * 1.25], [z - w * 0.2, q + h * 0.7]], ['#2b2f36', '#f2c200', '#dfe4ea', '#4a5059', '#c8ced6'][i % 5]); }
+    if (V.side) { g.fillStyle = '#f2c200'; g.fillRect(0, V.Y(0.2), 2048, 0.09 * V.L); g.fillStyle = '#141518'; for (let x = 0; x < 2100; x += 74) { g.beginPath(); g.moveTo(x, V.Y(0.2) + 0.09 * V.L); g.lineTo(x + 34, V.Y(0.2) + 0.09 * V.L); g.lineTo(x + 68, V.Y(0.2)); g.lineTo(x + 34, V.Y(0.2)); g.fill(); } } else { g.fillStyle = '#f2c200'; for (const q of [0.36, 0.58]) g.fillRect(0, V.Y(q), 2048, 0.14 * V.L); } },
+};
+const SHIELD = { heirs: null, voltage: ['#04070f', '#16b9ff'], aces: ['#0b0a0d', '#ffffff'], rustline: ['#17181b', '#ff8a2a'], lanterns: null, runners: ['#ffffff', '#0d3a22'], breakwater: ['#0a1c30', '#ffe2b4'], union: ['#141518', '#f2c200'] }; // a disc behind the sign, so it stands out
+const sheets = new Map();
+function sheet(k) {
+  if (sheets.has(k)) return sheets.get(k); const c = document.createElement('canvas'); c.width = c.height = 2048; const g = c.getContext('2d'), art = ART[k], ink = INK[k]; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const badge = (x, y, m, turn = 0) => { const D = SHIELD[k], r = m * PX / 2; g.save(); g.translate(x, y); g.rotate(turn); if (D) { g.beginPath(); g.arc(0, 0, r * 1.38, 0, 7); g.fillStyle = D[0]; g.fill(); g.lineWidth = r * 0.12; g.strokeStyle = D[1]; g.stroke(); } g.scale(r / 12, r / 12); g.translate(-12, -12); g.fillStyle = D ? D[1] : ink; g.fill(new Path2D(GSIGNS[k]), 'evenodd'); g.restore(); };
+  const word = (x, y, h, room, turn = 0) => { g.save(); g.translate(x, y); g.rotate(turn); g.font = `italic ${Math.round(h * PX)}px "Russo One", "Arial Black", sans-serif`; const w = g.measureText(NAME[k]).width; g.scale(Math.min(1, room * PX / w), 1); g.lineJoin = 'round'; g.lineWidth = h * PX * 0.16; g.strokeStyle = /^(runners|union)$/.test(k) ? 'rgba(255,255,255,.85)' : 'rgba(0,0,0,.6)'; g.strokeText(NAME[k], 0, 0); g.fillStyle = ink; g.fillText(NAME[k], 0, 0); g.restore(); };
+  for (const right of [0, 1]) { g.save(); g.beginPath(); g.rect(0, ROW[right], 2048, 448); g.clip(); g.translate(0, ROW[right]); const V = { side: true, H: 448, L: PX, X: (z) => (right ? 2.7 + z : 2.7 - z) * PX, Y: (q) => (1.38 - 0.25 - q * 0.75) * PX }; art(g, V); badge(V.X(0.1), V.Y(0.52), 0.3); word(V.X(-0.75), V.Y(0.36), 0.12, 0.95); g.restore(); }
+  { g.save(); g.beginPath(); g.rect(0, ROW[2], 2048, 800); g.clip(); g.translate(0, ROW[2]); const V = { side: false, H: 800, L: PX, X: (z) => (2.7 - z) * PX, Y: (q) => (0.1 + (1 - q) * 1.9) * PX }; art(g, V); badge(V.X(1.45), 400, 0.42, Math.PI / 2); badge(V.X(-0.3), 400, 0.5, Math.PI / 2); g.restore(); }
+  g.save(); g.beginPath(); g.rect(0, ROW[3], 800, 352); g.clip(); g.translate(0, ROW[3]); { const V = { side: true, H: 352, L: PX, X: (z) => (z + 3.5) * PX, Y: (q) => (0.8 - q * 0.75) * PX }; art(g, V); word(400, 70, 0.11, 1.2); } g.restore();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; sheets.set(k, t); return t;
+}
+// the livery on a finished car: k is the gang
+export function dressBoss(mesh, k) { if (!ART[k]) return; const art = sheet(k), done = new Set(); mesh.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (/^(Kit)?Paint/.test(m.name) && !done.has(m)) { done.add(m); wrap(m, art); } }); }
