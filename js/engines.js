@@ -47,7 +47,7 @@ function fft(re, im, back) { // in place; back: from the spectrum to the sound
 }
 let PIPES = null; const SPEC = {};
 export function usePipes(j) { PIPES = {}; for (const k in j) { const s = atob(j[k]), n = s.length >> 1, x = new Float32Array(n); for (let i = 0; i < n; i++) { let v = s.charCodeAt(2 * i) | s.charCodeAt(2 * i + 1) << 8; if (v > 32767) v -= 65536; x[i] = v / 32768; } PIPES[k] = x; } }
-const pipes = () => (pipes.job ||= fetch('./models/sound/pipes.json').then((r) => { if (!r.ok) throw new Error('pipes'); return r.json(); }).then(usePipes).catch(() => { pipes.job = null; })); // without them every car has a plain short pipe
+export const pipes = () => (pipes.job ||= fetch(new URL('../models/sound/pipes.json', import.meta.url)).then((r) => { if (!r.ok) throw new Error('pipes'); return r.json(); }).then(usePipes).catch(() => { pipes.job = null; })); // without them every car has a plain short pipe
 function system(k) { if (SPEC[k]) return SPEC[k]; const re = new Float64Array(N), im = new Float64Array(N), x = PIPES?.[k]; if (x) for (let i = 0; i < x.length; i++) re[i] = x[i]; else for (let i = 0; i < 1600; i++) re[i] = (i % 170 === 0 ? (i / 170 % 2 ? -1 : 1) : 0) * Math.exp(-i / 420); fft(re, im); const S = { re, im }; if (x) SPEC[k] = S; return S; }
 
 // One seamless loop of about a second at one engine speed. load: 1 = foot down, 0 = lifted off. Returns { x, rpm } with the exact speed it stands for
@@ -81,13 +81,15 @@ export function renderMotor(load, sr) {
   const k = 0.2 / Math.sqrt(sum / n); for (let i = 0; i < n; i++) out[i] *= k; return out;
 }
 
-const cache = {}, SR = 32000;
+const cache = {}, SR = 32000; let side = null;
+// The helper beside the page (unpack.js) works the loops out, so that the picture never waits for them. f(id, load) gives all steps of a car, or null where no helper runs
+export const useSide = (f) => (side = f);
 // { rpm, on, off } for every step, made once per car, one loop at a time so the picture never waits for it
 export function engineLoops(ctx, id) {
   return (cache[id] ||= (async () => {
     const v = VOICES[id] || VOICES.comet, out = [], buf = (d) => { const b = ctx.createBuffer(1, d.length, SR); b.copyToChannel(d, 0); return b; }, rest = () => new Promise((r) => setTimeout(r, 12));
     if (v.ev) { const on = buf(renderMotor(1, SR)); await rest(); out.push({ rpm: 5000, on, off: buf(renderMotor(0, SR)) }); }
-    else { await pipes(); for (const w of steps(v)) { const on = renderLoop(v, w, 1, SR); await rest(); const off = renderLoop(v, w, 0, SR); out.push({ rpm: on.rpm, on: buf(on.x), off: buf(off.x) }); await rest(); } }
+    else { const far = await side?.(v === VOICES[id] ? id : 'comet', SR).catch(() => null); if (far) return far.map((l) => ({ rpm: l.rpm, on: buf(l.on), off: buf(l.off) })); await pipes(); for (const w of steps(v)) { const on = renderLoop(v, w, 1, SR); await rest(); const off = renderLoop(v, w, 0, SR); out.push({ rpm: on.rpm, on: buf(on.x), off: buf(off.x) }); await rest(); } }
     return out;
   })());
 }

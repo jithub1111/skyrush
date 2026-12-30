@@ -89,7 +89,11 @@ try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 catch (e) { $('ldText').textContent = 'This game needs WebGL. Try a recent Chrome, Edge, Firefox or Safari with hardware acceleration on.'; throw e; }
 renderer.toneMapping = THREE.NoToneMapping; // tone mapping happens once, in the final pass
 renderer.debug.checkShaderErrors = /^(localhost|127\.)/.test(location.hostname); // reading every program's report back takes a phone longer than it is worth
-castPass(renderer); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+castPass(renderer);
+// Something new in the city (a safe house that has just arrived) is laid into the shadow picture of the whole city piece by piece. Taking that picture
+// anew means drawing every building at once, some seven million triangles.
+const casts = []; { const r = renderer.shadowMap.render; renderer.shadowMap.render = function (lights, sc, cam) { r.call(this, lights, sc, cam); if (!casts.length) return; const far = env.far, o = far.shadow.map && casts.shift(); if (!o || !o.parent || !o.castShadow) return; const clear = renderer.clear, v = o.visible; renderer.clear = () => {}; o.visible = far.shadow.needsUpdate = true; try { r.call(this, [far], o, cam); } finally { renderer.clear = clear; o.visible = v; far.shadow.needsUpdate = false; } }; }
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const PHONE = matchMedia('(pointer:coarse)').matches;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(65, 1, 0.3, 14000);
@@ -632,9 +636,18 @@ function carMaterials(mesh) { // sets the car up for local reflections and lists
   return tex;
 }
 const ahead = (what) => { const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); const done = renderer.compileAsync(what, camera, scene); renderer.setRenderTarget(rt); return done; }; // prepares the programs of something before it is drawn
+const driving = () => mode === 'race' && !!race && !race.done && !(race.intro > 0) && !(race.count > 0);
+// work that can wait for a pause, a menu or the end of the race, because every bit of it costs pictures on the road
+const calm = () => new Promise((r) => { const f = () => (driving() ? setTimeout(f, 500) : r()); f(); });
+// The same as ahead(), but on the road one material after the other: many programs at once hold up a phone for as much as a second
+async function bit(what) {
+  if (!driving()) return ahead(what); const l = new Map(); what.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) { const k = m.uuid + Object.keys(o.geometry.attributes).join() + !!o.isSkinnedMesh + !!o.isInstancedMesh + o.receiveShadow; if (!l.has(k)) l.set(k, o); } });
+  for (const o of new Set(l.values())) { await ahead({ traverse: (f) => f(o), traverseVisible() { } }); await new Promise((r) => setTimeout(r, 40)); }
+}
+Bot.wait = PHONE ? calm : null; // on a phone the rivals keep their light copies until the race is over
 Bot.prepare = async (mesh) => {
   for (const t of carMaterials(mesh)) { renderer.initTexture(t); await new Promise((r) => setTimeout(r, 30)); }
-  await Promise.race([ahead(mesh), new Promise((r) => setTimeout(r, 8000))]); // a graphics chip that loses track must not leave a car out for good
+  await Promise.race([bit(mesh), new Promise((r) => setTimeout(r, driving() ? 30000 : 8000))]); // a graphics chip that loses track must not leave a car out for good
   if (probes.cur) setEnv(mesh, probes.cur.rt.texture);
 };
 function setEnv(mesh, map) { mesh.traverse((o) => { if (o.isMesh) for (const t of [o.material].flat()) if (t.isMeshStandardMaterial) t.envMap = map; }); }
@@ -683,7 +696,7 @@ function onRun(on, t) { $('hud').classList.toggle('cruise', !on); $('tRew').styl
 const snapGate = () => { race.prevAlong = null; };
 // ---------- the houses ----------
 const owned = (id) => !homeOf(id)?.price || (profile.homes ||= []).includes(id), homeId = () => (homeOf(profile.home) && owned(profile.home) ? profile.home : 'vista');
-const estates = (app.estates = new Estates({ scene, renderer, camera, city, owned, homeId, shadows() { env.far.shadow.needsUpdate = true; } })); career.has = owned; void estates.prepare();
+const estates = (app.estates = new Estates({ scene, renderer, camera, city, owned, homeId, prepare: (g) => Promise.race([bit(g), new Promise((r) => setTimeout(r, 30000))]), cast: (o) => casts.push(o) })); career.has = owned; void estates.prepare();
 function moveIn(id) { // which house you are in: each keeps its own furnishing
   const was = homeId(), L = (profile.looks ||= {}); if (profile.look) L[was] = profile.look; profile.home = id; profile.look = L[id] || { ...STYLES[homeOf(id).look] }; delete profile.look.name; saveProfile(); showroom.setLook(profile.look); $('gHouse').textContent = homeOf(id).name;
 }
@@ -1355,14 +1368,14 @@ camera.position.set(0, 120, -500);
   loaded(0.6, 'Lighting the streets'); await Promise.all([Promise.race([new Promise((r) => (env.lit ? r() : (env.onLit = r))), rest(4000)]), ready && Promise.race([ready, rest(9000)])]); if (modelReady(carSpec) && carMesh.userData.lite) rebuildCar();
   go('menu'); mpHash(); if (globalThis.__toMp) go('mp'); resize(); await place.back(); loaded(0.75, 'Warming up'); await paint();
   const done = ahead({ traverse: (f) => scene.traverseVisible(f), traverseVisible() { } }); loaded(0.9); await Promise.race([done, rest(8000)]);
-  loaded(1); await paint(); frame(performance.now()); up = true; // the first picture is drawn behind the curtain
+  loaded(1); await paint(); { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); m.castShadow = true; m.frustumCulled = false; m.position.y = -60; scene.add(m); frame(performance.now()); scene.remove(m); m.geometry.dispose(); m.material.dispose(); } /* with it the program for the shadows of things with two sides, the cars and houses */ up = true; // the first picture is drawn behind the curtain
   requestAnimationFrame(() => { $('loading').remove(); rhythm.start(); });
 }
 // Everything else comes one after the other, once the menu is there: first the full model of the chosen car, then the garage, then the other cars.
 setTimeout(() => { ensureModel(carSpec); Promise.resolve(loadCarModel(carSpec)).catch(() => {}).then(() => ahead(scene)).then(() => { openHouse(); return CARS.reduce((p, c) => p.then(() => loadLite(c)).catch(() => {}), new Promise((r) => setTimeout(r, 1200))); }).then(readyRivals); }, 300);
 director.bindPhoto(canvas, () => mode === 'photo');
 // the light cars of the rivals, dressed once in the quiet of the menu, so a race starts without a pause
-async function readyRivals() { for (const c of CARS) { if (!liteReady(c) || modelReady(c)) continue; await Bot.prepare(buildCarMesh(c, { ...DEFAULT_CUSTOM })).catch(() => {}); await new Promise((r) => setTimeout(r, 120)); } }
+async function readyRivals() { for (const c of CARS) { if (!liteReady(c) || modelReady(c)) continue; await calm(); await Bot.prepare(buildCarMesh(c, { ...DEFAULT_CUSTOM })).catch(() => {}); await new Promise((r) => setTimeout(r, 120)); } }
 window.__app = app; app.rivals = () => bots; app.fx = fx; app.fuel = fuel; app.fuelAll = () => fuel.all(true).slice(city.fuel.length); app.car = car; app.lvl = () => [carMesh, ...bots.map((b) => b.mesh)].map((m) => (m.userData.lite ? 'lite' : m.userData.level + ':' + m.position.distanceTo(camera.position).toFixed(1) + 'x' + grain().toFixed(2))); app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
 // test hooks (used by the screenshot script)
 Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; app.walk = walk; app.leave = leave; app.goWalk = goWalk; app.lift = lift; app.floor = floor; app.bring = bring; app.leaveHome = leaveHome; Object.assign(app, { chase, setDuty, net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });

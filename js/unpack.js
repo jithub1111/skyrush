@@ -2,13 +2,15 @@
 import { Texture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { open } from './packed.js';
+import { useSide } from './engines.js';
 let helper, last = 0; const jobs = new Map(); // helper: undefined not tried yet, null does not work here
-function alone() { helper = null; for (const [, q] of jobs) open(q.url, q.fresh).then(q.ok, q.no); jobs.clear(); }
+function alone() { helper = null; for (const [, q] of jobs) if (q.car) q.no(new Error('alone')); else open(q.url, q.fresh).then(q.ok, q.no); jobs.clear(); }
 function start() {
   if (helper !== undefined) return; try { helper = new Worker(new URL('./packed-worker.js', import.meta.url), { type: 'module' }); } catch { helper = null; return; }
   let up = false; const w = helper; w.onerror = () => { if (helper === w) alone(); }; setTimeout(() => { if (!up && helper === w) { w.terminate(); alone(); } }, 5000);
   w.onmessage = ({ data: d }) => { up = true; const q = jobs.get(d.id); if (!q) return; jobs.delete(d.id); if (d.error) q.no(new Error(d.error)); else q.ok(d); };
 }
+useSide((car, sr) => { start(); if (!helper) return Promise.resolve(null); return new Promise((ok, no) => { const id = ++last; jobs.set(id, { car, ok: (d) => ok(d.out), no }); helper.postMessage({ id, car, sr }); }); });
 const fetched = (url, fresh) => { start(); if (!helper) return open(url, fresh); return new Promise((ok, no) => { const id = ++last; jobs.set(id, { url, fresh, ok, no }); helper.postMessage({ id, url, fresh }); }); };
 // The pictures of a car stand in the file itself (tools/pics.py) and are decoded from memory
 export async function model(file, fresh) {

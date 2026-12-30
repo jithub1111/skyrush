@@ -32,6 +32,7 @@ export class Bot {
     if (spec.model && !modelReady(spec)) loadCarModel(spec).then(() => this.remesh()).catch(() => {});
   }
   async remesh() { // the detailed car is made ready off-screen first, so swapping it in mid-race does not hold up a frame
+    if (Bot.wait && this.mesh.userData.shared) await Bot.wait();
     if (!this.mesh.parent) return;
     const next = buildCarMesh(this.spec, this.custom); await Bot.prepare?.(next); if (!this.mesh.parent) return;
     this.scene.remove(this.mesh); this.mesh = next; this.scene.add(this.mesh); this.onMesh?.(this.mesh); syncCarMesh(this.mesh, this.car);
