@@ -73,7 +73,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('skyrush.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('skyrush.' + k, JSON.stringify(v)); } catch { } },
 };
-const profile = Object.assign({ car: 'comet', custom: {}, tune: {}, quality: 'high', units: 'kmh', ghost: true, sound: true, fx: 1, mus: 0.6, vib: 1, line: 1, diff: 'normal', autoGas: false, intro: true, qType: 'race', grid: 3 }, store.get('profile', {}));
+const profile = Object.assign({ car: 'comet', custom: {}, tune: {}, quality: 'high', units: 'kmh', ghost: true, sound: true, fx: 1, mus: 0.6, vib: 1, rush: 1, line: 1, diff: 'normal', autoGas: false, intro: true, qType: 'race', grid: 3 }, store.get('profile', {}));
 { // progress carried over from the claude.ai version, see packMe. It never replaces progress that is further along.
   const m = /^#me=([\w-]{8,90000})$/.exec(location.hash); if (m) { try { const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))), (k, v) => (typeof v === 'string' ? v.replace(/[<>"'&`]/g, '') : v)), xp = (c) => (c && typeof c.xp === 'number' ? c.xp : 0); if (o && typeof o === 'object' && xp(o.career) >= xp(store.get('career', null))) { for (const k of ['profile', 'career', 'best', 'tracks']) if (o[k] && typeof o[k] === 'object') store.set(k, o[k]); Object.assign(profile, store.get('profile', {})); } } catch { /* not a link of ours */ } history.replaceState(null, '', location.pathname); globalThis.__toMp = true; }
 }
@@ -109,10 +109,10 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.16, 0.66, 1.0);
 // their own movement, so the one you follow stays sharp while the road streaks past. mA: from a dot of the screen to where it was; mB, mC: the same for what lies in the box of a car.
 const MOB = PHONE ? 3 : 5, still = {
   m4: () => new THREE.Matrix4(), was: null, at: new THREE.Vector3(), look: new THREE.Vector3(), cars: new WeakMap(),
-  step(cam, dt, on, list) { // just before the picture is drawn
+  step(cam, dt, on, list, long = 0) { // just before the picture is drawn
     const u = finalPass.uniforms, a = (_mA.copy(cam.matrixWorld)), look = _mv.set(0, 0, -1).transformDirection(a), ok = on && this.was && dt > 0.001 && this.at.distanceToSquared(cam.position) < 150 && look.dot(this.look) > 0.9; let n = 0;
     _mB.multiplyMatrices(a, cam.projectionMatrixInverse); // from the screen to the world
-    if (ok) { u.mA.value.multiplyMatrices(this.was, _mB); u.mob.value = Math.min(1.6, (1 / 130) / dt); u.mZ.value.set(cam.projectionMatrix.elements[14], cam.projectionMatrix.elements[10]); } else u.mob.value = 0;
+    if (ok) { u.mA.value.multiplyMatrices(this.was, _mB); u.mob.value = Math.min(1.6, (1 / 130 + long) / dt); u.mZ.value.set(cam.projectionMatrix.elements[14], cam.projectionMatrix.elements[10]); } else u.mob.value = 0;
     for (const [m, L] of on ? list : []) { if (!m) continue; m.updateMatrixWorld(); let w = this.cars.get(m); if (!w) this.cars.set(m, (w = { m: this.m4(), t: -1 }));
       if (ok && n < MOB && m.position.distanceToSquared(cam.position) < 8000) { _mC.copy(m.matrixWorld).invert().multiply(_mB); u.mB.value[n].copy(_mC); u.mC.value[n].multiplyMatrices(this.was, w.t === this.tick ? w.m : m.matrixWorld).multiply(_mC); u.mS.value[n].set(L.w / 2 + 0.2, L.l / 2 + 0.25, L.g + 0.05); n++; } w.m.copy(m.matrixWorld); w.t = this.tick + 1; }
     u.mN.value = n; this.tick++; this.at.copy(cam.position); this.look.copy(look); (this.was ||= this.m4()).multiplyMatrices(cam.projectionMatrix, _mD.copy(a).invert()); if (!on) this.was = null;
@@ -375,7 +375,7 @@ function updateAudio(inp, dt = 1 / 60) {
   if (mode === 'race') { const s = path.samples[race.idx], half = path.W / 2, lat = Math.abs(_v.subVectors(car.pos, s.p).dot(s.R)); w.pipe = !!s.pipe; w.echo = env.p.night > 0.2 && car.pos.y < 25; w.wet = env.p.wet; w.kerb = car.contacts > 1 && !s.pipe && lat > half - 1.5 && lat < half + 0.4; const near = Math.min(...[0, ...path.cps].map((i) => path.samples[i].p.distanceTo(car.pos))); w.crowd = race.count > 0 || race.done ? 1 : Math.max(0, 1 - near / 110) * 0.7; w.siren = chase.on && !race.done ? chase.siren() : police.units.length && !race.done ? Math.max(0, 1 - (police.close ?? 200) / 260) : life.siren();
     M.energy += ((race.count > 0 ? 0.3 : race.done ? 0.35 : Math.min(1, 0.5 + car.speed / 160 + (skills.s.mult > 2 ? 0.12 : 0) + (car.nitroOn ? 0.1 : 0))) - M.energy) * Math.min(1, dt * 0.8); M.muffle = race.rew > 0; } else { M.muffle = mode === 'paused'; M.energy += ((mode === 'garage' ? 0.24 : 0.14) - M.energy) * Math.min(1, dt); }
   if (mode === 'replay') { _v.subVectors(car.pos, camera.position); const d = Math.max(1, _v.length()); w.near = Math.max(0.12, 1 / (1 + (d / 26) ** 1.4)); w.dop = 1 / (1 + Math.max(-0.35, Math.min(0.35, _v.dot(car.vel) / d / 343))); } else { w.near = stroll.on ? 0.001 : leave.on ? leave.loud : 1; w.dop = 1; }
-  audio.update(profile.sound && racing, car, inp, w, dt);
+  w.rush = rush(car.speed); audio.update(profile.sound && racing, car, inp, w, dt);
 }
 const cue = (...a) => { if (audio && profile.sound) audio.tone(...a); };
 
@@ -595,7 +595,7 @@ $('sMob').checked = profile.mob !== false; $('sMob').onchange = (e) => { profile
 $('sTurns').onchange = (e) => { profile.turns = e.target.checked; saveProfile(); };
 $('sQuality').onchange = (e) => { profile.quality = e.target.value; saveProfile(); applyQuality(); };
 $('sUnits').onchange = (e) => { profile.units = e.target.value; saveProfile(); };
-for (const [id, k, num] of [['sLine', 'line', 1], ['sAGas', 'autoGas'], ['sVib', 'vib', 1], ['sIntro', 'intro'], ['sFx', 'fx', 1], ['sMus', 'mus', 1]]) { const e = $(id); if (e.type === 'checkbox') e.checked = !!profile[k]; else e.value = profile[k]; e.oninput = () => { profile[k] = num ? +e.value : e.checked; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); }; }
+for (const [id, k, num] of [['sLine', 'line', 1], ['sAGas', 'autoGas'], ['sVib', 'vib', 1], ['sRush', 'rush', 1], ['sIntro', 'intro'], ['sFx', 'fx', 1], ['sMus', 'mus', 1]]) { const e = $(id); if (e.type === 'checkbox') e.checked = !!profile[k]; else e.value = profile[k]; e.oninput = () => { profile[k] = num ? +e.value : e.checked; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); }; }
 $('sGhost').onchange = (e) => { profile.ghost = e.target.checked; saveProfile(); };
 $('sBuzz').onchange = (e) => { profile.buzz = e.target.checked; saveProfile(); if (profile.buzz) navigator.vibrate?.(30); }; $('sTags').onchange = (e) => { profile.tags = e.target.checked; saveProfile(); };
 $('sSound').onchange = (e) => { profile.sound = e.target.checked; saveProfile(); audio?.volumes(profile.fx, profile.sound ? profile.mus : 0); };
@@ -1209,14 +1209,16 @@ function chaseCam(dt) {
   camHum += ((car.contacts > 1 && dt > 0 ? Math.min(1, car.speed / 60) * (0.2 + 0.7 * soft) + Math.min(0.8, work / Math.max(dt, 0.008) * 0.5) : 0) - camHum) * ease(7, dt); const q = camHum * 0.0012 * (profile.vib ?? 1);
   if (q > 0.00004) { camera.rotateX((Math.sin(shT * 107) + Math.sin(shT * 141 + 2)) * 0.5 * q); camera.rotateZ(Math.sin(shT * 123 + 1) * q * 0.5); }
 }
-const camPt = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), camF = new THREE.Vector3(0, 0, 1), camU = new THREE.Vector3(0, 1, 0), camAim = new THREE.Vector3(0, 0, 1), camSoft = new THREE.Vector3(0, 0, 1); let camPull = 0, camPush = 0, camVf = 0, camAcc = 0, camSteer = 0, camAir = 0, camSlide = 0, camSlid = 0, camRoll = 0, camHum = 0, camApex = 0;
-// the view opens up a little with speed, and clearly so above 120 km/h
-const wider = (v) => Math.min(6, v * 0.18) + Math.min(17, Math.max(0, v - 33.3) * 0.34);
+const camPt = new THREE.Vector3(), camDir = new THREE.Vector3(0, 0, 1), camF = new THREE.Vector3(0, 0, 1), camU = new THREE.Vector3(0, 1, 0), camAim = new THREE.Vector3(0, 0, 1), camSoft = new THREE.Vector3(0, 0, 1); let camPull = 0, camPush = 0, camVf = 0, camAcc = 0, camSteer = 0, camAir = 0, camSlide = 0, camSlid = 0, camRoll = 0, camHum = 0, camApex = 0, camRush = 0;
+// How fast it feels: 0 standing, half way at 100 km/h, 0.8 at 200. It rises early, since most driving is done below 150. Setting "Feeling of speed", 0 = calm, as it was before
+const rush = (v) => (profile.rush ?? 1) * (1 - Math.exp(-Math.max(0, v - 8) / 28));
+// The view opens up with speed. The camera does not fall back at the same time (camPull), so the car keeps its size and the sides rush past
+const wider = (v) => { const calm = Math.min(6, v * 0.18) + Math.min(17, Math.max(0, v - 33.3) * 0.34); return Math.max(calm, calm + (profile.rush ?? 1) * (25 * (1 - Math.exp(-Math.max(0, v - 5) / 34)) - calm)); };
 const ease = (r, dt) => 1 - Math.exp(-dt * r);
 function chaseCam0(dt) {
   car.fw(_fw); car.up(_up);
   const desiredUp = car.contacts > 0 ? _up : _d.set(0, 1, 0);
-  if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camAim.copy(_fw); camSoft.copy(_fw); camVf = car.vel.dot(_fw); camAcc = camPush = camLift = camApex = 0; camF.copy(_fw); camU.copy(_up); camPull = car.speed * 0.03; snapCam = false; }
+  if (snapCam) { camUp.copy(desiredUp); camPt.copy(car.pos); camDir.copy(_fw); camAim.copy(_fw); camSoft.copy(_fw); camVf = car.vel.dot(_fw); camAcc = camPush = camLift = camApex = 0; camF.copy(_fw); camU.copy(_up); camRush = rush(car.speed); camPull = Math.min(2.2, car.speed * 0.03) - camRush * 2.1; snapCam = false; }
   camUp.lerp(desiredUp, ease(car.contacts > 0 ? 5 : 1.5, dt)).normalize();
   // the point the camera follows moves with the car's velocity and settles gently, so bumps and knocks do not reach the view
   camPt.addScaledVector(car.vel, dt); camPt.lerp(car.pos, ease(7, dt)); if (camPt.distanceToSquared(car.pos) > 1.4) camPt.sub(car.pos).setLength(1.18).add(car.pos);
@@ -1235,8 +1237,8 @@ function chaseCam0(dt) {
   if (revCam > 0.001) { const th = Math.PI * (revCam * revCam * (3 - 2 * revCam)); _side.crossVectors(camUp, dir).normalize(); dir.multiplyScalar(Math.cos(th)).addScaledVector(_side, Math.sin(th)).normalize(); }
   const tallScreen = camera.aspect < 0.8, [dist, hgt] = camMode === 2 ? [13, 4.5] : carSpec.bike ? (tallScreen ? [6.2, 2.1] : [3.9 + Math.min(0.7, car.speed * 0.01), 1.4]) : tallScreen ? [8.6, 2.5] : [5.5 + Math.min(0.7, car.speed * 0.01), 1.55];
   camera.near = 0.3;
-  if (camMode === 4 && !carSpec.bike && revCam < 0.5 && cabReady()) { inCab = true; const wy = carSpec.model?.wheelY || 0.34, roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2; camF.copy(_fw); camU.copy(_up); cabin.frame(dt, { car, mesh: carMesh, camera, env, high: roof - wy - 0.2, info: cabInfo(), boost: car.boost > 0 || car.nitroOn }); return; }
-  if (inHelmet()) { inCab = true; camF.copy(_fw); camU.copy(_up); helmet.frame(dt, { car, mesh: carMesh, camera, env, id: carSpec.id, info: cabInfo(), boost: car.boost > 0 || car.nitroOn }); return; } // out of the helmet, over the bars
+  if (camMode === 4 && !carSpec.bike && revCam < 0.5 && cabReady()) { inCab = true; const wy = carSpec.model?.wheelY || 0.34, roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2; camF.copy(_fw); camU.copy(_up); cabin.frame(dt, { car, mesh: carMesh, camera, env, high: roof - wy - 0.2, info: cabInfo(), boost: car.boost > 0 || car.nitroOn, rush: rush(car.speed) }); return; }
+  if (inHelmet()) { inCab = true; camF.copy(_fw); camU.copy(_up); helmet.frame(dt, { car, mesh: carMesh, camera, env, id: carSpec.id, info: cabInfo(), boost: car.boost > 0 || car.nitroOn, rush: rush(car.speed) }); return; } // out of the helmet, over the bars
   if (camMode === 1 || camMode === 3 || camMode === 4) {
     camF.lerp(_fw, ease(18, dt)).normalize(); camU.lerp(_up, ease(12, dt)).normalize(); const rev = revCam > 0.5 ? -1 : 1, hood = camMode === 1 || camMode === 4;
     const roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2, wy = carSpec.model?.wheelY || 0.34;
@@ -1248,11 +1250,11 @@ function chaseCam0(dt) {
   // the car pulls away from the camera when it accelerates and comes back to it under the brakes; knocks do not count
   { const a = dt > 0 && car.shock <= 0 && car.contacts > 0 ? Math.max(-22, Math.min(16, (vf - camVf) / Math.max(dt, 0.008))) : 0; camVf = vf; camAcc += (a - camAcc) * ease(4, dt); camPush += (Math.max(-0.95, Math.min(1.15, camAcc * (camAcc > 0 ? 0.095 : 0.05))) - camPush) * ease(3.2, dt); }
   camLift += (liftTo - camLift) * ease(liftTo > camLift ? 5 : 1.5, dt);
-  camPull += (Math.min(2.2, car.speed * 0.03) - camPull) * ease(2.5, dt); camSteer += (car.steer - camSteer) * ease(3, dt); camApex += ((car.contacts > 2 && !car.dd ? Math.max(-2, Math.min(2, car.w.dot(_up) * vf / 9.81)) : 0) - camApex) * ease(2, dt); // in a bend the view moves towards the inside, where the road goes on
+  camPull += (Math.min(2.2, car.speed * 0.03) - rush(car.speed) * 2.1 - camPull) * ease(2.5, dt); camRush += (rush(car.speed) - camRush) * ease(2.5, dt); /* eased, so a knock does not make the view jump */ camSteer += (car.steer - camSteer) * ease(3, dt); camApex += ((car.contacts > 2 && !car.dd ? Math.max(-2, Math.min(2, car.w.dot(_up) * vf / 9.81)) : 0) - camApex) * ease(2, dt); // in a bend the view moves towards the inside, where the road goes on
   camSlid += ((car.dd ? -car.driftA : 0) - camSlid) * ease(6, dt); camSlide += (camSlid - camSlide) * ease(6, dt); _side.crossVectors(camUp, dir); // off to the outside in a slide, further back and higher in a big jump
-  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camPush - camAir * 3.2).addScaledVector(camUp, hgt + camLift + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5 + camApex * 0.16); camera.up.copy(camUp); if (car.bk) camera.up.addScaledVector(_side, camRoll += (car.bk.lean * 0.13 - camRoll) * ease(3.5, dt)); // the picture leans a little with the bike
+  camera.position.copy(camPt).addScaledVector(dir, -dist - camPull - camPush - camAir * 3.2).addScaledVector(camUp, hgt - camRush * 0.42 + camLift + camAir * 1.5).addScaledVector(_side, -camSlide * 1.5 + camApex * 0.16); camera.up.copy(camUp); if (car.bk) camera.up.addScaledVector(_side, camRoll += (car.bk.lean * 0.13 - camRoll) * ease(3.5, dt)); // the picture leans a little with the bike
   camera.lookAt(camLook.copy(camPt).addScaledVector(camUp, 1.0).addScaledVector(dir, 4).addScaledVector(_side.crossVectors(camUp, dir), camSteer * 1.8 + camApex * 0.42 + camSlide * 1.4));
-  camera.fov = THREE.MathUtils.lerp(camera.fov, 60 + wider(car.speed) + (car.boost > 0 || car.nitroOn ? 6 : 0) + (car.kick > 0 ? 4 : 0) + punch * 7 + camAir * 5, 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
+  camera.fov = THREE.MathUtils.lerp(camera.fov, 60 + wider(car.speed) + (car.boost > 0 || car.nitroOn ? 6 + 3 * (profile.rush ?? 1) : 0) + (car.kick > 0 ? 4 : 0) + punch * 7 + camAir * 5, 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
 }
 
 // ---------- effects ----------
@@ -1281,7 +1283,7 @@ function feel(dt) {
   if (live && car.justLanded > 0.3) buzz(25 + 50 * Math.min(1, car.justLanded), 0.8);
   if (live && buzzT <= 0 && car.contacts > 1 && car.speed > 12 && !s.pipe) { const lat = Math.abs(_v.subVectors(car.pos, s.p).dot(s.R)); if (lat > half - 1.5 && lat < half + 0.4) { buzz(11, 0.3); buzzT = 0.085; } } // ribs of the kerb
   if (rings.update(dt, live ? car : null, camera.position)) { skills.add('Ring', 90, 0.5); punch = Math.max(punch, 0.6); buzz(30, 0.7); cue([880, 1175, 1568], 0.12, 0.11, 0.05); audio?.whoosh(0.6, true); }
-  streaks.set(car.vel, Math.min(0.26, Math.max(0, car.speed - 52) / 150 + (car.speed > 30 && (car.boost > 0 || car.nitroOn) ? 0.08 : 0) + punch * 0.08) * (0.4 + 0.6 * env.p.night));
+  streaks.set(car.vel, Math.min(0.3, Math.max(0, car.speed - 52) / 150 + rush(car.speed) * 0.1 * Math.min(1, Math.max(0, car.speed - 22) / 12) + (car.speed > 30 && (car.boost > 0 || car.nitroOn) ? 0.08 : 0) + punch * 0.08) * (0.4 + 0.6 * env.p.night));
   const A = $('dang'); if (live && car.dd && car.driftT > Math.max(0.25, tipTill) && !car.spun) { const a = -car.driftA * 57.3, [arc, hold, pin, num] = A._e ||= ['.a', '.h', '.p', 'b'].map((q) => A.querySelector(q)); A.className = 'on' + (car.hb > 0.6 ? ' hot' : ''); set(num, Math.round(Math.abs(a)) + '°'); pin.setAttribute('transform', `rotate(${(-Math.max(-80, Math.min(80, a))).toFixed(1)} 60 62)`); arc.style.strokeDashoffset = (100 - Math.min(1, Math.abs(a) / 80) * 100).toFixed(0); arc.setAttribute('transform', a > 0 ? 'translate(120 0) scale(-1 1)' : ''); hold.style.strokeDashoffset = (100 - Math.min(1, car.hb) * 100).toFixed(0); if (car.hb > 0.72 && buzzT <= 0) { buzz(18, 0.6); buzzT = 0.12; } } else if (A.className) A.className = '';
   const M = $('dmeter'), on = live && car.dd && car.driftT > 0.25; if (on) { camera.updateMatrixWorld(); _v.copy(car.pos).addScaledVector(car.up(_up), 1.15).project(camera); M.style.transform = `translate(${((_v.x * 0.5 + 0.5) * innerWidth - $('hud').offsetLeft).toFixed(1)}px,${((0.5 - _v.y * 0.5) * innerHeight - 24 - $('hud').offsetTop).toFixed(1)}px)`; A.style.transform = M.style.transform; if (!M.className.startsWith('fire')) M.className = 'on s' + st; [...M.children].forEach((e, i) => e.style.setProperty('--f', Math.max(0, Math.min(1, car.charge - i)).toFixed(2))); } else if (M.className.startsWith('on')) M.className = '';
 }
@@ -1416,7 +1418,7 @@ function frame(now) {
   fu.time.value = (now / 1000) % 100; const fl = storm.update(dt, !gar && !!env.p.storm && mode !== 'paused', camera.position, camera.getWorldDirection(_v)); { const g = env.dome.material.uniforms.glow.value; if (env.p.glow) g.fromArray(env.p.glow).addScalar(fl * 0.55); }
   fu.exposure.value = gar ? 0.78 : env.exposure * (1 + fl * 0.35); env.near.intensity = gar ? 0 : env.p.sunI + fl * 3.2; if (gar || mode === 'editor' || (mode === 'menu' && !carMesh.visible)) U.head.value[3] = 0;
   fu.blur.value += ((mode === 'race' ? Math.min(1, Math.max(0, car.speed - 22) / 70) * (moving() ? 0.022 : 0.075) + (car.boost > 0 || car.nitroOn ? 0.045 : 0) + punch * 0.06 : 0) - fu.blur.value) * Math.min(1, dt * (punch > 0.5 ? 12 : 5));
-  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); still.step(camera, dt, moving() && (mode === 'race' || mode === 'replay') && !(race?.rew > 0), [[carMesh, carSpec.look], ...[...bots, ...police.units].filter((b) => b.mesh && !b.gone).sort((a, b) => a.mesh.position.distanceToSquared(camera.position) - b.mesh.position.distanceToSquared(camera.position)).map((b) => [b.mesh, b.car?.spec?.look || carSpec.look])]); composer.render(dt); } } autoResolution(rawMs); home.frame(rawMs); leave.after();
+  if (!app.skip) { if (gar) { showroom.low = profile.quality !== 'high' || lite; showroom.alone(() => { shadow.draw(renderer, walk.on ? walk.man : null, walk.man?.keyK || 0); showroom.reflect(renderer, camera, walk.on && walk.swim?.in ? walk.man : null); composer.render(dt); }); } else { if (stroll.on) shadow.draw(renderer, stroll.man, stroll.man?.keyK || 0); still.step(camera, dt, moving() && (mode === 'race' || mode === 'replay') && !(race?.rew > 0), [[carMesh, carSpec.look], ...[...bots, ...police.units].filter((b) => b.mesh && !b.gone).sort((a, b) => a.mesh.position.distanceToSquared(camera.position) - b.mesh.position.distanceToSquared(camera.position)).map((b) => [b.mesh, b.car?.spec?.look || carSpec.look])], rush(car.speed) / 220); composer.render(dt); } } autoResolution(rawMs); home.frame(rawMs); leave.after();
 }
 applyQuality();
 if (!profile.look2) { profile.look2 = 1; profile.time = 'night'; saveProfile(); } // the wet night city shows the new lighting best
