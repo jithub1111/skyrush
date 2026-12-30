@@ -131,7 +131,7 @@ export class Streets extends Traffic {
     for (let i = 0; i < this.list.length; i++) { const c = this.list[i]; if (c.hit && c.vel.lengthSq() > 9) this.shunt(c); }
     for (const car of cars) if (car.pos.y < 6 || Land.at(car.pos.x, car.pos.z)) for (const c of this.list) {
       if (car.pos.distanceToSquared(c.pos) > 30 || !touch(car.pos, c.pos, car.fw(_b), c.f, T, car.spec)) continue; const rv = _a.subVectors(c.vel, car.vel).dot(T.n); T.n.y *= 0.2; T.n.normalize(); car.pos.addScaledVector(T.n, -T.depth * 0.6); car.p0.addScaledVector(T.n, -T.depth * 0.6); if (rv >= 0) continue; const J = -rv, k = c.mass / (c.mass + car.mass);
-      recoil(car, T.n, J, k, T.i); if (J > 1.5) this.toss(c, T.n, J * (1 - k) * 1.35, T.j); c.at = T.j * 1.25; struck(c, T.n, J); onHit?.(car, c, J, T.n); if (car === me) c.seen = true;
+      recoil(car, T.n, J, k, T.i); if (J > 1.5) this.toss(c, T.n, J * (1 - k) * 0.9, T.j); c.at = T.j * 1.25; struck(c, T.n, J); onHit?.(car, c, J, T.n); if (car === me) c.seen = true;
     }
     for (const c of this.list) { _a.subVectors(me.pos, c.pos); const x = Math.abs(_a.x * c.f.z - _a.z * c.f.x), y = Math.abs(_a.y), zc = _a.dot(c.f), sg = Math.sign(me.vel.dot(c.f)) || 1, zz = zc * sg; if (c.z0 != null && !c.seen && c.z0 < 0 && zz >= 0 && y < 3) { c.seen = true; const v = Math.abs(me.vel.dot(c.f) - c.vel.dot(c.f)); if (x < 3.4 && v > 11 && !c.hit) this.near.push({ gap: x - 2, v, oncoming: sg < 0 }); } c.z0 = zz; if (zz < -40) c.seen = false; }
   }

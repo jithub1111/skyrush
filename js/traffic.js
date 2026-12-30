@@ -75,7 +75,7 @@ export class Traffic {
   // a car that slides across the road takes others with it
   shunt(c) {
     for (const o of this.list) { if (o === c || o.dead || c.pos.distanceToSquared(o.pos) > 30 || !touch(c.pos, o.pos, c.f, o.f, T)) continue; const rv = _u.subVectors(o.vel, c.vel).dot(T.n); c.pos.addScaledVector(T.n, -T.depth * 0.5); if (o.hit) { o.pos.addScaledVector(T.n, T.depth * 0.5); o.rest = 0; } if (rv > -2) continue; const J = -rv, i = T.i, j = T.j;
-      _r.copy(T.n); this.toss(o, _r, J * 0.55, j); o.at = j * 1.25; struck(o, _r, J); _r.negate(); this.toss(c, _r, J * 0.55, i); c.at = i * 1.25; struck(c, _r, J); }
+      _r.copy(T.n); this.toss(o, _r, J * 0.5, j); o.at = j * 1.25; struck(o, _r, J); _r.negate(); this.toss(c, _r, J * 0.5, i); c.at = i * 1.25; struck(c, _r, J); }
   }
   toss(c, n, dv, end) { this.body?.toss(c, n, dv, end); }
   // idx: where the player is; cars: everyone who can hit traffic; me: the player's car. onHit(car, c, speed)
@@ -98,7 +98,7 @@ export class Traffic {
       c.brake = vmax < c.v - 1 || c.v0 === 0; c.v += Math.max(-9 * dt, Math.min(3 * dt, vmax - c.v)); c.s += c.v * c.dir * dt; this.pose(c);
     }
     for (const car of cars) for (const c of this.list) { if (car.pos.distanceToSquared(c.pos) > 30) continue; if (!touch(car.pos, c.pos, car.fw(_t), c.f, T, car.spec)) continue; const rv = _u.subVectors(c.vel, car.vel).dot(T.n); T.n.y *= 0.2; T.n.normalize(); car.pos.addScaledVector(T.n, -T.depth * 0.6); car.p0.addScaledVector(T.n, -T.depth * 0.6); if (rv >= 0) continue; const J = -rv, k = c.mass / (c.mass + car.mass);
-      recoil(car, T.n, J, k, T.i); if (J > 1.5) this.toss(c, T.n, J * (1 - k) * 1.35, T.j); c.at = T.j * 1.25; struck(c, T.n, J); onHit?.(car, c, J, T.n); if (car === me) c.seen = true; }
+      recoil(car, T.n, J, k, T.i); if (J > 1.5) this.toss(c, T.n, J * (1 - k) * 0.9, T.j); c.at = T.j * 1.25; struck(c, T.n, J); onHit?.(car, c, J, T.n); if (car === me) c.seen = true; }
     // near misses: the player goes past without touching
     for (const c of this.list) { const s = S[this.at(c.s)], z = _p.subVectors(me.pos, c.pos).dot(s.T), x = Math.abs(_p.dot(s.R)), y = Math.abs(_p.dot(s.U)); if (c.z0 != null && !c.seen && c.z0 < 0 && z >= 0 && y < 3) { c.seen = true; const v = me.vel.dot(s.T) - c.vel.dot(s.T); if (x < 3.4 && v > 9 && !c.hit) this.near.push({ gap: x - 2, v, oncoming: c.dir < 0 }); } c.z0 = z; }
     let k = 0; for (const c of this.list) { const d = this.gap(c.s); if (d > -70 && d < 470 && (c.hit ? (c.hit < 9 || d > -12) && c.h < 60 && c.h > -70 : true) && (closed || c.s > 2)) this.list[k++] = c; else this.pool.push(c); } this.list.length = k; // left behind: back to the pool
