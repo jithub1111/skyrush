@@ -26,7 +26,9 @@ export class Sound {
     this.kerbT = 0; this.crack = 0; this.th = 0; this.riv = []; this.music = new Music(C, this.mus);
   }
   volumes(fx, mus) { const t = this.ctx.currentTime; this.fx.gain.setTargetAtTime(fx, t, 0.05); this.was = mus * 0.55; this.mus.gain.setTargetAtTime(this.was, t, 0.05); this.music.on = mus > 0.01; }
-  async setCar(id) { if (this.want === id) return; this.want = id; const L = await engineLoops(this.ctx, id); if (this.want !== id) return; this.eng?.stop(); this.eng = new Engine(this.ctx, id, this.bus, L); }
+  async setCar(id) { if (this.want === id) return; this.want = id; const L = await engineLoops(this.ctx, id); if (this.want !== id) return; this.eng?.stop(); this.eng = new Engine(this.ctx, id, this.tail ? this.tail.in : this.bus, L); }
+  // a freer exhaust: deeper, harder and louder, on top of the car's own voice
+  free(k) { if (this.loud === k) return; this.loud = k; const T = (this.tail ||= (() => { const C = this.ctx, a = C.createBiquadFilter(), b = C.createBiquadFilter(), g = C.createGain(); a.type = 'lowshelf'; a.frequency.value = 170; b.type = 'peaking'; b.frequency.value = 850; b.Q.value = 0.7; a.connect(b).connect(g).connect(this.bus); this.eng?.lp.disconnect(); this.eng?.lp.connect(a); return { in: a, a, b, g }; })()), t = this.ctx.currentTime; T.a.gain.setTargetAtTime(1.6 * k, t, 0.1); T.b.gain.setTargetAtTime(1.9 * k, t, 0.1); T.g.gain.setTargetAtTime(1 + 0.06 * k, t, 0.1); }
   async setRivals(list) { // [{ id, car }]
     this.riv.forEach((r) => { r.e.stop(); r.p.disconnect(); }); this.riv = []; const key = (this.rk = {});
     for (const { id, car } of list.slice(0, 3)) { const L = await engineLoops(this.ctx, id); if (this.rk !== key) return; const p = this.ctx.createStereoPanner(); p.connect(this.bus); this.riv.push({ car, p, e: new Engine(this.ctx, id, p, L, true) }); }
@@ -59,14 +61,14 @@ export class Sound {
   // w: { pipe, wet, kerb, crowd (0..1), siren (0..1), listener } from the race
   update(on, car, inp, w = {}, dt = 1 / 60) {
     const t = this.ctx.currentTime, S = (p, v, k = 0.05) => p.setTargetAtTime(v, t, k); S(this.out.gain, on ? 0.85 * (w.near ?? 1) : 0, on ? 0.08 : 0.15); this.music.tick(dt); if (!on) return;
-    const v = car.speed || 0, rev = car.rpm, cut = car.shiftT > 0, nit = car.boost > 0 || car.nitroOn, V = this.eng?.v || VOICES.comet, was = this.th; this.th += ((inp.throttle || 0) - this.th) * Math.min(1, dt * 14); const th = cut ? 0.05 : this.th;
+    const v = car.speed || 0, rev = car.rpm, cut = car.shiftT > 0, nit = car.boost > 0 || car.nitroOn, V = this.eng?.v || VOICES.comet, was = this.th; this.th += ((inp.throttle || 0) - this.th) * Math.min(1, dt * 14); const th = cut ? 0.05 : this.th, free = car.spec?.loud || 0, pops = V.pops * (1 + 0.45 * free); if (free || this.tail) this.free(free);
     this.eng?.set(rev, clamp(th), (0.34 + th * 0.4 + rev * 0.22) * (nit ? 1.12 : 1), w.dop ?? 1, cut ? 0.012 : 0.03);
     if (car.kick > (this.wasK || 0) + 0.05) { this.burst(160, 0.3, 0.7, 'lowpass', 1, 60); this.burst(700, 0.45, 0.35, 'bandpass', 0.8, 2600); } this.wasK = car.kick || 0; // shooting out of a drift
     if (car.tricking && !this.wasT) this.burst(420, 0.5, 0.4, 'bandpass', 0.7, 1500); this.wasT = car.tricking; // the air rushing round a spinning car
     // exhaust: a bang on full-throttle gear changes, crackle and pops when the driver lifts off at high revs
-    if (car.shifted) { car.shifted = false; if (this.th > 0.5) { this.burst(240, 0.1, 0.45, 'lowpass', 1, 70); if (!V.ev && Math.random() < 0.55 * V.pops) { this.pop(0.9); car.pop = 0.09; } } }
-    if (was > 0.55 && (inp.throttle || 0) < 0.2 && rev > 0.5) { if (!this.lifted) { this.lifted = true; this.crack = V.ev ? 0 : 0.35 + rev * 0.8 * V.pops; if (V.turbo && this.spool > 0.45) for (let i = 0; i < 5; i++) this.burst(2600 - i * 260, 0.07, 0.3 * this.spool * V.turbo * (1 - i * 0.14), 'bandpass', 1.6, 900, i * 0.055); } } else if ((inp.throttle || 0) > 0.5) this.lifted = false;
-    if (this.crack > 0) { this.crack -= dt; if (Math.random() < dt * 26 * V.pops * (0.3 + this.crack)) { this.pop(0.35 + Math.random() * 0.6); car.pop = 0.06; } }
+    if (car.shifted) { car.shifted = false; if (this.th > 0.5) { this.burst(240, 0.1, 0.45, 'lowpass', 1, 70); if (!V.ev && Math.random() < 0.55 * pops) { this.pop(0.9); car.pop = 0.09; } } }
+    if (was > 0.55 && (inp.throttle || 0) < 0.2 && rev > 0.5) { if (!this.lifted) { this.lifted = true; this.crack = V.ev ? 0 : 0.35 + rev * 0.8 * pops; if (V.turbo && this.spool > 0.45) for (let i = 0; i < 5; i++) this.burst(2600 - i * 260, 0.07, 0.3 * this.spool * V.turbo * (1 - i * 0.14), 'bandpass', 1.6, 900, i * 0.055); } } else if ((inp.throttle || 0) > 0.5) this.lifted = false;
+    if (this.crack > 0) { this.crack -= dt; if (Math.random() < dt * 26 * pops * (0.3 + this.crack)) { this.pop(0.35 + Math.random() * 0.6); car.pop = 0.06; } }
     this.spool += (th * rev - this.spool) * Math.min(1, dt * (th > 0.3 ? 1.9 : 4)); const tb = V.turbo || 0; S(this.tw.frequency, V.whine ? 2200 + rev * 5200 : 3600 + this.spool * 6400, 0.04); S(this.twG.gain, tb * this.spool ** 2 * 0.028 + (V.whine || 0) * rev * 0.03);
     S(this.intake.g, V.ev ? 0 : th * rev * (0.05 + tb * 0.07)); S(this.intake.fl.frequency, 500 + rev * 1700);
     // tyres
