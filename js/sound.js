@@ -72,7 +72,7 @@ export class Sound {
     // tyres
     let sl = 0; for (const q of car.wheels) if (q.contact) sl = Math.max(sl, q.slide); const wet = w.wet || 0, s = sl > 0.12 && v > 4 ? Math.min(1, sl * 1.3) : 0;
     S(this.sqG.gain, s * s * 0.17 * (1 - wet * 0.55), 0.04); S(this.scrub.g, s * 0.5); S(this.scrub.fl.frequency, 480 + v * 6 + sl * 200); for (const q of this.sq) S(q.o.frequency, q.f * (0.82 + Math.min(0.35, v * 0.006) + sl * 0.12), 0.06);
-    S(this.road.g, car.contacts ? Math.min(0.42, v / 105) : 0); S(this.road.fl.frequency, 160 + v * 2.4); S(this.hiss.g, car.contacts ? wet * Math.min(0.12, v / 420) : 0); S(this.wind.g, Math.min(0.36, v * v / 15500) + (car.contacts ? 0 : 0.08), 0.2); S(this.wind.fl.frequency, 350 + v * 9);
+    S(this.road.g, car.contacts ? Math.min(0.42, v / 105) : 0); S(this.road.fl.frequency, 160 + v * 2.4); S(this.hiss.g, car.contacts ? wet * Math.min(0.12, v / 420) : 0); S(this.wind.g, Math.min(0.42, v * v / 15500 + (w.rush || 0) * 0.11) + (car.contacts ? 0 : 0.08), 0.2); S(this.wind.fl.frequency, 350 + v * 9);
     if (w.kerb && v > 6) { this.kerbT -= dt * v; if (this.kerbT <= 0) { this.kerbT = 1.05; this.burst(105, 0.05, 0.55, 'lowpass', 1.5); } } // ribs of the kerb under the wheels
     S(this.jet.g, nit ? 0.42 : 0, 0.08); S(this.jet.fl.frequency, 500 + v * 6); if (nit && !this.wasN) { this.burst(500, 0.5, 0.6, 'bandpass', 0.8, 2400); this.burst(80, 0.35, 0.8, 'lowpass', 1, 45); } this.wasN = nit; if (car.contacts && this.nair) { } this.nair = !car.contacts;
     S(this.scr.g, car.hit && car.hit.scrape > 6 ? 0.3 : 0, 0.04); if (car.hit && car.hit.v > 2.5) this.hit(car.hit.v); if (car.justLanded > 0.25) { this.burst(95, 0.3, 1.1 * car.justLanded, 'lowpass', 1, 45); this.burst(700, 0.14, 0.4 * car.justLanded); }
