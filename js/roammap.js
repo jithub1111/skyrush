@@ -2,12 +2,12 @@
 import { TOUR, HOMES, homeOf, placeOf, roamTrack } from './roam.js';
 import * as Land from './land.js';
 import { drawWest, drawMid, drawStars, star } from './turfmap.js';
-import { GANGS, DISTRICTS, Turf, trackOf, turfSpot, turfSpots, zones, middle } from './turf.js';
+import { GANGS, DISTRICTS, Turf, trackOf, turfSpot, turfSpots, turfKnown, zones, middle } from './turf.js';
 import { TYPES } from './career.js';
 import { road } from './roads.js';
 import { mark, KIND } from './life.js';
 import { pumpIcon } from './fuel.js';
-import { driftSpots, driftSpot, lineOf, goals, rr, ZONES } from './drift.js';
+import { driftSpots, driftSpot, linesKnown, lineOf, goals, rr, ZONES } from './drift.js';
 const COL = ['#ff7a2a', '#ff4d6d', '#ffc53d', '#3df59a', '#36c5ff', '#b18cff', '#ff8fd0', '#8ee06a'], F = '"Chakra Petch", system-ui, sans-serif', lines = {};
 export const color = (id) => COL[TOUR.indexOf(id) % COL.length];
 const course = (id) => (lines[id] ||= (() => { const p = road(roamTrack(id)).path(), S = p.samples, a = []; for (let i = p.start; i <= p.finish; i += 8) a.push([S[i].p.x, S[i].p.z, S[i].brk]); a.push([S[p.finish].p.x, S[p.finish].p.z]); a.len = S[p.finish].dist - S[p.start].dist; return a; })());
@@ -28,8 +28,8 @@ export function small(g, S, roam, car, fw, others, parks, mates = [], scenes = [
   const p = roam.x.path, T = p.samples; g.lineCap = g.lineJoin = 'round'; for (const [w, col] of [[11, 'rgba(5,8,18,.9)'], [6, color(roam.dest)]]) { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); let up = true; for (let i = 0; i < T.length; i += 6) { const s = T[i]; if (Math.abs(s.p.x - P.x) > reach + 60 || Math.abs(s.p.z - P.z) > reach + 60) { up = true; continue; } up ? g.moveTo(X(s.p.x), Y(s.p.z)) : g.lineTo(X(s.p.x), Y(s.p.z)); up = false; } g.stroke(); }
   if (roam.gps && !roam.live) { const l = roam.gps; g.lineWidth = 7; g.strokeStyle = '#2aa8ff'; g.beginPath(); for (let i = roam.at, n = 0; i < l.length; i += 3, n++) n ? g.lineTo(X(l[i].x), Y(l[i].z)) : g.moveTo(X(l[i].x), Y(l[i].z)); g.stroke(); }
   g.fillStyle = 'rgba(214,222,240,.75)'; for (const o of others) { g.beginPath(); g.arc(X(o.pos.x), Y(o.pos.z), 4, 0, 7); g.fill(); }
-  if (TF) for (const s of turfSpots()) if (TF.open(s.e) && Math.abs(s.street.x - P.x) < reach && Math.abs(s.street.z - P.z) < reach) { g.save(); g.translate(X(s.street.x), Y(s.street.z)); g.rotate(-a); star(g, 0, 0, 13, TF.d.won[s.e.id] ? '#ffc53d' : GANGS[s.e.gang].color); g.restore(); }
-  if (!roam.live) for (const s of driftSpots()) if (Math.abs(s.street.x - P.x) < reach && Math.abs(s.street.z - P.z) < reach) { g.save(); g.translate(X(s.street.x), Y(s.street.z)); g.rotate(-a); slideAt(g, 0, 0, 10); g.restore(); }
+  if (TF && turfKnown()) for (const s of turfSpots()) if (TF.open(s.e) && Math.abs(s.street.x - P.x) < reach && Math.abs(s.street.z - P.z) < reach) { g.save(); g.translate(X(s.street.x), Y(s.street.z)); g.rotate(-a); star(g, 0, 0, 13, TF.d.won[s.e.id] ? '#ffc53d' : GANGS[s.e.gang].color); g.restore(); }
+  if (!roam.live && linesKnown()) for (const s of driftSpots()) if (Math.abs(s.street.x - P.x) < reach && Math.abs(s.street.z - P.z) < reach) { g.save(); g.translate(X(s.street.x), Y(s.street.z)); g.rotate(-a); slideAt(g, 0, 0, 10); g.restore(); }
   if (!roam.live) for (const s of scenes) if (Math.abs(s.x - P.x) < reach && Math.abs(s.z - P.z) < reach) { g.save(); g.translate(X(s.x), Y(s.z)); g.rotate(-a); mark(g, 0, 0, 11, s.kind, false, s.color); g.restore(); }
   if (!roam.live) for (const s of roam.x.fuel.all(true)) if (Math.abs(s.x - P.x) < reach && Math.abs(s.z - P.z) < reach) { g.save(); g.translate(X(s.x), Y(s.z)); g.rotate(-a); pumpIcon(g, 0, 0, 9); g.restore(); } // gas stations
   // the goal, kept on the rim when it is further away

@@ -36,9 +36,12 @@ function towers(R, mid) { // two gates of steel, 150 m high, and the cables that
 }
 
 export class Bridge {
-  constructor(scene, gm, sm) {
-    const R = theBridge(), n = R.length - 1, mid = Math.round(R.length / 2), G = (this.group = new THREE.Group()); this.list = []; scene.add(G); const add = (g, m, cast) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; o.matrixAutoUpdate = false; G.add(o); return o; };
-    for (let i = 0; i < n; i += 240) { const e = Math.min(n, i + 240), c = R[Math.min(n, i + 120)], f = fine(R, i, e); this.list.push({ x: c.x, z: c.z, top: Math.max(R[i].y, c.y, R[e].y) + 24, road: add(deck(R, i, e), gm, false), body: add(frame(R, i, e, mid), sm, false), fine: f && add(f, sm, true) }); } add(towers(R, mid), sm, true);
+  constructor(scene, gm, sm) { this.list = []; this.steps = this.build(scene, gm, sm); this.finish(); }
+  static * inSteps(scene, gm, sm) { const B = Object.create(Bridge.prototype); B.list = []; yield* B.build(scene, gm, sm); return B; } // the same bit by bit
+  finish() { while (!this.steps.next().done); this.steps = null; }
+  * build(scene, gm, sm) {
+    const R = theBridge(), n = R.length - 1, mid = Math.round(R.length / 2), G = (this.group = new THREE.Group()); G.visible = false; scene.add(G); const add = (g, m, cast) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; o.matrixAutoUpdate = false; G.add(o); return o; };
+    for (let i = 0; i < n; i += 240) { const e = Math.min(n, i + 240), c = R[Math.min(n, i + 120)]; yield; const f = fine(R, i, e); yield; this.list.push({ x: c.x, z: c.z, top: Math.max(R[i].y, c.y, R[e].y) + 24, road: add(deck(R, i, e), gm, false), body: add(frame(R, i, e, mid), sm, false), fine: f && add(f, sm, true) }); } yield; add(towers(R, mid), sm, true);
     const H = []; for (let i = 80; i < n - 34; i += 50) for (const sd of [-1, 1]) H.push(...spot(R[i], sd * 7.4, 8.9)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(H, 3)); const o = new THREE.Points(g, haloMaterial()); o.renderOrder = 5; G.add(o);
   }
   update(cam, E = null) { if (E && this.q === E.seq) return; this.q = E ? E.seq : -1; for (const o of this.list) { const d = Math.hypot(o.x - cam.x, o.z - cam.z), see = !(E && d > 250 && E.hz.hides(o.x, o.top, o.z, 140)); o.road.visible = o.body.visible = see; if (o.fine) { o.fine.visible = d < 900 && see; o.fine.castShadow = d < 260; } } }

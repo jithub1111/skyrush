@@ -12,7 +12,7 @@ import { CAR_COLORS } from './props.js';
 import { rng } from './citymats.js';
 import { Puffs, softTex } from './effects.js';
 import { HOMES } from './estate.js';
-import { turfSpots, zones, outline, GANGS } from './turf.js';
+import { turfSpots, turfKnown, zones, outline, GANGS } from './turf.js';
 import { ZONES, lineOf } from './drift.js';
 import { seg } from './streets.js';
 
@@ -161,6 +161,7 @@ export class Life {
   }
   drop(e) { this.live.delete(e.id); this.hold(e, false); for (const b of e.cars) this.free(b); const X = this.x.folk.extra, i = X ? X.indexOf(e.folk) : -1; if (i >= 0) X.splice(i, 1); this.x.folk.scan = 0; }
   scenes(first) {
+    if (!turfKnown()) return; // the scenes keep away from the races of the gangs
     const P = this.x.car.pos, L = (this.list = this.plan()); for (const e of L) { if (this.live.has(e.id)) continue; const d = Math.hypot(e.x - P.x, e.z - P.z); if (d < 430 && (d > 175 || first) && this.live.size < 4) this.raise(e); }
     for (const e of [...this.live.values()]) { const d = Math.hypot(e.x - P.x, e.z - P.z), old = !L.includes(e); if (d > 520 || old && d > 260 || !this.x.streets.free(e.ax, e.line, e.k, true) && d > 120) this.drop(e); }
   }
@@ -245,7 +246,7 @@ export class Life {
     for (const e of this.live.values()) if (e.kind === 'meet' && e.close && !e.won && e.score > 0) return { label: e.name, value: '', sub: 'Drift for the crowd', bar: e.score / 1500 }; return null;
   }
   // for the maps: { id, kind, x, z, name }
-  spots() { if (!this.on) return []; const l = (this.list ||= this.plan()).map((e) => e); for (const e of this.live.values()) if (!l.includes(e)) l.push(e); const C = this.chase; if (C && !C.out) l.push({ id: C.id, kind: 'chase', x: C.run.x, z: C.run.z, h: C.run.dir, name: KIND.chase.name, moves: true }); for (const q of this.racers) l.push({ id: q.id, kind: 'rival', color: q.G.color, x: q.b.x, z: q.b.z, h: q.b.dir ?? q.b.h, name: q.name, gang: q.G.name, moves: true }); return l; }
+  spots() { if (!this.on || !turfKnown()) return []; const l = (this.list ||= this.plan()).map((e) => e); for (const e of this.live.values()) if (!l.includes(e)) l.push(e); const C = this.chase; if (C && !C.out) l.push({ id: C.id, kind: 'chase', x: C.run.x, z: C.run.z, h: C.run.dir, name: KIND.chase.name, moves: true }); for (const q of this.racers) l.push({ id: q.id, kind: 'rival', color: q.G.color, x: q.b.x, z: q.b.z, h: q.b.dir ?? q.b.h, name: q.name, gang: q.G.name, moves: true }); return l; }
   find(id) { const e = this.spots().find((q) => q.id === id) || this.known?.get(id); return e ? { id, e, name: e.name, street: { x: e.x, z: e.z, h: e.h } } : null; }
   before(id) { const e = this.known?.get(id); if (!e) { const f = this.find(id); return f && { ...f.street, x: f.street.x - Math.sin(f.street.h) * 30, z: f.street.z - Math.cos(f.street.h) * 30 }; } const p = this.spot(e, -47, 0); return { x: p.x, z: p.z, h: p.h }; }
 
