@@ -10,7 +10,7 @@ import { racingLine, planSpeeds } from './raceline.js';
 import { planStands } from './show.js';
 import { HOMES, homeOf, into, out } from './estate.js';
 import * as Land from './land.js';
-import { turfSpot, turfSpots, GANGS } from './turf.js';
+import { turfSpot, turfSpots, turfKnown, GANGS } from './turf.js';
 import { driftSpot } from './drift.js';
 const V3 = THREE.Vector3, _v = new V3(), _q = new THREE.Quaternion(), wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), C2 = (x) => Math.max(0, Math.min(1, x));
 // what the city leaves out: buildings on the blocks of the houses, and anything on the pavement that would stand in a gateway
@@ -34,11 +34,14 @@ export class Roam {
   static next(id) { return TOUR[(TOUR.indexOf(id) + 1) % TOUR.length]; }
   get best() { return this.x.store.get('roam', {}); }
   // everything for a track in one go, behind the loading picture
-  open(id) {
-    this.on = true; this.live = null; this.home = this.away = false; this.asked = null; this.job = null; this.seen = null; this.cp = this.good = null; this.dest = id; this.x.estates.show(true); this.x.west(true); const R = road(track(id)), p = R.path(); this.road = R; const mats = trackMaterials(R.track.theme); p.stands = this.stands(p, R); const g = this.group(p, mats, false); let c; { const it = this.x.city.steps(p, KEEP); let r; do r = it.next(); while (!r.done); c = r.value; c.go(); }
-    this.x.mount({ track: R.track, path: p, group: g, mats, solid: c.solid.concat(this.x.estates.solids) }); this.streets.close(); this.streets.open(this.x.city, p, c.solid); this.gps = null; this.t = 0;
+  open(id) { const g = this.opening(id); while (!g.next().done); }
+  // the first half can be made long before: nothing of it shows. sketch() goes on with it bit by bit and says whether it is done
+  sketch(id) { if (this.plan?.id !== id) this.plan = { id, it: this.make(id) }; const p = this.plan; if (!p.N) { const r = p.it.next(); if (r.done) p.N = r.value; } return !!p.N; }
+  * opening(id) {
+    while (!this.sketch(id)) yield; const N = this.plan.N; this.plan = null; yield* this.x.land();
+    this.on = true; this.live = null; this.home = this.away = false; this.asked = null; this.job = null; this.seen = null; this.cp = this.good = null; this.dest = id; this.x.estates.show(true); yield; this.x.west(true); yield; const { R, p, mats, group, c } = N; this.road = R; for (const j of c.jobs) { j(); yield; }
+    yield* this.x.mounting({ track: R.track, path: p, group, mats, solid: c.solid.concat(this.x.estates.solids) }); yield; this.streets.close(); this.streets.open(this.x.city, p, c.solid); this.gps = null; this.t = 0;
   }
-  group(p, mats, later) { const it = trackSteps(p, mats, { later }); let r; do r = it.next(); while (!r.done); return r.value; }
   stands(p, R) { const l = planStands(p), a = p.start, b = p.finish; return l.filter((q) => { const i = nearestSample(p, q.p); return i > a + 20 && i < b - 20; }); }
   close() { this.x.life?.close(); if (!this.on) return; this.on = this.zone = false; this.job = null; this.live = null; this.gps = null; this.line.set(null); this.mark.visible = this.sale.visible = false; this.streets.close(); this.x.estates.show(false); this.x.west(false); }
   // where the player can start: in front of the garage of a house, on the street at the gate of one that is for sale, or on the street before a track
@@ -46,9 +49,10 @@ export class Roam {
 
   // ---------- the next track is built while you drive ----------
   aim(id, home = false) { this.home = home; this.gps = null; this.gpsT = 0; if (home || !id || id === this.dest && !this.job) return; this.dest = id; this.job = this.build(id); this.ready = null; }
-  * build(id) {
+  * build(id) { this.ready = yield* this.make(id); }
+  * make(id) {
     const R = road(track(id)); yield; const p = R.path(); yield; p.stands = this.stands(p, R); yield; const mats = trackMaterials(R.track.theme), it = trackSteps(p, mats, { later: true }); let r; while (!(r = it.next()).done) yield; const group = r.value; const cs = this.x.city.steps(p, KEEP); let c; while (!(c = cs.next()).done) yield; racingLine(p); yield;
-    this.ready = { R, p, mats, group, c: c.value };
+    return { R, p, mats, group, c: c.value };
   }
   work(dt) { // a few milliseconds a frame
     if (!this.job) return; const t0 = performance.now(), P = this.x.car.pos;
@@ -74,7 +78,7 @@ export class Roam {
     this.lot = this.x.estates.inside(P); let N = null, nd = 1e9; for (const h of HOMES) { const d = Math.hypot(P.x - h.cx, P.z - h.cz); if (d < nd) { nd = d; N = h; } } const own = this.x.owned(N.id), R = own ? N.ring : N.sale, B = own ? this.mark : this.sale; this.mark.visible = this.sale.visible = false;
     if (R && nd < 420 && !race.live) { B.visible = true; B.position.set(R[0], 1.25, R[1]); const k = 1 + 0.06 * Math.sin(this.t * 3); B.scale.set(k, 1 + 0.18 * Math.sin(this.t * 3 + 1), k); const dh = Math.hypot(P.x - R[0], P.z - R[1]); if (dh > 18) this.away = N.id; if (this.away === N.id && dh < 5 && car.speed < 4 && P.y < 3) { this.away = this.home = false; own ? this.x.goHome(N.id) : this.x.offer(N.id); return; } }
     // the races against the gangs: a ring in their colour at the start, stop in it to race
-    if (!race.live && this.x.duel && !this.mark.visible && !this.sale.visible && P.y < ground(P) + 3) { let q = null, d0 = 420; for (const s of turfSpots()) { const d = Math.hypot(P.x - s.street.x, P.z - s.street.z); if (d < d0 && this.x.duel.open(s.e)) { d0 = d; q = s; } }
+    if (!race.live && this.x.duel && turfKnown() && !this.mark.visible && !this.sale.visible && P.y < ground(P) + 3) { let q = null, d0 = 420; for (const s of turfSpots()) { const d = Math.hypot(P.x - s.street.x, P.z - s.street.z); if (d < d0 && this.x.duel.open(s.e)) { d0 = d; q = s; } }
       const c = q ? GANGS[q.e.gang].color : '#ffb43a'; if (this.ringOf !== c) { this.ringOf = c; this.mark.material.uniforms.c.value.set(c); } if (q) { const k = 1.5 + 0.06 * Math.sin(this.t * 3); this.mark.visible = true; this.mark.position.set(q.street.x, ground(q.street) + 1.4, q.street.z); this.mark.scale.set(k, 1.3, k); }
       if (this.met && (!q || q.id !== this.met || d0 > 18)) this.met = null; if (q && q.id !== this.met && d0 < 7 && car.speed < 4) { this.met = q.id; if (this.home === q.id) this.aim(null); this.x.duel.ask(q.e); return; } } else if (this.ringOf && this.ringOf !== '#ffb43a') { this.ringOf = '#ffb43a'; this.mark.material.uniforms.c.value.set('#ffb43a'); }
     // upside down, stuck or fallen: back on the street

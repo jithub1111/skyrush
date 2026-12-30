@@ -283,7 +283,7 @@ export class City {
     const occ = yield* this.occlusion(kept);
     const old = { sets: this.sets }, jobs = [];
     const swap = () => {
-      this.sets = sets; this.blocked = blocked; this.pave = pave; this.fuel = fuel; this.last = null; this.stock.set(stock); this.sight.hz.set([...kept, ...spr]); this.sight.on = false; this.trim.set(kept); for (const k in old.sets) for (const m of old.sets[k].mesh) { this.group.remove(m); m.dispose(); if (m.geometry.lent) release(m.geometry); } for (const k in sets) this.group.add(...sets[k].mesh);
+      lm0.put?.(); this.sets = sets; this.blocked = blocked; this.pave = pave; this.fuel = fuel; this.last = null; this.stock.set(stock); this.sight.hz.set([...kept, ...spr]); this.sight.on = false; this.trim.set(kept); for (const k in old.sets) for (const m of old.sets[k].mesh) { this.group.remove(m); m.dispose(); if (m.geometry.lent) release(m.geometry); } for (const k in sets) this.group.add(...sets[k].mesh);
       if (this.bcn) { this.group.remove(this.bcn); this.bcn.geometry.dispose(); } this.group.add(this.bcn = bcn); this.lamps(); setOcclusion(occ, 400);
     };
     jobs.push(swap);

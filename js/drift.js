@@ -30,6 +30,8 @@ export function lineOf(z) {
   if (z.road) { const L = Land.canyon(z.road); l = []; for (let i = z.from - LEAD; i <= z.to; i += 2) l.push({ x: L[i].x, z: L[i].z, h: L[i].h }); } else if (z.marks) l = Land.course(z.marks, { R: 18 }).filter((_, i) => i % 2 === 0); else l = Land.wayTo({ x: z.a[0], z: z.a[1], h: z.a[2] }, { x: z.b[0], z: z.b[1], h: null });
   let d = 0; l = l.map((p, i) => { if (i) d += Math.hypot(p.x - l[i - 1].x, p.z - l[i - 1].z); return { x: p.x, z: p.z, h: p.h, d }; }); l.g0 = l.findIndex((p) => p.d >= LEAD); l.g1 = l.findLastIndex((p) => p.d <= d - 14); l.len = l[l.g1].d - l[l.g0].d; return (lines[z.id] = l);
 }
+let known = false; export const linesKnown = () => known;
+export function* findLines() { for (const z of ZONES) { lineOf(z); yield; } known = true; } // all of them one after the other, while nobody drives
 export const goals = (z) => [1.1, 2.6, 5.4].map((k) => Math.round(lineOf(z).len * k * (z.marks ? 0.7 : 1) / 50) * 50);
 // as a place in the city, named '%' and the zone
 export const driftSpot = (id) => { const z = ZONES.find((q) => '%' + q.id === id); if (!z) return null; const p = lineOf(z)[0]; return { id, z, name: z.name, street: { x: p.x, z: p.z, h: p.h } }; };
@@ -65,11 +67,11 @@ export class Drifts {
     if (g.z.road) return { l: 6, r: 6 }; const sx = Math.cos(g.h), sz = -Math.sin(g.h), out = {}; for (const [k, s] of [['l', 1], ['r', -1]]) { let o = 1; for (; o < 18; o += 0.5) { const a = g.x + sx * o * s, b = g.zz + sz * o * s, r = Land.at(a, b); if (r) { if (r.nearStreet && r.nearStreet(...r.toGrid(...r.turn.out(a, b))).e > -0.2) break; } else { const da = Math.abs(a - Math.round(a / 100) * 100), db = Math.abs(b - Math.round(b / 100) * 100); if (Math.min(da, db) > 7.6) break; } } out[k] = o; } return out; }
 
   step(dt, busy) {
-    if (!this.on) return; const { car, skills, race } = this.x, P = car.pos; this.t += dt; if ((this.lookT -= dt) <= 0) { this.lookT = 0.5; this.show(P); }
+    if (!this.on) return; const { car, skills, race } = this.x, P = car.pos; this.t += dt; if ((this.lookT -= dt) <= 0) { this.lookT = 0.5; if (known) this.show(P); }
     const L = this.live; if (L) {
       if (busy) return this.end(false); const l = L.g.l, n = l.length, D = L.g.dir; let bi = L.i, bd = 1e9; for (let k = -4; k < 26; k++) { const i = L.i + k * D; if (i < 0 || i >= n) continue; const d = (l[i].x - P.x) ** 2 + (l[i].z - P.z) ** 2; if (d < bd) { bd = d; bi = i; } } L.i = bi; bd = Math.sqrt(bd);
       L.still = car.speed < 3 ? L.still + dt : 0; if (bd > 24) return this.end(false, 'You left the drift zone'); if (L.still > 2.5) return this.end(false, 'Stopped in the drift zone'); if (D > 0 ? bi >= l.g1 : bi <= l.g0) this.end(true); return; }
-    if (busy) return; for (const g of this.gates()) { const dx = P.x - g.x, dz = P.z - g.zz; if (dx * dx + dz * dz > 900) { if (this.was.has(g.key)) this.was.delete(g.key); continue; }
+    if (busy || !known) return; for (const g of this.gates()) { const dx = P.x - g.x, dz = P.z - g.zz; if (dx * dx + dz * dz > 900) { if (this.was.has(g.key)) this.was.delete(g.key); continue; }
       const al = dx * Math.sin(g.h) + dz * Math.cos(g.h), w = this.was.get(g.key); this.was.set(g.key, al); if (w == null || w >= 0 || al < 0 || al > 10 || Math.abs(dx * Math.cos(g.h) - dz * Math.sin(g.h)) > 13 || car.vel.x * Math.sin(g.h) + car.vel.z * Math.cos(g.h) < 4) continue;
       skills.bank(); this.live = { g, i: g.i, s0: skills.s.total, still: 0, at: goals(g.z) }; skills.only = 'drift'; this.x.flash(g.z.name, 1.3, 'Drift to the next blue signs'); this.x.cue([660, 990], 0.18, 0.14, 0.06); race.zone = g.z.id; const l = g.dir > 0 ? g.l.slice(g.i) : g.l.slice(0, g.i + 1).reverse().map((p) => ({ ...p, h: p.h + Math.PI })), d0 = l[0].d; this.x.guide(l.map((p) => ({ ...p, d: Math.abs(p.d - d0) }))); return; }
   }

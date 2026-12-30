@@ -63,7 +63,10 @@ export const startOf = (e) => { const p = trackOf(e).start; return { x: p.pos[0]
 
 // the start of a race as a place in the city, named '!' and the race
 const SPOTS = {}; export const turfSpot = (id) => { if (SPOTS[id]) return SPOTS[id]; const e = allRaces.find((q) => '!' + q.id === id); return e ? (SPOTS[id] = { id, e, name: `${e.name}, ${e.zone ? e.zone.name : GANGS[e.gang].boss}`, street: startOf(e) }) : null; };
-export const turfSpots = () => allRaces.map((e) => turfSpot('!' + e.id));
+export const turfSpots = () => { known = true; return allRaces.map((e) => turfSpot('!' + e.id)); };
+// Where they all are takes a phone some seconds to work out the first time. One after the other, while nobody drives; until then turfKnown() is false
+let known = false; export const turfKnown = () => known;
+export function* findSpots() { for (const e of allRaces) { if (known) return; turfSpot('!' + e.id); yield; } known = true; }
 
 // ---------- who holds what ----------
 export class Turf {
