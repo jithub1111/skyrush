@@ -51,8 +51,9 @@ export class Parked {
     this.scan(); this.t += dt; const P = me.pos;
     for (const car of cars) { if (car.pos.y > 4 || car.ghost) continue; this.round(car.pos, 5, (c) => {
       if (c.off || Math.abs(c.x - car.pos.x) > 5 || Math.abs(c.z - car.pos.z) > 5) return; this.body(c); if (!touch(car.pos, c.pos, car.fw(_b), c.f, T, car.spec)) return;
-      T.n.y *= 0.2; T.n.normalize(); const rv = _a.subVectors(c.vel, car.vel).dot(T.n), k = MASS / (MASS + car.mass); car.pos.addScaledVector(T.n, -T.depth * 0.5); car.p0.addScaledVector(T.n, -T.depth * 0.5); this.wake(c); c.pos.addScaledVector(T.n, T.depth * 0.5); if (rv >= 0) return;
-      const J = -rv; recoil(car, T.n, J, k, T.i); c.at = T.j * 1.25; struck(c, T.n, J); this.blow(c, T.n, J * (1 - k) * (J > 3 ? 1.35 : 1), T.j * 1.25, J > 3 ? 0.35 : 0); if (J > 3) c.alarm = 9; onHit?.(car, c, J, T.n); }); }
+      T.n.y *= 0.2; T.n.normalize(); const rv = _a.subVectors(c.vel, car.vel).dot(T.n), k = MASS / (MASS + car.mass); car.pos.addScaledVector(T.n, -T.depth * 0.85); car.p0.addScaledVector(T.n, -T.depth * 0.85); this.wake(c); c.pos.addScaledVector(T.n, T.depth * 0.15); if (rv >= 0) return;
+      // it stands on its brakes: at town speed it hardly moves and the other car stops dead, only a really hard blow throws it
+      const J = -rv, hard = clamp((J - 10) / 20, 0, 1); recoil(car, T.n, J, 1.08 * Math.min(1, 0.5 + k) * (1 - 0.2 * hard), T.i); c.at = T.j * 1.25; struck(c, T.n, J); this.blow(c, T.n, J * (1 - k) * (0.4 + 0.7 * hard), T.j * 1.25, 0.3 * hard); if (J > 3) c.alarm = 9; onHit?.(car, c, J, T.n); }); }
     if (!this.loose.length) return; let away = false; const steps = Math.max(1, Math.ceil(dt * 90)), h = dt / steps;
     for (const c of this.loose) { c.t += dt; if (c.alarm > 0) { c.alarm -= dt; this.write(c); } if (c.rest > 0.5) { if (c.t > 25 && Math.max(Math.abs(c.x - P.x), Math.abs(c.z - P.z)) > 320) { this.home(c); away = true; } continue; }
       for (let i = 0; i < steps; i++) this.step(c, h); c.f.set(0, 0, 1).applyQuaternion(c.q); this.move(c);

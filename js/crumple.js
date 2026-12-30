@@ -42,43 +42,70 @@ function twist(car, n, J, end, h) { const s = _n.crossVectors(_f, n).dot(_u); ca
 export function nod(car, front, h) { if (car.contacts < 3) return; car.fw(_f); car.up(_u); car.w.addScaledVector(_p.crossVectors(_u, _f), front * h * 1.3); }
 
 // ---------- on the picture ----------
+// The scratches: long gouges in red, hairlines in green, flaked paint in blue. A real picture with smaller copies of itself, so they stay fine streaks at any
+// distance and never turn into dots. 2.4 m of car by 1.2 m, repeating; drawn once, a few milliseconds
+let marks = null;
+function scratches() {
+  if (marks) return marks; const W = 1024, H = 512, c = document.createElement('canvas'), g = c.getContext('2d'); let k = 7; const R = () => (k = (k * 16807) % 2147483647) / 2147483647; c.width = W; c.height = H; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+  const line = (x, y, l, tilt, w, col) => { const bow = (R() - 0.5) * 10; for (const ox of [0, -W]) for (const oy of [-H, 0, H]) { // thin at both ends
+    g.fillStyle = col; g.beginPath(); g.moveTo(x + ox, y + oy); g.quadraticCurveTo(x + ox + l * 0.4, y + oy + bow - w, x + ox + l, y + oy + tilt * l); g.quadraticCurveTo(x + ox + l * 0.5, y + oy + bow + w, x + ox, y + oy); g.fill(); } };
+  for (let b = 0; b < 26; b++) { const y = R() * H, x = R() * W, L = 120 + R() * 420, tilt = (R() - 0.5) * 0.05, n = 8 + R() * 16; for (let i = 0; i < n; i++) line((x + (R() - 0.3) * L * 0.5) % W, y + (R() + R() - 1) * 17, L * (0.25 + 0.75 * R()), tilt + (R() - 0.5) * 0.012, 0.7 + R() * R() * 4.5, `rgb(${70 + R() * 130 | 0},0,0)`); }
+  for (let i = 0; i < 520; i++) line(R() * W, R() * H, 30 + R() * R() * 420, (R() - 0.5) * (R() < 0.15 ? 0.7 : 0.09), 0.5 + R() * 0.7, `rgb(0,${60 + R() * 190 | 0},0)`);
+  for (let i = 0; i < 900; i++) { const x = R() * W, y = R() * H, r = 2 + R() * R() * 26, n = 7, q = Array.from({ length: n }, () => r * (0.45 + 0.75 * R())); g.fillStyle = `rgb(0,0,${22 + R() * 46 | 0})`; for (const ox of [-W, 0, W]) for (const oy of [-H, 0, H]) { if (x + ox < -40 || x + ox > W + 40 || y + oy < -40 || y + oy > H + 40) continue; g.beginPath(); for (let j = 0; j < n; j++) g.lineTo(x + ox + Math.cos(j / n * 6.283) * q[j] * 1.3, y + oy + Math.sin(j / n * 6.283) * q[j]); g.fill(); } }
+  marks = new THREE.CanvasTexture(c); marks.wrapS = marks.wrapT = THREE.RepeatWrapping; marks.anisotropy = 4; return marks;
+}
 const NOISE = `float hh(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float hn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + 1.0), f.x), f.y); }`;
-const VERT = `uniform mat4 uCar; uniform vec4 uHc[${SLOTS}], uHv[${SLOTS}]; uniform vec2 uHn; varying vec4 vHarm;
-vec4 fold(vec3 p) { vec4 o = vec4(0.0); for (int i = 0; i < ${SLOTS}; i++) { float D = uHv[i].w; if (D <= 0.0) continue; vec3 d = uHv[i].xyz, e = p - uHc[i].xyz; float s = dot(e, d), r = uHc[i].w; vec3 l = e - s * d; l.y *= 0.75;
-  float f = (1.0 - smoothstep(r * 0.25, r, length(l))) * (1.0 - smoothstep(0.0, 0.35 + 2.6 * D, s)), w = sin(p.x * 13.0 + p.y * 9.0) * sin(p.z * 11.0 - p.y * 15.0 + p.x * 4.0);
-  o.xyz += d * D * f * (1.0 + 0.28 * w); o.y += D * 1.3 * f * (1.0 - f) * (0.35 + 0.65 * w); o.w = max(o.w, f * min(1.0, D / 0.2)); } return o; }
+// Where the metal at p has gone (xyz) and how badly it is bent (w). Sheet metal buckles: broad, smooth panels that meet in a few creases, the bonnet pushed up in the
+// middle. Several blows on one spot do not add up without end. The same sum places the corners of the model and, for every dot of the picture, turns the light
+const FOLD = `uniform mat4 uCar; uniform vec4 uHc[${SLOTS}], uHv[${SLOTS}]; uniform vec2 uHn; varying vec4 vHarm;
+float crease(vec3 p) { float u = sin(p.x * 6.1 + p.y * 3.1 + 1.3 * sin(p.z * 4.3 + p.y * 2.9) + 0.6), v = sin(p.z * 6.3 - p.y * 5.3 + 1.4 * sin(p.x * 4.4 + 1.0)); return sqrt(u * u + 0.006) + sqrt(v * v + 0.006) - 1.1; }
+vec4 fold(vec3 p) { vec4 o = vec4(0.0); float up = 0.0, k = -9.0; for (int i = 0; i < ${SLOTS}; i++) { float D = uHv[i].w; if (D <= 0.0) continue; vec3 d = uHv[i].xyz, e = p - uHc[i].xyz; float s = dot(e, d), r = uHc[i].w; vec3 l = e - s * d; l.y *= 0.75;
+  float f = (1.0 - smoothstep(r * 0.2, r, length(l))) * (1.0 - smoothstep(0.0, 0.35 + 2.6 * D, s)); if (f <= 0.0) continue; if (k < -1.0) k = crease(p);
+  o.xyz += d * D * f * (1.0 + mix(0.42, 0.2, abs(d.x)) * k); up = max(up, D * f * (1.0 - f) * (1.0 + 0.9 * k)); o.w = max(o.w, f * min(1.0, D / 0.2)); }
+#ifdef HARM_FINE
+  if (o.w > 0.25) o.xyz += normalize(o.xyz + 1e-5) * 0.0075 * smoothstep(0.25, 0.9, o.w) * crease(p.yzx * 2.7 + 1.7); // small buckles, only in the light
+#endif
+  float m = length(o.xyz) / 0.36; o.xyz /= sqrt(sqrt(1.0 + m * m * m * m)); o.y += up * 1.25 * smoothstep(0.3, 0.75, p.y - uHn.y); return o; }
 `;
-const VNORMAL = `if (uHn.x > 0.5 && dot(objectNormal, objectNormal) > 1e-6) { mat4 hM = uCar * modelMatrix; mat3 hR = mat3(hM); vec3 p = (hM * vec4(position, 1.0)).xyz; vec4 a = fold(p); if (a.w > 0.004) { vec3 n = normalize(transpose(inverse(hR)) * objectNormal), t = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))) * 0.05, u = cross(n, t);
-  vec3 m = cross(t + fold(p + t).xyz - a.xyz, u + fold(p + u).xyz - a.xyz); if (dot(m, m) > 1e-12) objectNormal = normalize(transpose(hR) * m) * (dot(m, n) < 0.0 ? -1.0 : 1.0); } }`;
+const VERT = FOLD;
 const VPLACE = `vHarm = vec4(0.0); if (uHn.x > 0.5) { mat4 hM = uCar * modelMatrix; vec3 p = (hM * vec4(position, 1.0)).xyz; vec4 a = fold(p); vHarm = vec4(p, a.w); if (a.w > 0.0) transformed += inverse(mat3(hM)) * a.xyz; }`;
-const FRAG = `uniform vec2 uHn; uniform vec4 uScuff, uWeb; varying vec4 vHarm; float hBare, hCrack;\n${NOISE}\n`;
-const FSKIN = `hBare = hCrack = 0.0; if (uHn.x > 0.5) { vec3 p = vHarm.xyz; float a = vHarm.w, y = p.y - uHn.y;
+const FRAG = `uniform vec4 uScuff, uWeb; uniform sampler2D uMarks; float hBare, hDull, hCrack;\n#define HARM_FINE\n${FOLD}${NOISE}\n`;
+const FSKIN = `hBare = hDull = hCrack = 0.0; if (uHn.x > 0.5) { vec3 p = vHarm.xyz; float a = vHarm.w, y = p.y - uHn.y;
 #ifdef HARM_GLASS
   vec3 e = p - uWeb.xyz; float r = length(e), g = atan(e.x, e.y + e.z * 0.6), px = max(length(fwidth(p)), 0.0008), arm = g * 2.4 + 0.5 * hn(vec2(g * 3.0, r * 9.0)), ray = abs(fract(arm) - 0.5) / 2.4 * r, ring = abs(fract(r * 6.5 + 0.35 * hn(vec2(floor(arm) * 7.0, 3.0))) - 0.5) / 6.5;
   float reach = uWeb.w * (0.45 + 0.55 * hh(vec2(floor(arm), 5.0))); hCrack = uWeb.w > 0.0 ? max(smoothstep(px + 0.0025, 0.0008, ray), 0.7 * smoothstep(px + 0.002, 0.0006, ring) * step(r, uWeb.w * 0.4)) * smoothstep(reach, reach * 0.6, r) : 0.0;
-  vec2 q = p.xy * 26.0 + p.zy * 19.0; hCrack = max(hCrack, smoothstep(0.25, 0.6, a) * (0.35 + 0.5 * step(0.55, hh(floor(q + hn(q * 0.7) * 1.5))))); hCrack = clamp(hCrack, 0.0, 1.0) * 0.8; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.70), hCrack);
+  vec2 q = vec2(p.x + p.z * 0.8, p.y + p.z * 0.35); float web = max(texture2D(uMarks, q * mat2(0.8, 0.6, -0.6, 0.8) * 1.1).g, texture2D(uMarks, q.yx * mat2(0.9, 0.43, -0.43, 0.9) * 1.3).g); hCrack = max(hCrack, smoothstep(0.25, 0.6, a) * (0.2 + 1.1 * web)); hCrack = clamp(hCrack, 0.0, 1.0) * 0.8; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.70), hCrack);
 #else
-  vec3 cx = dFdx(p), cy = dFdy(p), g = abs(normalize(cross(cx, cy) + 1e-9)); float band = smoothstep(0.02, 0.14, y) * smoothstep(0.78, 0.5, y), side = p.x > 0.0 ? uScuff.x : uScuff.y, tip = p.z > 0.0 ? uScuff.z : uScuff.w;
-  float px = max(length(cx), length(cy)), near = smoothstep(0.014, 0.004, px), mid = smoothstep(0.035, 0.012, px); // what is finer than a dot of the screen is left out
-  float n1 = 0.6 * hn(vec2(y * 34.0 + p.z * 0.6, p.z * 0.9)) + 0.4 * mix(0.5, hn(vec2(y * 115.0 - p.z * 1.1, p.z * 2.3)), smoothstep(0.007, 0.002, px)), n2 = mix(0.5, hn(p.xy * 23.0 + p.z * 17.0), mid), n3 = mix(0.5, hn(p.zy * 61.0 + p.x * 43.0), near), along = side * g.x * band, ends = tip * g.z * band * smoothstep(0.9, 1.5, abs(p.z));
-  hBare = max(smoothstep(1.00 - 0.72 * along, 1.16 - 0.60 * along, 0.92 * n1 + 0.08 * n3 + 0.12 * step(0.01, along)), smoothstep(1.0 - 0.7 * ends, 1.12 - 0.62 * ends, 0.6 * n2 + 0.4 * n3)); hBare = max(hBare, smoothstep(0.86, 1.02, a * 0.62 + 0.36 * n2 + 0.2 * n3));
-  diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * a * n2), mix(vec3(0.035), vec3(0.30, 0.31, 0.33), smoothstep(0.25, 0.7, n3)), hBare * 0.88); metalnessFactor = mix(metalnessFactor, 0.55, hBare); roughnessFactor = min(1.0, mix(roughnessFactor + 0.16 * a, 0.52, hBare));
-  float b = (a * (n2 * 0.010 + n3 * 0.003) - hBare * 0.0012) * mid; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1); vec3 gr = sign(det) * (dFdx(b) * r1 + dFdy(b) * r2), nn = abs(det) * normal - gr; if (dot(nn, nn) > 1e-20) { normal = normalize(nn); nonPerturbedNormal = normal; }
+  mat3 hR = mat3(viewMatrix) * transpose(mat3(uCar)); vec3 n = normalize(normal * hR), g = abs(n); // the skin as it was before the crash, in the car's own directions
+  if (a > 0.004) { vec3 t = normalize(cross(n, g.y < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))) * 0.02, u = cross(n, t), f = fold(p).xyz, m = cross(t + fold(p + t).xyz - f, u + fold(p + u).xyz - f);
+    if (dot(m, m) > 1e-14) { m = normalize(m); if (dot(m, n) < 0.0) m = -m; normal = normalize(hR * m); nonPerturbedNormal = normal; } }
+  bool lie = g.y > max(g.x, g.z) * 1.2, flank = g.x > g.z; vec3 cx = dFdx(p), cy = dFdy(p);
+  #define SKIN(q) (lie ? q.zx : flank ? q.zy : q.xy)
+  vec2 uv = SKIN(p) / vec2(2.4, 1.2), ux = SKIN(cx) / vec2(2.4, 1.2), uy = SKIN(cy) / vec2(2.4, 1.2); vec3 big = textureGrad(uMarks, uv + 0.13, ux, uy).rgb, fine = textureGrad(uMarks, uv * 2.3 + 0.41, ux * 2.3, uy * 2.3).rgb;
+  // bumpers and doors are scraped at the height where they stick out, in patches, not all over
+  float band = smoothstep(0.05, 0.2, y) * smoothstep(0.82, 0.5, y), side = (p.x > 0.0 ? uScuff.x : uScuff.y) * smoothstep(0.45, 0.8, g.x) * band, tip = (p.z > 0.0 ? uScuff.z : uScuff.w) * smoothstep(0.35, 0.75, g.z) * band * smoothstep(0.9, 1.5, abs(p.z));
+  float rub = max(side, tip); rub *= smoothstep(0.95 - 0.8 * rub, 1.25 - 0.6 * rub, 0.35 + hn(vec2((flank ? p.z : p.x) * 1.7 + 3.0, y * 5.0))); float hurt = max(rub, 0.55 * a * a);
+  float gouge = smoothstep(0.75 - 0.6 * rub, 1.05 - 0.5 * rub, big.r) * step(0.01, rub), hair = clamp((0.75 * fine.g + 0.6 * big.g) * hurt * 1.5, 0.0, 0.8);
+  float k = a > 0.2 ? crease(p) : 0.0, flake = smoothstep(0.60, 0.70, big.b * 0.75 + fine.b * 0.4 + 0.42 * smoothstep(-0.2, -0.75, k) * a) * smoothstep(0.35, 0.8, a); // paint springs off where the metal is creased
+  hBare = max(gouge * 0.9, flake * 0.85); hDull = clamp(0.55 * a + 0.5 * rub + 0.5 * hair, 0.0, 1.0);
+  float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); vec3 worn = mix(diffuseColor.rgb, vec3(mix(0.42, 0.16, smoothstep(0.25, 0.6, lum))), 0.75), raw = mix(vec3(0.34, 0.335, 0.33), vec3(0.11, 0.105, 0.10), smoothstep(0.35, 0.8, fine.r + 0.6 * fine.b));
+  diffuseColor.rgb = mix(mix(diffuseColor.rgb, worn, hair), raw, hBare) * (1.0 - 0.45 * a * smoothstep(0.1, -0.75, k)) * (1.0 - 0.35 * a * smoothstep(0.35, 0.8, big.b + 0.4 * fine.b)); // dirt and shade in the folds
+  metalnessFactor = mix(metalnessFactor * (1.0 - 0.35 * a), 0.35, hBare); roughnessFactor = mix(min(1.0, roughnessFactor + 0.25 * hDull), 0.58, hBare);
 #endif
 }`;
 // Lets a material of a car take part. Whatever else has been done to its shader stays; the program is the same for a whole and a battered car, so nothing has to be compiled in a crash
 function fit(m, U, glass) {
   if (m.userData.harm) return; Object.defineProperty(m.userData, 'harm', { value: true, enumerable: false }); const before = m.onBeforeCompile, key = m.customProgramCacheKey.call(m); if (glass) (m.defines ||= {}).HARM_GLASS = '';
   m.onBeforeCompile = function (sh, r) { before?.call(m, sh, r); Object.assign(sh.uniforms, U);
-    sh.vertexShader = VERT + sh.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + VNORMAL).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VPLACE);
+    sh.vertexShader = VERT + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VPLACE);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <clearcoat_normal_fragment_begin>', FSKIN + '\n#include <clearcoat_normal_fragment_begin>')
-      .replace('#include <lights_physical_fragment>', 'totalEmissiveRadiance *= 1.0 - smoothstep(0.32, 0.5, vHarm.w);\n#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - hBare;\n#endif').replace('#include <opaque_fragment>', '#ifdef HARM_GLASS\ndiffuseColor.a = max(diffuseColor.a, hCrack * 0.8);\n#endif\n#include <opaque_fragment>'); };
+      .replace('#include <lights_physical_fragment>', 'totalEmissiveRadiance *= 1.0 - smoothstep(0.32, 0.5, vHarm.w);\n#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= (1.0 - hBare) * (1.0 - 0.45 * hDull); material.clearcoatRoughness = min(1.0, material.clearcoatRoughness + 0.35 * hDull);\n#endif').replace('#include <opaque_fragment>', '#ifdef HARM_GLASS\ndiffuseColor.a = max(diffuseColor.a, hCrack * 0.8);\n#endif\n#include <opaque_fragment>'); };
   m.customProgramCacheKey = () => key + '|harm';
 }
 // Once a car is put together. body: everything but its wheels
 export function fitHarm(root, body, ground) {
-  const V4 = () => Array.from({ length: SLOTS }, () => new THREE.Vector4()), U = { uCar: { value: new THREE.Matrix4() }, uHc: { value: V4() }, uHv: { value: V4() }, uHn: { value: new THREE.Vector2(0, ground) }, uScuff: { value: new THREE.Vector4() }, uWeb: { value: new THREE.Vector4() } }, own = new Set(), twin = new Map();
+  const V4 = () => Array.from({ length: SLOTS }, () => new THREE.Vector4()), U = { uCar: { value: new THREE.Matrix4() }, uHc: { value: V4() }, uHv: { value: V4() }, uHn: { value: new THREE.Vector2(0, ground) }, uScuff: { value: new THREE.Vector4() }, uWeb: { value: new THREE.Vector4() }, uMarks: { value: scratches() } }, own = new Set(), twin = new Map();
   let plate = null; body.traverse((o) => { if (o.isMesh && o.material.name === 'Plate') { if (!plate) { plate = o.material.clone(); plate.defines = { ...o.material.defines }; } o.material = plate; } }); // number plates are shared by all cars of a kind
   body.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (m.isMeshStandardMaterial) own.add(m); });
   // wheels keep their shape: where they share a material with the body they get one of their own
