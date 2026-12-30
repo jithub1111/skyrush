@@ -28,7 +28,7 @@ export const KIND = {
 };
 // where scenes stand: seven places in the city and one in each district, each with its own rhythm
 const STATIONS = [['meet', 0], ['works', 0], ['crash', 0], ['meet', 0], ['works', 0], ['crash', 0], ['meet', 0], ['works', 1], ['crash', 1], ['works', 1]], SLOT = 420;
-const SHOW = ['toro', 'fiamma', 'ronin', 'lynx', 'shiden', 'vortex', 'wasp', 'comet', 'brio', 'notte', 'aurora', 'brute'], PAINTS = ['#e01f2d', '#ff7a00', '#ffd000', '#12b76a', '#0a84ff', '#6d3bff', '#ff2f92', '#f4f4f2', '#1a1c20', '#00b8c4'], RUNAWAY = ['toro', 'fiamma', 'lynx', 'vortex', 'wasp', 'comet', 'brute'], COPS = ['summit', 'outlaw', 'tormenta'];
+const SHOW = ['toro', 'fiamma', 'ronin', 'lynx', 'shiden', 'vortex', 'wasp', 'comet', 'brio', 'notte', 'aurora', 'brute', 'argent', 'kurier', 'falke', 'baron', 'kanzler'], PAINTS = ['#e01f2d', '#ff7a00', '#ffd000', '#12b76a', '#0a84ff', '#6d3bff', '#ff2f92', '#f4f4f2', '#1a1c20', '#00b8c4'], RUNAWAY = ['toro', 'fiamma', 'lynx', 'vortex', 'wasp', 'comet', 'brute'], COPS = ['summit', 'outlaw', 'tormenta'];
 
 // a place beside the middle of a street: o metres along it, lat metres to the right of dir
 function at(ax, line, o, lat = 0, dir = 1) {

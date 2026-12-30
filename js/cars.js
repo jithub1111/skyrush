@@ -91,6 +91,21 @@ export const CARS = [
   { id: 'bastion', name: 'Bastion V8', blurb: 'A box on wheels with a huge engine. Goes through things other cars go around.', ...base,
     paint: '#16171a', mass: 1850, dims: [1.95, 1.9, 4.76], track: 1.58, wheelbase: 2.888, wheelR: 0.409, power: 715, maxForce: 23600, grip: 1.42, downforce: 1.2, drag: 0.53, drive: 'awd',
     model: { url: './models/bastion/model.json', wheelY: 0.409, midZ: 0, roof: 1.99, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Mercedes Benz G-class W263" by Lexyc16 (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('suv', 4.76, 1.95, 1.9) },
+  { id: 'argent', name: 'Argent V10', blurb: 'Mid-engined, ten cylinders, four driven wheels. A supercar you could take to the shops.', ...base, rest: 0.28, sag: 0.42,
+    paint: '#b4bac3', mass: 1480, dims: [1.94, 1.23, 4.43], track: 1.576, wheelbase: 2.662, wheelR: 0.32, power: 592, maxForce: 19400, grip: 1.45, downforce: 1.32, drag: 0.41, drive: 'awd',
+    model: { url: './models/argent/model.json', wheelY: 0.32, midZ: 0, roof: 1.229, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Audi R8" by kulonee, with seats, steering wheel and engine from "Audi R8" by wallon (both Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('low', 4.43, 1.94, 1.23) },
+  { id: 'kurier', name: 'Kurier 3', blurb: 'Four doors, six cylinders and wide hips. Goes to work on Monday, goes sideways on Friday.', ...base,
+    paint: '#e3a71a', mass: 1540, dims: [1.87, 1.43, 4.67], track: 1.532, wheelbase: 2.806, wheelR: 0.333, power: 585, maxForce: 19600, grip: 1.43, downforce: 1.22, drag: 0.42, drive: 'rwd',
+    model: { url: './models/kurier/model.json', wheelY: 0.333, midZ: 0, roof: 1.444, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "BMW M3 (F80)" by GT Cars: Hyperspeed (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 4.67, 1.87, 1.43) },
+  { id: 'baron', name: 'Baron 5', blurb: 'The quick saloon in the next lane. Quiet, comfortable and far faster than it looks.', ...base,
+    paint: '#1c3f74', mass: 1720, dims: [1.9, 1.47, 4.96], track: 1.586, wheelbase: 2.978, wheelR: 0.341, power: 655, maxForce: 21900, grip: 1.42, downforce: 1.2, drag: 0.43, drive: 'awd',
+    model: { url: './models/baron/model.json', wheelY: 0.341, midZ: 0, roof: 1.472, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "BMW 5-series G30 2021" by Nieve5677 (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 4.96, 1.9, 1.47) },
+  { id: 'kanzler', name: 'Kanzler 7', blurb: 'The long limousine. Soft leather, a big engine, and nobody expects you to win.', ...base,
+    paint: '#17181c', mass: 1850, dims: [1.92, 1.43, 5.07], track: 1.625, wheelbase: 3.14, wheelR: 0.333, power: 705, maxForce: 23500, grip: 1.41, downforce: 1.2, drag: 0.45, drive: 'rwd',
+    model: { url: './models/kanzler/model.json', wheelY: 0.333, midZ: 0, roof: 1.431, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "BMW 7-series (F01)" by Black Snow (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 5.07, 1.92, 1.43) },
+  { id: 'falke', name: 'Falke S5', blurb: 'A five-door coupe with a long sloping roof. Four driven wheels, calm in every corner.', ...base,
+    paint: '#9a1420', mass: 1600, dims: [1.87, 1.41, 4.77], track: 1.586, wheelbase: 2.796, wheelR: 0.342, power: 608, maxForce: 20500, grip: 1.43, downforce: 1.22, drag: 0.42, drive: 'awd',
+    model: { url: './models/falke/model.json', wheelY: 0.342, midZ: 0, roof: 1.421, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Audi A5 Sportback S Line - 2021" by Unn Interativa (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 4.77, 1.87, 1.41) },
 ];
 
 CARS.push(...BIKES);

@@ -23,6 +23,11 @@ Lynx Roadster: "Jaguar F-type" by Munawar-Khan (https://sketchfab.com/munawar-kh
 Regent Cabrio: "2011 Bentley Continental GT Supersports" by iSteven (https://sketchfab.com/Steven007), CC BY-NC 4.0 (non-commercial use only), https://sketchfab.com/3d-models/2011-bentley-continental-gt-supersports-d57a2e4f368441648bb0db28a08089d9
 Coaster 65: "1965 Ford Mustang Convertible" by Kristian LaGrange (https://sketchfab.com/kristian123), CC BY 4.0, https://sketchfab.com/3d-models/1965-ford-mustang-convertible-05f2a294087541ab82f681136d134344
 Hammer 70: "1970 Dodge Charger R/T" by Emmanual Robinson, Jr. (https://sketchfab.com/3001105), CC BY 4.0, https://sketchfab.com/3d-models/dominic-torettos-1970-dodge-charger-rt-fast-x-0e2c80e2928d4b76b49914db5bbb47ca
+Argent V10: "Audi R8" by kulonee (https://sketchfab.com/ynesolefru), CC BY 4.0, https://sketchfab.com/3d-models/audi-r8-d7fb18d450124225a97bdd4b2d122d59; seats, steering wheel and engine from "Audi R8" by wallon (https://sketchfab.com/realwallon), CC BY 4.0, https://sketchfab.com/3d-models/audi-r8-e17e438f076f4427a58d93aa779edaed
+Kurier 3: "BMW M3 (F80)" by GT Cars: Hyperspeed (https://sketchfab.com/Car2022), CC BY 4.0, https://sketchfab.com/3d-models/bmw-m3-f80-7be23191bef447f68133afbf63f1e669
+Baron 5: "BMW 5-series G30 2021" by Nieve5677 (https://sketchfab.com/niev), CC BY 4.0, https://sketchfab.com/3d-models/bmw-5-series-g30-2021-e81bcaf6dc0b42638b3386bc2f870286
+Kanzler 7: "BMW 7-series (F01)" by Black Snow (https://sketchfab.com/BlackSnow02), CC BY 4.0, https://sketchfab.com/3d-models/bmw-7-series-f01-0806c39847ae42e5996917f50527dda0
+Falke S5: "Audi A5 Sportback S Line - 2021" by Unn Interativa (https://sketchfab.com/unninterativa), CC BY 4.0, https://sketchfab.com/3d-models/audi-a5-sportback-s-line-2021-aa9b8d495d324fa1adfe6eab519e21a9
 Summit Sport: "Range Rover Sport SVR" by iSteven (https://sketchfab.com/Steven007), CC BY-NC 4.0 (non-commercial use only), https://sketchfab.com/3d-models/range-rover-sport-svr-956ca9d890304450bb8c448557c2c07e
 Bastion V8: "Mercedes Benz G-class W263" by Lexyc16 (https://sketchfab.com/Lexyc16), CC BY 4.0, https://sketchfab.com/3d-models/mercedes-benz-g-class-w263-1a2a52b16cad4e618af347461817895c
 Motorcycles (own names, badges, maker's letters, plates and luggage removed, repainted, made lighter, moving parts split off):

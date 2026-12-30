@@ -5,14 +5,14 @@ const { B } = Land;
 export const GANGS = {
   heirs: { name: 'The Heirs', color: '#b48cff', boss: 'Sterling', crew: ['Ashby', 'Wren', 'Percy'], cars: ['regent', 'monarch', 'aurora', 'coaster'], bossCar: 'monarch', text: 'Old money, new engines. They grew up on these hills and think they own them.' },
   voltage: { name: 'Voltage', color: '#2ac4ff', boss: 'Juno', crew: ['Amp', 'Kilo', 'Fuse'], cars: ['aurora', 'vortex', 'comet', 'ridge'], bossCar: 'vortex', text: 'Fast hands, bright lights. The middle of the city runs on their time.' },
-  runners: { name: 'Riverside Runners', color: '#5bd18a', boss: '', crew: ['Reed', 'Otter', 'Brook'], cars: ['lynx', 'wasp', 'fiamma'], text: 'A small crew that knows every bridge.' },
+  runners: { name: 'Riverside Runners', color: '#5bd18a', boss: '', crew: ['Reed', 'Otter', 'Brook'], cars: ['lynx', 'wasp', 'falke'], text: 'A small crew that knows every bridge.' },
   breakwater: { name: 'Breakwater', color: '#e9a14a', boss: '', crew: ['Salt', 'Harker', 'Bosun'], cars: ['outlaw', 'summit', 'hammer'], text: 'A small crew from the sea front.' },
-  aces: { name: 'Black Aces', color: '#ff4f9a', boss: 'Domino', crew: ['Pip', 'Marker', 'Vegas'], cars: ['notte', 'toro', 'tormenta', 'brio'], bossCar: 'toro', text: 'They bet on everything and hate to lose.' },
-  tideline: { name: 'Tideline', color: '#46d6c0', boss: '', crew: ['Coral', 'Drift', 'Shelly'], cars: ['regent', 'fiamma', 'lynx'], text: 'A small crew that never leaves the beach.' },
+  aces: { name: 'Black Aces', color: '#ff4f9a', boss: 'Domino', crew: ['Pip', 'Marker', 'Vegas'], cars: ['notte', 'toro', 'tormenta', 'brio', 'argent'], bossCar: 'toro', text: 'They bet on everything and hate to lose.' },
+  tideline: { name: 'Tideline', color: '#46d6c0', boss: '', crew: ['Coral', 'Drift', 'Shelly'], cars: ['regent', 'fiamma', 'kanzler'], text: 'A small crew that never leaves the beach.' },
   rustline: { name: 'Rustline', color: '#ff8a2a', boss: 'Vex', crew: ['Rivet', 'Slag', 'Gauge'], cars: ['hammer', 'brute', 'outlaw', 'bastion'], bossCar: 'brute', text: 'Big engines, bent bumpers. They build their own cars and break yours.' },
-  switchmen: { name: 'The Switchmen', color: '#c6b35a', boss: '', crew: ['Points', 'Buffer', 'Signal'], cars: ['summit', 'outlaw', 'wasp'], text: 'A small crew that sleeps between the tracks.' },
+  switchmen: { name: 'The Switchmen', color: '#c6b35a', boss: '', crew: ['Points', 'Buffer', 'Signal'], cars: ['summit', 'baron', 'outlaw'], text: 'A small crew that sleeps between the tracks.' },
   lanterns: { name: 'Paper Lanterns', color: '#ff5340', boss: 'Kestrel', crew: ['Ember', 'Wick', 'Saffron'], cars: ['ridge', 'comet', 'lynx', 'vortex'], bossCar: 'comet', text: 'Quiet, light and quick. You see their lamps, then nothing.' },
-  canal: { name: 'Canal Kings', color: '#7ea2ff', boss: '', crew: ['Barge', 'Lock', 'Weir'], cars: ['coaster', 'wasp', 'ridge'], text: 'A small crew from the water side.' },
+  canal: { name: 'Canal Kings', color: '#7ea2ff', boss: '', crew: ['Barge', 'Lock', 'Weir'], cars: ['coaster', 'kurier', 'ridge'], text: 'A small crew from the water side.' },
   union: { name: 'Hillfoot Union', color: '#9aa7b8', boss: '', crew: ['Dozer', 'Mags', 'Tino'], cars: ['brute', 'hammer', 'outlaw'], text: 'A small crew that holds the way into the hills.' },
 };
 // marks: junctions the course goes through. end: metres driven on after the finish, so there is room to stop
