@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Herd } from './cull.js';
 import { U } from './env.js';
 import { rng } from './citymats.js';
+import { curb, KERB } from './land.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V3 = THREE.Vector3;
@@ -69,10 +70,10 @@ export class Show {
     const free = (q, m) => !world.near(q).some((b) => q.x > b.x0 - m && q.x < b.x1 + m && q.z > b.z0 - m && q.z < b.z1 + m && b.h > 0.5), gap = (q, i) => { for (let k = 0; k < S.length; k += 3) if (Math.abs(k - i) > 25 && Math.abs(S[k].p.y - q.y) < 7) { const dx = S[k].p.x - q.x, dz = S[k].p.z - q.z; if (dx * dx + dz * dz < (W2 + 2.5) ** 2) return false; } return true; };
     for (const sd of [1, -1]) { let on = 0; for (let i = 4; i < S.length - 4; i += 4) {
       const s = S[i]; if (s.pipe || s.p.y > 1.3 || s.U.y < 0.985) continue; const near0 = i < 150 || i > S.length - 120; if (on <= 0 && (near0 || r() < 0.10)) on = 6 + Math.floor(r() * 14); if (--on < 0) continue;
-      for (const row of [0, 1]) { p.copy(s.p).addScaledVector(s.R, sd * (W2 + 1.5 + row * 0.95)); p.y = 0; if (!free(p, 0.9) || !gap(p, i)) break; f.copy(s.R).multiplyScalar(-sd); f.y = 0; f.normalize(); s2.crossVectors(up, f); p.addScaledVector(s2, (r() - 0.5) * 1.2); p.y = row * 0.32 - 0.05; M.makeBasis(s2, up, f).setPosition(p); crowd.push(M.clone()); } } }
+      for (const row of [0, 1]) { p.copy(s.p).addScaledVector(s.R, sd * (W2 + 1.5 + row * 0.95)); p.y = 0; if (!free(p, 0.9) || !gap(p, i)) break; f.copy(s.R).multiplyScalar(-sd); f.y = 0; f.normalize(); s2.crossVectors(up, f); p.addScaledVector(s2, (r() - 0.5) * 1.2); p.y = row * 0.32 - 0.05 + curb(p.x, p.z); M.makeBasis(s2, up, f).setPosition(p); crowd.push(M.clone()); } } }
     const put = (geo, mat, list, sh) => { if (!list.length) { geo.dispose(); return; } const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((q, i) => m.setMatrixAt(i, q)); m.castShadow = sh; m.receiveShadow = true; m.computeBoundingSphere(); this.g.add(m); return m; };
     // grandstands: seats, roof lights and a running light strip along the front
-    const D = SR * SD + 1, st = (path.stands || []).map((q) => { f.copy(q.R).setY(0).normalize(); s2.crossVectors(up, f); return new THREE.Matrix4().makeBasis(s2, up, f).setPosition(q.p.x, 0, q.p.z); });
+    const D = SR * SD + 1, st = (path.stands || []).map((q) => { f.copy(q.R).setY(0).normalize(); s2.crossVectors(up, f); return new THREE.Matrix4().makeBasis(s2, up, f).setPosition(q.p.x, -KERB, q.p.z); });
     st.forEach((B) => { const seats = []; for (let k = 0; k < SR; k++) for (let j = 0; j < 6; j++) { if (r() < 0.1) continue; M.makeRotationY(Math.PI).setPosition((j - 2.5) * 4.25 + (r() - 0.5) * 0.4, 0.98 + k * SH, 0.55 + (k + 0.62) * SD); seats.push(new THREE.Matrix4().multiplyMatrices(B, M)); } put(new THREE.PlaneGeometry(4.3, 1.85, 9, 1).translate(0, 0.92, 0), this.crowdM, seats, false); });
     put(standGeometry(), this.standM, st, true); put(new THREE.BoxGeometry(SL, 0.34, 0.05).translate(0, 0.62, -0.03), this.archM, st, false);
     put(mergeGeometries([1.2, 4.4].map((z) => new THREE.BoxGeometry(SL - 1, 0.07, 0.22).translate(0, 7.62 + (z - D / 2) * 0.07 - 0.1, z))), this.standL, st, false);

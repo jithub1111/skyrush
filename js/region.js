@@ -5,7 +5,7 @@
 // Streets are laid out on a square grid of 100 m ("i" along x, "j" along z) which is then bent, and twisted round the whirls of cfg.swirl, so the roads wind.
 import { relief, STEP as RS } from './relief.js';
 import { STOPS, BOXES } from './fuelstops.js';
-export const B = 100, X0 = 1700, CELL = 4, CHUNK = 320, NQ = CHUNK / CELL + 1, HALF = [0, 6, 8, 14, 10]; // HALF: half the width of a street of each kind
+export const B = 100, X0 = 1700, CELL = 4, CHUNK = 320, NQ = CHUNK / CELL + 1, HALF = [0, 6, 8, 14, 10], LIFT = 0.14; // HALF: half the width of a street of each kind
 export const S = Math.sin, C = Math.cos, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 export const h2 = (a, b, c) => { let n = Math.imul(a + 101, 374761393) ^ Math.imul(b + 211, 668265263) ^ Math.imul(c + 7, 1274126177); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
 // ---------- noise ----------
@@ -161,6 +161,25 @@ function height(x, z, n) {
 }
 const water = (x, z) => { if (Math.abs(x - LAKE.i * B) > 600) return false; const [gx, gz] = toGrid(x, z); return inLake(gx / B, gz / B, 0.97); };
 
+// ---------- the raised pavements. How much higher than the ground a spot is: LIFT on the 2.5 m beside a street, less where a drive, a gas station or a crossing opens ----------
+const villas = (gx, gz) => cfg.id === 'heights' || cfg.villas && gx > 3300 && gz > -100, ramp = (d, w) => clamp((w + 0.8 - d) / 0.8, 0, 1);
+// u: metres of the grid along the street from the middle of the block, x0: metres from the edge of the street across it, or a big number
+const opens = (u, x0, kind, villa) => Math.max(villa && kind < 3 ? ramp(Math.abs(Math.abs(u) - 24), 1.7) : 0, kind === 2 ? 0.85 * ramp(Math.abs(x0 - 3.5), 1.3) : 0);
+function lift(x, z) {
+  if (x < X0 + 4 || !inside(x, z)) return 0; const [gx, gz] = toGrid(x, z); if (gx < 1690 || gx > RING.i1 * B + 260) return 0; const s = nearStreet(gx, gz); if (!s.kind || s.kind === 3 || s.e <= 0 || s.e >= 3.2) return 0; if (paved(x, z) || nearCanyon(x, z, 12)) return 0;
+  const [k0, k1] = scale(gx, gz), i = Math.round(gx / B), j = Math.round(gz / B), a = Math.abs(gx - i * B) / k0, b = Math.abs(gz - j * B) / k1, ax = Math.abs(a - s.d) < 0.01 ? 0 : Math.abs(b - s.d) < 0.01 ? 1 : 2; let g = 0;
+  if (ax < 2) { const A = Math.max(city(street(0, i, j)), city(street(0, i, j - 1))), D = Math.max(city(street(1, j, i)), city(street(1, j, i - 1))), J = Math.min(A, D) ? HALF[Math.max(A, D)] : -99, u = ax ? gx : gz; g = opens(u - Math.floor(u / B) * B - 50, J < 0 ? 1e3 : (ax ? a : b) - J, s.kind, villas(gx, gz)); }
+  return LIFT * (1 - 0.9 * g) * Math.min(1, (3.2 - s.e) / 0.7);
+}
+const city = (k) => (k === 3 ? 0 : k);
+// the same as strips for the drawing, for the stretch of street from junction k on: rows of points [x, y of the ground, z, lift at the kerb, lift behind], one list for each side
+function strips(ax, line, k) {
+  const kind = street(ax, line, k); if (!kind || kind === 3) return []; const out = [], U = new Set(); for (let u = 0; u <= 100; u += 4) U.add(u); for (const s of [-1, 1]) for (const d of [21.5, 22.3, 25.7, 26.5]) U.add(50 + s * d); for (const h of [6, 8, 10]) for (const d of [0.02, 1.4, 2.2, 4.8, 5.6]) { U.add(h + d); U.add(100 - h - d); } const L = [...U].sort((a, b) => a - b), at = (u, w) => (ax ? [k * B + u, line * B + w] : [line * B + w, k * B + u]);
+  for (const sd of [-1, 1]) { let row = null; const pt = (u) => { const [g0, g1] = at(u, sd * HALF[kind]), w = sd * scale(g0, g1)[ax]; const P = [0.03, 2.5, 3.2].map((e) => toWorld(...at(u, w * (HALF[kind] + e)))), e = nearStreet(...toGrid(...P[0])); return { u, P, ok: e.kind !== 3 && e.e > 0 && e.e < 0.2, h: lift(...P[0]), h1: lift(...toWorld(...at(u, w * (HALF[kind] + 2.48)))) }; };
+    const close = () => { if (row && row.length > 1) out.push({ sd: ax ? -sd : sd, row }); row = null; }; let last = null; for (const u of L) { let q = pt(u); if (last && last.ok !== q.ok) { let a = last, b = q; for (let n = 0; n < 9; n++) { const m = pt((a.u + b.u) / 2); if (m.ok === last.ok) a = m; else b = m; } const m = a.ok ? a : b; if (last.ok) { row.push(m); close(); } else row = [m]; } else if (last && q.ok && Math.abs(last.h - q.h) > 0.05 && q.u - last.u > 1) { let a = last, b = q; for (let n = 0; n < 6; n++) { const m = pt((a.u + b.u) / 2); if (Math.abs(m.h - last.h) < 0.05) a = m; else b = m; } row.push(a, b); } if (q.ok) (row ||= []).push(q); last = q; } close(); }
+  return out;
+}
+
 const corners = () => { const R = RING, r = R.r; return [[[R.i0, R.j1 - r], 0, [R.i0 + r, R.j1], 1], [[R.i1 - r, R.j1], 1, [R.i1, R.j1 - r], 2], [[R.i1, R.j0 + r], 2, [R.i1 - r, R.j0], 3], [[R.i0 + r, R.j0], 3, [R.i0, R.j0 + r], 0]].flatMap(([a, da, b, db]) => [{ a, da, b, db, len: 471 }, { a: b, da: (db + 2) % 4, b: a, db: (da + 2) % 4, len: 471 }]); };
 const LEAPS = [...corners(), ...canyonIds.flatMap((id) => { const c = CANYONS.find((q) => q.id === id); return [{ a: c.from, da: 1, b: c.to, db: 3, len: 9000, id, sg: 1 }, { a: c.to, da: 1, b: c.from, db: 3, len: 9000, id, sg: -1 }]; })];
 const lotsOf = new Map();
@@ -217,5 +236,5 @@ function push(P, set, cb) {
     if (P.x > RING.i1 * B + 150) return; }
   void _n; for (const b of lotsAt(P.x, P.z).b) { const dx = P.x - b.x, dz = P.z - b.z; if (Math.abs(dx) + Math.abs(dz) > (b.w + b.l) * 0.75 || P.y > b.y + b.up + b.h) continue; const c = C(b.a), s = S(b.a), u = dx * c - dz * s, v = dx * s + dz * c; if (b.k > 16) { const e = P.y - b.y + (b.n[0] * dx + b.n[2] * dz) / b.n[1]; for (const [x0, x1, z0, z1, top, low = -2] of BOXES) { if (u < x0 || u > x1 || v < z0 || v > z1 || e > top || e < low) continue; const q = Math.min(u - x0, x1 - u), r = Math.min(v - z0, z1 - v); if (q < r) { const g = u - x0 < x1 - u ? -1 : 1; cb(set(c * g, 0, -s * g), q, null); } else { const g = v - z0 < z1 - v ? -1 : 1; cb(set(s * g, 0, c * g), r, null); } } continue; } const eu = b.w / 2 - Math.abs(u), ev = b.l / 2 - Math.abs(v); if (eu < 0 || ev < 0) continue; if (eu < ev) { const g = Math.sign(u); cb(set(c * g, 0, -s * g), eu, null); } else { const g = Math.sign(v); cb(set(s * g, 0, c * g), ev, null); } }
 }
-return { id: cfg.id, cfg, B, CELL, CHUNK, NQ, HALF, REGION, RING, DIST, LAKE, toWorld, toGrid, scale, whirls: W.list, inLake, street, ring, nearStreet, isMain, canyonIds, canyon, nearCanyon, raw, paved, chunkKey, makeChunk, ready, chunk, desert, tilt, inside, onCanyon, height, water, LEAPS, lots, lotsAt, wood, rocks, scrub, lampsOf, push };
+return { id: cfg.id, cfg, B, CELL, CHUNK, NQ, HALF, REGION, RING, DIST, LAKE, toWorld, toGrid, scale, whirls: W.list, inLake, street, ring, nearStreet, isMain, canyonIds, canyon, nearCanyon, raw, paved, chunkKey, makeChunk, ready, chunk, desert, tilt, inside, onCanyon, height, lift, strips, water, LEAPS, lots, lotsAt, wood, rocks, scrub, lampsOf, push };
 }
