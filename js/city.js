@@ -15,6 +15,7 @@ import { Stock, sort } from './stock.js';
 import { Trim, gridOf } from './trim.js';
 import { BRANDS, world, pickStations, solids, stationGeometry, stationMaterial } from './fuel.js';
 import { HOMES } from './estate.js';
+import { inDowntown } from './downtown.js';
 
 const LANE = 4.2; // half the width of the alleys between the buildings of a block
 const BLOCK = 100, N = 16, HALF = BLOCK * N, PHONE = matchMedia('(pointer:coarse)').matches;
@@ -116,7 +117,7 @@ export class City {
     const pick = (a) => a[Math.floor(r() * a.length)];
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz - 500), mid = d < 1150;
-      const lotN = lotOf(i, j), park = !lotN;
+      const core = inDowntown(cx, cz), lotN = lotOf(i, j) || (core && !(i === 1 && j === 5) ? 1 + (i + j & 1) : 0), park = !lotN; // no parks between the towers of Downtown
       const shut = []; // what stands in front of an alley, if the block has one there
       // pavement furniture on all four sides
       for (let s = 0; s < 4; s++) {
@@ -139,11 +140,11 @@ export class City {
         if (q < 0.34) P.push({ k: 'dump', x, z, y: yaw, s: 1, bl: i * 100 + j, c: ['#2f5a45', '#27486b', '#5b3a2a', '#474c50'][Math.floor(rq() * 4)], box: along ? [0.65, 1.1, 1.35] : [1.1, 0.65, 1.35] }); else if (q < 0.55) P.push({ k: 'crates', x: along ? x + side * 0.2 : x, z: along ? z : z + side * 0.2, y: yaw, s: 1, bl: i * 100 + j });
         if (rs2() < 0.42) { const [x, z] = pt(0, e * (o + 2)); P.push({ k: 'bulbs', x, z, h: 5.1 + rs2() * 0.8, y: along ? 0 : Math.PI / 2, s: 1, bl: i * 100 + j }); } }
       lots.forEach(([ox, oz, w, l], nr) => { const r = rng(Math.imul(i * 64 + j * 4096 + nr + 77, 2654435761)), rs = r; for (let q = 0; q < 4; q++) r(); const pick = (a) => a[Math.floor(r() * a.length)]; // each lot has its own dice: a change to one house leaves all others as they are
-        const up = peak(cx + ox, cz + oz), h = (up > 0.12 && r() < 0.86 ? 14 + 26 * r() + 315 * up * (0.2 + 0.8 * r() ** 1.25) : r() < 0.13 ? 38 + r() * 52 : 9 + 27 * r() ** 1.4);
+        const up = peak(cx + ox, cz + oz), h = core ? 72 + 60 * r() + 215 * up * r() ** 1.3 : (up > 0.12 && r() < 0.86 ? 14 + 26 * r() + 315 * up * (0.2 + 0.8 * r() ** 1.25) : r() < 0.13 ? 38 + r() * 52 : 9 + 27 * r() ** 1.4);
         const st = h > 150 ? pick([0, 0, 0, 0, 0, 1, 5, 5, 6, 7, 7]) : h > 70 ? pick([0, 0, 0, 1, 3, 4, 5, 5, 6, 7, 7]) : h > 34 ? pick([0, 1, 5, 6, 6, 3, 4, 2, 7]) : pick([1, 2, 2, 2, 3, 4, 6]);
         const sd = r(), c = pick(PAL[st]), form = this.form(r, h, Math.min(w, l), Math.max(w, l));
         let shp = form ? 0 : h > 48 ? pick(st === 0 ? [0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 8, 9, 10, 10, 11, 11, 12, 12] : st === 5 ? [0, 0, 1, 4, 7, 9, 11] : st === 3 ? [0, 0, 7, 8, 11] : [0, 0, 1, 3, 6, 7, 8, 9, 11, 12]) : h > 14 && r() < 0.36 ? pick(st === 2 ? [7, 9, 11] : [1, 3, 7, 8, 9, 11]) : 0; if (h < 90 && (shp === 5 || shp === 10)) shp = 3; if (shp === 12 && h < 110) shp = 11; if (shp === 9 && w > 60 && l > 60) shp = 8;
-        const beside = (o, wd, c0) => { const a = Math.abs(o), in0 = Math.max(LANE, a - wd / 2), w1 = a + wd / 2 - in0; return o ? [w1, c0 + Math.sign(o) * (in0 + w1 / 2)] : [wd, c0]; }; const thin = !form && h > 110 ? 0.72 : 0.88, sq = thin < 0.8 ? 0.24 : 0.12, bw0 = w * (thin + r() * sq), bl0 = l * (thin + r() * sq), ev = SHAPES[shp]?.even ? Math.min(bw0, bl0) : 0, [bw1, x] = beside(ox, ev || bw0, cx), [bl1, z] = beside(oz, ev || bl0, cz), bw = ev ? Math.min(bw1, bl1) : bw1, bl = ev ? bw : bl1;
+        const beside = (o, wd, c0) => { const a = Math.abs(o), in0 = Math.max(LANE, a - wd / 2), w1 = a + wd / 2 - in0; return o ? [w1, c0 + Math.sign(o) * (in0 + w1 / 2)] : [wd, c0]; }; const thin = core ? 0.9 : !form && h > 110 ? 0.72 : 0.88, sq = core ? 0.1 : thin < 0.8 ? 0.24 : 0.12, bw0 = w * (thin + r() * sq), bl0 = l * (thin + r() * sq), ev = SHAPES[shp]?.even ? Math.min(bw0, bl0) : 0, [bw1, x] = beside(ox, ev || bw0, cx), [bl1, z] = beside(oz, ev || bl0, cz), bw = ev ? Math.min(bw1, bl1) : bw1, bl = ev ? bw : bl1;
         const b = { x0: x - bw / 2, x1: x + bw / 2, z0: z - bl / 2, z1: z + bl / 2, y0: 0, h, st, sd, c, shp, bl: i * 100 + j, sub: [] }; B.push(b);
         let tx = bw, tz = bl, ty = h, last = b;
         if (form) { last = this.build(b, form, r, x, z, bw, bl, h, sd, ox, oz); tx = last.x1 - last.x0; tz = last.z1 - last.z0; ty = last.h; }

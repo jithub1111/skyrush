@@ -12,6 +12,7 @@ import { HOMES, homeOf, into, out } from './estate.js';
 import * as Land from './land.js';
 import { turfSpot, turfSpots, turfKnown, GANGS } from './turf.js';
 import { driftSpot } from './drift.js';
+import { DOWNTOWN, inDowntown } from './downtown.js';
 const V3 = THREE.Vector3, _v = new V3(), _q = new THREE.Quaternion(), wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), C2 = (x) => Math.max(0, Math.min(1, x));
 // what the city leaves out: buildings on the blocks of the houses, and anything on the pavement that would stand in a gateway
 const KEEP = { west: true, marks: [[-9, -1, 1], [0, 4, 0], [6, -4, 0]], blocks: HOMES.map((h) => h.block), clear: (x, z) => HOMES.some((h) => { const [a, b] = into(h, x, z); return Math.abs(a) < 40 && Math.abs(b) < 38.6 || Math.abs(a) < 8 && b > 0 && b < 46; }) };
@@ -26,7 +27,7 @@ function beacon(color) {
 }
 
 let lifeSpot = () => null; export const useLife = (f) => (lifeSpot = f);
-export const placeOf = (id) => (id?.[0] === '&' ? lifeSpot(id) : id?.[0] === '!' ? turfSpot(id) : id?.[0] === '%' ? driftSpot(id) : homeOf(id)); // a house, or the start of a race against a gang
+export const placeOf = (id) => (id?.[0] === '&' ? lifeSpot(id) : id?.[0] === '!' ? turfSpot(id) : id?.[0] === '%' ? driftSpot(id) : id?.[0] === '#' ? DOWNTOWN : homeOf(id)); // a house, or the start of a race against a gang
 const ground = (P) => Land.height(P.x, P.z, null, P.y), outside = (P) => Math.max(Math.abs(P.x), Math.abs(P.z)) > 1650 && Land.at(P.x + Math.sign(P.x) * 60, P.z + Math.sign(P.z) * 60) !== null; // the streets in the hills are not at nought
 export class Roam {
   // x: what the game lets this mode see and do, see main.js
@@ -45,7 +46,7 @@ export class Roam {
   stands(p, R) { const l = planStands(p), a = p.start, b = p.finish; return l.filter((q) => { const i = nearestSample(p, q.p); return i > a + 20 && i < b - 20; }); }
   close() { this.x.life?.close(); if (!this.on) return; this.on = this.zone = false; this.job = null; this.live = null; this.gps = null; this.line.set(null); this.mark.visible = this.sale.visible = false; this.streets.close(); this.x.estates.show(false); this.x.west(false); }
   // where the player can start: in front of the garage of a house, on the street at the gate of one that is for sale, or on the street before a track
-  spot(id) { if (id?.[0] === '%') return { ...driftSpot(id).street, still: true, side: 0 }; if (id?.[0] === '&') { const p = this.x.life?.before(id); if (p) return { ...p, still: true, side: 2.2 }; id = null; } if (id?.[0] === '!') { this.met = id; return { ...turfSpot(id).street, still: true }; } const h = homeOf(id || this.x.homeId()); if (h) return h.ring && this.x.owned(h.id) ? { x: h.ring[0] + Math.sin(h.yaw) * 5.5, z: h.ring[1] + Math.cos(h.yaw) * 5.5, h: h.yaw, lot: h.id } : { x: h.street.x - Math.sin(h.street.h) * 30, z: h.street.z - Math.cos(h.street.h) * 30, h: h.street.h }; const w = road(track(id)).in, back = 46; return { x: w.x - Math.sin(w.h) * back, z: w.z - Math.cos(w.h) * back, h: w.h }; }
+  spot(id) { if (id?.[0] === '#') return { ...DOWNTOWN.street, still: true }; if (id?.[0] === '%') return { ...driftSpot(id).street, still: true, side: 0 }; if (id?.[0] === '&') { const p = this.x.life?.before(id); if (p) return { ...p, still: true, side: 2.2 }; id = null; } if (id?.[0] === '!') { this.met = id; return { ...turfSpot(id).street, still: true }; } const h = homeOf(id || this.x.homeId()); if (h) return h.ring && this.x.owned(h.id) ? { x: h.ring[0] + Math.sin(h.yaw) * 5.5, z: h.ring[1] + Math.cos(h.yaw) * 5.5, h: h.yaw, lot: h.id } : { x: h.street.x - Math.sin(h.street.h) * 30, z: h.street.z - Math.cos(h.street.h) * 30, h: h.street.h }; const w = road(track(id)).in, back = 46; return { x: w.x - Math.sin(w.h) * back, z: w.z - Math.cos(w.h) * back, h: w.h }; }
 
   // ---------- the next track is built while you drive ----------
   aim(id, home = false) { this.home = home; this.gps = null; this.gpsT = 0; if (home || !id || id === this.dest && !this.job) return; this.dest = id; this.job = this.build(id); this.ready = null; }
@@ -75,6 +76,7 @@ export class Roam {
     // the way there
     this.gpsT = (this.gpsT || 0) - dt; if (this.gpsT <= 0) { this.gpsT = 0.25; this.navigate(near, on); }
     if (this.gps) { const l = this.gps, a = this.at; let bi = a, bd = 1e9; for (let i = Math.max(0, a - 6); i < Math.min(l.length, a + 40); i++) { const d = (l[i].x - P.x) ** 2 + (l[i].z - P.z) ** 2; if (d < bd) { bd = d; bi = i; } } this.at = bi; this.off = Math.sqrt(bd); }
+    { const c = inDowntown(P.x, P.z, this.core ? 50 : -8); if (c !== this.core) { if (c && this.core === false && !race.live) this.x.entered?.(DOWNTOWN.name); this.core = c; } }
     // the houses: a ring of light in front of the garage of yours, one at the gate of those you can buy
     this.lot = this.x.estates.inside(P); let N = null, nd = 1e9; for (const h of HOMES) { const d = Math.hypot(P.x - h.cx, P.z - h.cz); if (d < nd) { nd = d; N = h; } } const own = this.x.owned(N.id), R = own ? N.ring : N.sale, B = own ? this.mark : this.sale; this.mark.visible = this.sale.visible = false; let house = 1e9;
     if (R && nd < 420 && !race.live) { B.visible = true; B.position.set(R[0], 1.25, R[1]); const k = 1 + 0.06 * Math.sin(this.t * 3); B.scale.set(k, 1 + 0.18 * Math.sin(this.t * 3 + 1), k); const dh = (house = Math.hypot(P.x - R[0], P.z - R[1])); if (dh > 18) this.away = N.id; if (this.away === N.id && dh < 5 && car.speed < 4 && P.y < 3) { this.away = this.home = false; own ? this.x.goHome(N.id) : this.x.offer(N.id); return; } }
@@ -96,7 +98,7 @@ export class Roam {
   // in a drift zone the blue line shows the way through it
   guide(l) { this.zone = !!l; if (l) l.src = 'zone'; this.gps = l; this.at = 0; this.off = 0; this.gpsT = 0; if (this.on) this.line.set(l); }
   navigate(near, on) {
-    if (this.zone) return; if (this.home && !placeOf(this.home)) this.aim(null); if (this.home?.[0] === '&') { const q = placeOf(this.home).street; if (Math.hypot(q.x - this.x.car.pos.x, q.z - this.x.car.pos.z) < 40) this.aim(null); }
+    if (this.zone) return; if (this.home && !placeOf(this.home)) this.aim(null); if (this.home?.[0] === '&' || this.home?.[0] === '#') { const q = placeOf(this.home).street; if (Math.hypot(q.x - this.x.car.pos.x, q.z - this.x.car.pos.z) < 40) this.aim(null); }
     const { car } = this.x, P = car.pos, G = this.goal(), p = this.x.path, S = p.samples; car.fw(_v);
     if (on && near > p.finish + 3) { const o = this.road.out; if (!this.gps || this.gps.src !== 'out' + this.dest + this.home) { this.route({ x: o.x, z: o.z, h: o.h }, G, 'out' + this.dest + this.home); } return; } // still on the way out: the line starts where it ends
     if (on && near < p.finish && !this.home && !this.job) { if (this.gps) { this.gps = null; this.line.set(null); } this.lead = Math.max(0, S[p.start].dist - S[near].dist); return; } // on the way in

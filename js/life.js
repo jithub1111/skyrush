@@ -67,7 +67,7 @@ class Body {
   knock(n, dv, j = 0) { this.rest = false; this.hit ||= 0.001; this.vel.addScaledVector(n, dv); this.vel.y = 0; this.wy += _a.crossVectors(this.f, n).y * (j || 1) * Math.min(3, dv * 0.35); }
   against(car, onHit) { // the player's car, or a friend's
     if (car.pos.distanceToSquared(this.pos) > 30 || !touch(car.pos, this.pos, car.fw(_b), this.f, T, car.spec)) return 0; const rv = _a.subVectors(this.vel, car.vel).dot(T.n); T.n.y *= 0.2; T.n.normalize(); car.pos.addScaledVector(T.n, -T.depth * 0.6); car.p0.addScaledVector(T.n, -T.depth * 0.6); if (rv >= 0) return 0;
-    const J = -rv, k = this.mass / (this.mass + car.mass); recoil(car, T.n, J, k, T.i); this.knock(T.n, J * (1 - k) * 1.3, T.j); onHit?.(car, this, J, T.n); return J;
+    const J = -rv, k = this.mass / (this.mass + car.mass); recoil(car, T.n, J, k, T.i); this.knock(T.n, J * (1 - k) * 0.9, T.j); onHit?.(car, this, J, T.n); return J;
   }
 }
 // a car that follows a line through the streets, slows down for corners, slides through them and goes round the traffic
