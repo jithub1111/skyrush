@@ -246,7 +246,7 @@ if ((profile.layout || 0) < 2) { for (const id of ['harbor', 'skyline', 'loops',
 
 // ---------- car ----------
 if (!profile.name) profile.name = 'Driver ' + (100 + Math.floor(Math.random() * 900));
-if (!profile.realCar) { profile.car = 'vortex'; if (/^#race-/.test(location.hash)) { const any = (l) => l[Math.floor(Math.random() * l.length)]; profile.car = any(WEB ? ['brute', 'ridge'] : ['vortex', 'comet', 'brute', 'wasp', 'ridge']); (profile.custom ||= {})[profile.car] = { ...profile.custom[profile.car], color: any(['#0b5cff', '#f2b705', '#12a150', '#e8ecf2', '#ff6a1f', '#7a2cff']) }; } profile.realCar = 1; // a friend arriving by link starts in a car of their own look
+if (!profile.realCar && !career.on) { profile.car = 'vortex'; if (/^#race-/.test(location.hash)) { const any = (l) => l[Math.floor(Math.random() * l.length)]; profile.car = any(WEB ? ['brute', 'ridge'] : ['vortex', 'comet', 'brute', 'wasp', 'ridge']); (profile.custom ||= {})[profile.car] = { ...profile.custom[profile.car], color: any(['#0b5cff', '#f2b705', '#12a150', '#e8ecf2', '#ff6a1f', '#7a2cff']) }; } profile.realCar = 1; // a friend arriving by link starts in a car of their own look
   try { localStorage.setItem('skyrush.profile', JSON.stringify(profile)); } catch { } }
 let carSpec = CARS.find((c) => c.id === profile.car) || CARS[0];
 let duty = null; // the police car the player drives in a pursuit, in place of their own
