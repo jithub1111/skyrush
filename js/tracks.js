@@ -31,7 +31,7 @@ export const PRESETS = [
   {
     id: 'skyline', name: 'Skyline Ascent', kind: 'Stunt', laps: 1, width: 14, theme: { a: '#ff7b00', b: '#00e5ff' },
     desc: 'Leave the streets, spiral 150 m into the sky and race across the rooftops of downtown.',
-    start: { pos: [0, 0.25, -300], heading: 0 },
+    start: { pos: [-300, 0.25, -300], heading: 0 }, // the end must stay west of x = 1650, where the trees and houses of the hills begin
     pieces: [S(140, W), R(320, 55, W), S(60, B), SP(540, 62, 95, 28), T(-90, 100, 20), S(200, B), R(380, -40), S(40), T(120, 95, 40), S(90), I(20, 13), GAP(48, -6),
       S(170, W), S(60, B), T(-90, 80, 28), S(40), R(420, -95), S(60, B), I(18, 12), GAP(44, -6), S(210, W), R(300, -7.1, W), S(60, W)],
   },
@@ -60,7 +60,7 @@ export const PRESETS = [
   {
     id: 'wall', name: 'Wall Climb', kind: 'Stunt', laps: 1, width: 14, theme: { a: '#00b4d8', b: '#ff4d6d' },
     desc: 'An 8.5 km climb: three 65° walls up to 330 m, 730 m and 1,100 m with flat runs between, then a spiral and a 45° straight dive back down. Hit every boost pad.',
-    start: { pos: [600, 0.25, 300], heading: 0 },
+    start: { pos: [-800, 0.25, -400], heading: 0 }, // three kilometres long: from here all of it stays over the city, clear of the hills in the east and of the houses for sale
     pieces: [S(200, W), S(120, { ...W, ...B }), I(50, 65), S(90, B), S(90, W), I(280, 0, W), S(160, W), T(-60, 90, 20), S(120), T(60, 90, 20),
       S(140, B), S(80, B), I(50, 65), S(70, B), S(80, W), I(480, 0, W), S(200, { ...W, ...B }), T(-90, 80, 25), S(160), T(-90, 80, 25), S(140, B),
       S(80, B), I(50, 65), S(70, B), S(80, W), I(480, 0, W), S(200, { ...W, ...B }), T(90, 80, 25), S(120),

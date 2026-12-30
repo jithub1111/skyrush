@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { model } from './unpack.js'; import { lamps } from './lamps.js'; import { BIKES } from './bikes.js'; import { bikeParts, syncBike } from './bike.js'; import { loadRider } from './rider.js';
 import { fitHarm, showHarm } from './crumple.js'; import { lampMat, coatMat, fitLamps, glassMat, coverMat, PANES, wheelPart, wheelMat, fitWheels, addPlates, shellPanes, TINT, setTint } from './finish.js';
 import { fitKit } from './kits.js';
+import { dressBoss } from './boss.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const base = { rest: 0.3, sag: 0.45, anchorY: -0.05, steer: 0.62, brake: 1.25, drag: 0.42 };
@@ -107,6 +108,12 @@ export const CARS = [
   { id: 'falke', name: 'Falke S5', blurb: 'A five-door coupe with a long sloping roof. Four driven wheels, calm in every corner.', ...base,
     paint: '#9a1420', mass: 1600, dims: [1.87, 1.41, 4.77], track: 1.586, wheelbase: 2.796, wheelR: 0.342, power: 608, maxForce: 20500, grip: 1.43, downforce: 1.22, drag: 0.42, drive: 'awd',
     model: { url: './models/falke/model.json', wheelY: 0.342, midZ: 0, roof: 1.421, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Audi A5 Sportback S Line - 2021" by Unn Interativa (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 4.77, 1.87, 1.41) },
+  { id: 'hopper', name: 'Hopper 1.6', blurb: 'A square little hatchback with a square little engine. Everybody starts somewhere.', ...base, basic: true,
+    paint: '#b8241e', mass: 980, dims: [1.68, 1.4, 3.99], track: 1.45, wheelbase: 2.46, wheelR: 0.324, power: 225, maxForce: 9800, grip: 1.22, downforce: 0.8, drag: 0.36, drive: 'fwd',
+    model: { url: './models/hopper/model.json', wheelY: 0.324, midZ: 0, roof: 1.41, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Volkswagen Golf II" by ARDmation (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 3.99, 1.68, 1.4) },
+  { id: 'kitsune', name: 'Kitsune 78', blurb: 'A long nose, a straight six and wide arches. Old, light and lively at the back.', ...base, basic: true,
+    paint: '#e07a18', mass: 1130, dims: [1.73, 1.3, 4.42], track: 1.4, wheelbase: 2.366, wheelR: 0.345, power: 330, maxForce: 12600, grip: 1.3, downforce: 0.95, drag: 0.36, drive: 'rwd',
+    model: { url: './models/kitsune/model.json', wheelY: 0.345, midZ: 0, roof: 1.3, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "[FREE] Datsun 280Z" by Martin Trafas (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('coupe', 4.42, 1.73, 1.3) },
 ];
 
 CARS.push(...BIKES);
@@ -246,6 +253,7 @@ function buildModelCar(car, custom, lite) {
   fitKit(car, root, body, custom, () => { const pm = new THREE.MeshPhysicalMaterial({ name: 'KitPaint' }); pm.defines = { STANDARD: '', PHYSICAL: '', LOCAL_PROBE: 1 }; finishMat(pm, custom, custom.color); return pm; });
   fitHarm(root, body, car.look.g); underglow();
   root.userData.paint = [...mats.values()].find((m) => (m.name || '').startsWith('Paint'));
+  if (custom.wrap) dressBoss(root, custom.wrap); // the livery of a boss, see boss.js
   return root;
 }
 

@@ -17,7 +17,7 @@ export class Place {
     document.addEventListener('visibilitychange', () => { if (document.hidden) away(); else this.clear(); }); addEventListener('pagehide', away); // while the game is in view there is nothing to keep
   }
   now() { // what there is to go back to, or null on the menus
-    const { mode, race } = this.x, at = Date.now(), base = { at, car: this.x.carId, sky: this.x.sky, cam: this.x.cam }; if (['race', 'paused', 'photo'].includes(mode) && race && !race.done && !race.mp && !race.test) {
+    const { mode, race } = this.x, at = Date.now(), base = { at, career: this.x.inCareer, car: this.x.carId, sky: this.x.sky, cam: this.x.cam }; if (['race', 'paused', 'photo'].includes(mode) && race && !race.done && !race.mp && !race.test) {
       const own = Object.fromEntries(RACE.map((k) => [k, race[k]])), arr = { rec: race.rec, splits: race.splits, lapTimes: race.lapTimes }, W = this.x.W;
       if (race.roam) { const R = this.x.roam; return { ...base, k: 'roam', on: this.x.path.track.id, dest: R.dest, home: R.home, live: !!race.live, crew: !!race.crew, snap: snap({ car: W.car, bots: [], race, extra: () => W.extra() }), own, arr, good: R.good, cp: R.cp }; }
       const { ev, mp, ...opts } = race.opts; void mp; return { ...base, k: 'race', track: this.x.preset(race.track.id) ? race.track.id : race.track, laps: race.laps, opts, ev: ev?.id || null, intro: race.intro > 0, snap: snap(W), own, arr, only: this.x.skills.only, chase: this.x.chase.save?.() || null };
