@@ -54,7 +54,7 @@ import { Drifts, Clips, driftSpot } from './drift.js';
 import { Sound } from './sound.js';
 import { House, STYLES } from './house.js';
 import { Cast } from './cast.js';
-import { keysLost, mayPress, onKeysLost, Walk } from './walk.js';
+import { keysLost, mayPress, Look, onKeysLost, Walk } from './walk.js';
 import { Drink, Pour } from './drink.js';
 import { Safe } from './safe.js';
 import { Piano } from './piano.js';
@@ -1130,8 +1130,11 @@ function skillPop(kind, name, pts) {
 // ---------- camera ----------
 const camUp = new THREE.Vector3(0, 1, 0), camPos = new THREE.Vector3(), camLook = new THREE.Vector3(); let snapCam = true, shown = [];
 const _fw = new THREE.Vector3(), _up = new THREE.Vector3(), _d = new THREE.Vector3(), _side = new THREE.Vector3(); let revCam = 0, shake = 0, shT = 0;
+// a thumb across the screen looks around: chaseCam0 places the camera as ever, and this turns it from there
+const look = (app.look = helmet.eyes = new Look({ canvas, gas: $('tGas'), may: () => mode === 'race' && !!race && !stroll.on && !race.done && !(race.intro > 0) })), lookMid = new THREE.Vector3();
+function lookAround() { if (inHelmet()) return; if (inCab || camMode === 1 || camMode > 2) look.head(camera); else look.orbit(camera, lookMid.copy(camPt).addScaledVector(camUp, 1), camUp, (a, b) => stroll.sight(a, b)); }
 function chaseCam(dt) {
-  chaseCam0(dt); shT += dt; shake = Math.max(0, shake - dt * 3.2); // one short, small nudge for a hard knock or landing; nothing at speed or in turns
+  if (snapCam) look.reset(); look.step(dt, car.speed, inHelmet() ? 1.5 : camMode === 4 ? 1.9 : 0); chaseCam0(dt); lookAround(); shT += dt; shake = Math.max(0, shake - dt * 3.2); // one short, small nudge for a hard knock or landing; nothing at speed or in turns
   const k = shake * shake * 0.007;
   if (k > 0.0001) { camera.rotateX(Math.sin(shT * 38) * k); camera.rotateZ(Math.sin(shT * 31 + 1) * k * 0.6); }
 }
