@@ -2,7 +2,7 @@
 // The facade shader (citymats.js) draws windows and shops on flat walls; this file works out the same grid and sets real geometry on it. A few buildings
 // around the camera have it at any time, further out the pieces would be smaller than a dot of the screen.
 import * as THREE from 'three';
-import { outlinePath } from './skyline.js';
+import { outlinePath, narrow } from './skyline.js';
 import { send } from './cull.js';
 
 const col = new THREE.Color(), LEDGE = 4.8; // height of the street level
@@ -31,15 +31,15 @@ const tube = (r, h, x, y, z, c, n = 6) => paint(new THREE.CylinderGeometry(r, r,
 // what the shader draws: cell width and floor height for a wall of length L
 const NORM = (v) => v - Math.floor(v);
 const h11 = (p) => { p = NORM(p * 0.1031); p *= p + 33.33; p *= p + p; return NORM(p); };
-const CW = [1.55, 3.1, 2.9, 4.2, 1.9, 2.4, 5.6], FH = [3.9, 3.5, 3.5, 3.2, 3.2, 3.2, 3.2];
+const CW = [1.55, 3.1, 2.9, 4.2, 1.9, 2.4, 5.6, 1.9], FH = [3.9, 3.5, 3.5, 3.2, 3.2, 3.2, 3.2, 3.2];
 export function gridOf(st, H, L) {
   const mg = st < 1 || st === 6 ? 0.15 : 0.7, HH = Math.max(H - LEDGE - (st < 1 ? 0 : 0.8), 3), rows = Math.max(1, Math.floor(HH / FH[st])), fh = HH / rows, cols = Math.max(1, Math.floor((L - 2 * mg) / CW[st])), bw = (L - 2 * mg) / cols;
-  const o = [[0.04, 0, bw - 0.04, fh - 0.06], [0.12, 0.95, bw - 0.12, fh - 0.45], [0.75, 0.85, bw - 0.75, fh - 0.55], [0.5, 0.12, bw - 0.5, fh - 0.5], [0.3, 0.5, bw - 0.3, fh - 0.3], [0.52, 0.7, bw - 0.52, fh - 0.25], [0.03, 1.05, bw - 0.03, fh - 0.42]][st]; return { mg, rows, fh, cols, bw, o };
+  const o = [[0.04, 0, bw - 0.04, fh - 0.06], [0.12, 0.95, bw - 0.12, fh - 0.45], [0.75, 0.85, bw - 0.75, fh - 0.55], [0.5, 0.12, bw - 0.5, fh - 0.5], [0.3, 0.5, bw - 0.3, fh - 0.3], [0.52, 0.7, bw - 0.52, fh - 0.25], [0.03, 1.05, bw - 0.03, fh - 0.42], [0.5, 0.62, bw - 0.5, fh - 0.08]][st]; return { mg, rows, fh, cols, bw, o };
 }
 
 // one window with everything around it, drawn from the middle of its cell; kd picks the design
 // plain: the same for further away, without what is smaller than a dot there and without the upper sides
-function windowSet(st, g, kd, c, light, plain) {
+function windowSet(st, g, kd, c, light, plain, rail = true) {
   const { o, fh, bw } = g, w = o[2] - o[0], y0 = o[1], y1 = o[3], P = [], add = (...a) => { if (!plain || a[0] * a[1] > 0.09) P.push(block(...a)); }, stone = light, both = (f) => { f(-1); f(1); };
   if (st === 2) {
     add(w + 0.34, 0.1, 0, 0.19, 0, y0 - 0.1, stone); add(w + 0.22, 0.08, 0, 0.12, 0, y0 - 0.18, stone); both((s) => add(0.12, 0.2, 0, 0.13, s * (w / 2 - 0.05), y0 - 0.38, stone));
@@ -57,7 +57,8 @@ function windowSet(st, g, kd, c, light, plain) {
     if (kd === 0) for (const [y, d] of [[y1 + 0.02, 0.62], [y1 - 0.14, 0.62], [y1 - 0.3, 0.62]]) { const q = paint(new THREE.BoxGeometry(bw, 0.035, d * 0.42).rotateX(0.5).translate(0, y, 0.32 + (y1 - y) * 0.5), '#c4c8cb'); P.push(q); } else add(bw, 0.07, 0, 0.42, 0, y1, light);
     for (const x of [-bw / 2 + 0.03, 0]) add(0.07, y1 - y0 + 0.2, 0, kd === 2 ? 0.34 : 0.14, x, y0 - 0.1, kd === 2 ? light : '#5a6066'); add(bw, 0.06, 0, 0.1, 0, y0 - 0.06, light); if (kd === 0) both((s) => add(0.05, 0.06, 0, 0.6, s * bw * 0.25, y1 + 0.08, '#8b9094'));
   } else if (st === 0) { add(0.055, fh, 0, 0.13, -bw / 2, 0, '#9aa1a7'); add(bw, 0.07, 0, 0.1, 0, fh - 0.08, '#9aa1a7'); if (kd) add(bw, 0.05, 0, 0.07, 0, fh - 0.98, '#8b9299'); }
-  else if (st === 3) { add(w + 0.1, 0.08, 0, 0.07, 0, y1, light); both((s) => add(0.08, y1 - y0, 0, 0.07, s * (w / 2 + 0.03), y0, light)); add(0.05, 1.0, 1.36, 1.46, -bw / 2, 0.18, '#5e676d'); add(0.05, 1.0, 1.36, 1.46, 0, 0.18, '#5e676d'); add(bw * 0.92, 0.05, 1.36, 1.47, 0, 1.13, '#434a50'); }
+  else if (st === 3) { add(w + 0.1, 0.08, 0, 0.07, 0, y1, light); both((s) => add(0.08, y1 - y0, 0, 0.07, s * (w / 2 + 0.03), y0, light)); if (!rail) { add(w, 0.05, 0, 0.13, 0, y0 + 1, '#434a50'); add(w, 0.05, 0, 0.13, 0, y0 + 0.5, '#434a50'); add(w + 0.2, 0.1, 0, 0.22, 0, y0 - 0.1, light); } else add(0.05, 1.0, 1.36, 1.46, -bw / 2, 0.18, '#5e676d'); if (rail) add(0.05, 1.0, 1.36, 1.46, 0, 0.18, '#5e676d'), add(bw * 0.92, 0.05, 1.36, 1.47, 0, 1.13, '#434a50'); }
+  else if (st === 7) { add(0.62, fh, 0, 0.42, -bw / 2, 0, light); add(w, 0.07, 0, 0.1, 0, y0 - 0.06, light); }
   if (plain) for (const q of P) q.flat(); return P.length ? merge(P) : null;
 }
 // things some windows have
@@ -85,7 +86,7 @@ function tubeRun(P, x, y0, y1) { P.push(tube(0.035, y1 - y0, x, y0, 0.07, '#7d84
 
 export class Trim {
   constructor(parent, mat, phone = false) { this.g = new THREE.Group(); parent.add(this.g); this.mat = mat; this.R = phone ? 75 : 120; this.max = phone ? 9 : 18; this.up = phone ? 34 : 60; this.fine = phone ? 30 : 55; this.seen = { q: -1, p: new THREE.Vector3(1e9, 0, 0) }; this.L = []; this.on = new Map(); this.M = new THREE.Matrix4(); this.t = 0; }
-  set(blds) { this.job = null; for (const k of [...this.on.keys()]) this.drop(k); this.L = blds.filter((b) => b.st < 7 && b.shp !== 5); }
+  set(blds) { this.job = null; for (const k of [...this.on.keys()]) this.drop(k); this.L = blds.filter((b) => b.st < 8 && b.shp !== 5); }
   drop(b) { const G = this.on.get(b); this.on.delete(b); if (G) for (const m of G) { this.g.remove(m); m.geometry.dispose(); m.dispose(); } }
   // only the walls that face the camera, only what is in the picture, plain windows further away
   sort(cam, E) {
@@ -101,17 +102,17 @@ export class Trim {
   }
   build(b) { for (const _ of this.steps(b)) void _; }
   * steps(b) { // yields between small portions of work
-    const out = [], st = b.st, seed = Math.fround(b.sd * 97 + (b.x0 % 13)), c = '#' + col.set(b.c).getHexString(), light = '#' + col.set(b.c).multiplyScalar(st === 2 ? 1 : 1.1).lerp(new THREE.Color(st === 2 ? '#b9ad99' : '#d8d2c6'), st === 2 ? 0.85 : 0.25).getHexString(), y0 = b.y0 || 0, top = Math.min(b.h, this.up + 20), r = (k) => NORM(Math.sin(seed * 12.9 + k * 78.233) * 43758.5453), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    const out = [], st = b.st, seed = Math.fround(b.sd * 97 + (b.x0 % 13)), c = '#' + col.set(b.c).getHexString(), light = '#' + col.set(b.c).multiplyScalar(st === 2 ? 1 : 1.1).lerp(new THREE.Color(st === 2 ? '#b9ad99' : '#d8d2c6'), st === 2 ? 0.85 : 0.25).getHexString(), y0 = b.y0 || 0, top = Math.min(b.h, this.up + 20), rail = st === 3 && !b.shp && b.h <= 45 /* the flats with real balconies, see dress() in city.js */, r = (k) => NORM(Math.sin(seed * 12.9 + k * 78.233) * 43758.5453), q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     const win = new Map(), extra = { ac: [], box: [], sit: [] }, fixed = [], dent = [], put = (l, x, y, z, yaw, tint) => l.push([new THREE.Matrix4().compose(v.set(x, y, z), q.setFromAxisAngle(UP, yaw), one), tint]);
     for (const W of outlinePath(b)) { yield; // walls: { L, at(u) -> [x, z, yaw], flat, fs }
       const g = gridOf(st, b.h, W.L), kd = Math.floor(r(3) * 3); g.shut = r(4) < 0.45; const key = g.bw.toFixed(2); let S = win.get(key); if (!S) win.set(key, S = { g, l: [], kd }); const tint = ['#2c4a3a', '#7a2b26', '#2b3f5c', '#4b3a2c', '#d8d4c8'][Math.floor(r(5) * 5)];
-      for (let j = 0; j < g.rows; j++) { const y = LEDGE + j * g.fh; if (y < y0 - 0.1 || y > top || b.shp === 6 && y + g.fh > b.h * 0.83) continue; const kt = b.shp === 4 ? 1 - 0.38 * (y + g.fh / 2 - y0) / (b.h - y0) : 1, px = (b.x0 + b.x1) / 2, pz = (b.z0 + b.z1) / 2; for (let i = 0; i < g.cols; i++) { const [x9, z9, yaw] = W.at(g.mg + (i + 0.5) * g.bw), x = px + (x9 - px) * kt, z = pz + (z9 - pz) * kt; one.x = kt; put(S.l, x, y, z, yaw, tint); one.x = 1; const k = r(i * 7.1 + j * 3.3 + W.id * 19); if (st === 2 && k < 0.09) put(extra.ac, x, y + g.o[1], z, yaw, '#ffffff'); else if ((st === 2 || st === 1 && j < 3) && k > 0.93) put(extra.box, x, y + g.o[1] + 0.02, z, yaw, ['#c2334d', '#e8b430', '#d9d4e8', '#c65fa0'][Math.floor(k * 900) % 4]); else if (st === 3 && k < 0.4 && Math.abs(Math.cos(yaw)) > 0.7) put(extra.sit, x - 0.5, y, z, yaw, '#ffffff'); } }
+      for (let j = 0; j < g.rows; j++) { const y = LEDGE + j * g.fh; if (y < y0 - 0.1 || y > top || b.shp === 6 && y + g.fh > b.h * 0.83) continue; const kt = narrow(b.shp, (y + g.fh / 2 - y0) / (b.h - y0)), px = (b.x0 + b.x1) / 2, pz = (b.z0 + b.z1) / 2; for (let i = 0; i < g.cols; i++) { const [x9, z9, yaw] = W.at(g.mg + (i + 0.5) * g.bw), x = px + (x9 - px) * kt, z = pz + (z9 - pz) * kt; one.x = kt; put(S.l, x, y, z, yaw, tint); one.x = 1; const k = r(i * 7.1 + j * 3.3 + W.id * 19); if (st === 2 && k < 0.09) put(extra.ac, x, y + g.o[1], z, yaw, '#ffffff'); else if ((st === 2 || st === 1 && j < 3) && k > 0.93) put(extra.box, x, y + g.o[1] + 0.02, z, yaw, ['#c2334d', '#e8b430', '#d9d4e8', '#c65fa0'][Math.floor(k * 900) % 4]); else if (rail && k < 0.4 && Math.abs(Math.cos(yaw)) > 0.7) put(extra.sit, x - 0.5, y, z, yaw, '#ffffff'); } }
       if (y0 < 1) { const s = street(W.L, st, b.sd, W.fs(seed), light, W.back); if (W.flat) { const [x, z, yaw] = W.at(W.L / 2); if (s.P.length) fixed.push(...(W.flip ? s.P.map((p) => p.mirror()) : s.P).map((p) => p.rotateY(yaw).translate(x, 0, z))); }
         else for (const p of s.P) { const [lo, hi] = p.span(), u = (lo + hi) / 2 + W.L / 2, wd = hi - lo, [x, z, yaw] = W.at(u); if (wd > 0.9 && Math.abs(Math.sin((W.at(u - wd / 2)[2] - W.at(u + wd / 2)[2]) / 2)) > 0.05) continue; fixed.push(p.translate(W.L / 2 - u, 0, 0).rotateY(yaw).translate(x, 0, z)); } } // round walls: every piece turned along the curve
-      if (W.flat && (st === 1 || st === 2 || st === 5) && b.shp !== 4 && b.shp !== 6 && b.h - 0.45 < top + 12) { const e = st === 5 ? 1.2 : 0.62, n = Math.floor(W.L / e); for (let i = 0; i < n; i++) { const [x, z, yaw] = W.at((i + 0.5) * W.L / n); put(dent, x, b.h - 0.86, z, yaw, '#ffffff'); } }
-      if (W.flat && (st === 2 || st === 3) && b.shp !== 4 && b.shp !== 6 && y0 < 1) for (const u of [0.32, W.L - 0.32]) { const [x, z, yaw] = W.at(u), h = b.h - 0.5, p = [tube(0.055, h, 0, 0, 0.12, '#5d6366', 6), block(0.2, 0.24, 0, 0.22, 0, h - 0.24, '#5d6366')]; for (let y = 2; y < h; y += 3.5) p.push(block(0.17, 0.05, 0, 0.19, 0, y, '#4b5053')); fixed.push(...p.map((k) => k.rotateY(yaw).translate(x, 0, z))); } }
+      if (W.flat && (st === 1 || st === 2 || st === 5) && b.shp !== 4 && b.shp !== 6 && b.shp !== 12 && b.h - 0.45 < top + 12) { const e = st === 5 ? 1.2 : 0.62, n = Math.floor(W.L / e); for (let i = 0; i < n; i++) { const [x, z, yaw] = W.at((i + 0.5) * W.L / n); put(dent, x, b.h - 0.86, z, yaw, '#ffffff'); } }
+      if (W.flat && (st === 2 || st === 3) && b.shp !== 4 && b.shp !== 6 && b.shp !== 12 && y0 < 1) for (const u of [0.32, W.L - 0.32]) { const [x, z, yaw] = W.at(u), h = b.h - 0.5, p = [tube(0.055, h, 0, 0, 0.12, '#5d6366', 6), block(0.2, 0.24, 0, 0.22, 0, h - 0.24, '#5d6366')]; for (let y = 2; y < h; y += 3.5) p.push(block(0.17, 0.05, 0, 0.19, 0, y, '#4b5053')); fixed.push(...p.map((k) => k.rotateY(yaw).translate(x, 0, z))); } }
     const lay = (geo, l, plain) => { if (!geo || !l.length) return; const m = new THREE.InstancedMesh(geo, this.mat, l.length); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3); l.forEach(([M, t], i) => { m.setMatrixAt(i, M); m.setColorAt(i, col.set(t)); }); m.receiveShadow = true; m.castShadow = false; m.computeBoundingSphere(); this.g.add(m); out.push(m); if (l.length > 1) { const A = m.instanceMatrix.array, K = m.instanceColor.array; m.all = { n: l.length, M: A.slice(), R: l.map((_, i) => A.slice(i * 16, i * 16 + 16)), K: l.map((_, i) => K.slice(i * 3, i * 3 + 3)) }; if (plain) { const p = (m.plain = new THREE.InstancedMesh(plain, this.mat, l.length)); p.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3); p.receiveShadow = true; p.boundingSphere = m.boundingSphere.clone(); p.count = 0; p.visible = false; this.g.add(p); out.push(p); } this.fresh = true; } return m; };
-    this.on.set(b, out); for (const S of win.values()) { yield; lay(windowSet(st, S.g, S.kd, c, light), S.l, windowSet(st, S.g, S.kd, c, light, true)); } yield; for (const k in extra) if (extra[k].length) lay(EXTRA[k](), extra[k]); if (dent.length) lay(st === 5 ? merge([block(0.5, 0.42, 0, 0.3, 0, 0, light), block(0.3, 0.7, 0, 0.18, 0, -0.45, light)]) : merge([block(0.24, 0.3, 0, 0.32, 0, 0.12, light), block(0.2, 0.16, 0, 0.18, 0, -0.04, light)]), dent);
+    this.on.set(b, out); for (const S of win.values()) { yield; lay(windowSet(st, S.g, S.kd, c, light, false, rail), S.l, windowSet(st, S.g, S.kd, c, light, true, rail)); } yield; for (const k in extra) if (extra[k].length) lay(EXTRA[k](), extra[k]); if (dent.length) lay(st === 5 ? merge([block(0.5, 0.42, 0, 0.3, 0, 0, light), block(0.3, 0.7, 0, 0.18, 0, -0.45, light)]) : merge([block(0.24, 0.3, 0, 0.32, 0, 0.12, light), block(0.2, 0.16, 0, 0.18, 0, -0.04, light)]), dent);
     yield; if (fixed.length) { const m = lay(merge(fixed), [[new THREE.Matrix4(), '#ffffff']]); m.castShadow = true; }
   }
 }

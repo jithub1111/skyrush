@@ -12,11 +12,16 @@ const PLANS = {
   oct: (() => { const c = 0.27; return [[0.5, c], [0.5, -c], [c, -0.5], [-c, -0.5], [-0.5, -c], [-0.5, c], [-c, 0.5], [c, 0.5]]; })(),
   round: superE(2, 32), squ: superE(4.6, 44), round_lo: superE(2, 14), squ_lo: superE(4.6, 20), // _lo: for the distance
   prow: (() => { const p = [[0.0, 0.5], [0.0, 0.5]].slice(1); const a = []; for (let i = 0; i <= 14; i++) { const t = -Math.PI / 2 + (i / 14) * Math.PI; a.push([Math.cos(t) * 0.5, -Math.sin(t) * 0.5]); } return [...a, [-0.5, -0.5], [-0.5, 0.5]]; })(), // one rounded end
+  hex: [[0.5, 0], [0.25, -0.5], [-0.25, -0.5], [-0.5, 0], [-0.25, 0.5], [0.25, 0.5]],
+  wed: [[0.5, 0], [0.48, -0.07], [0.42, -0.12], [-0.5, -0.5], [-0.5, 0.5], [0.42, 0.12], [0.48, 0.07]], // a flatiron, narrow front towards +x
+  cham: [[0.5, 0.2], [0.5, -0.5], [-0.2, -0.5], [-0.5, -0.2], [-0.5, 0.5], [0.2, 0.5]], // two corners cut off
 };
-export function prism(plan, { smooth = false, top = 1, twist = 0, rows = 1, slope = 0, round = 0 } = {}) { // round: the length of the wall to count with, so the plain shape has the windows of the full one
+// how wide a tower is at the height t (0 the street, 1 the top), for those whose sides are no straight lines
+const EGG = (t) => (t < 0.36 ? 0.87 + 0.13 * Math.sin(t / 0.36 * Math.PI / 2) : 0.25 + 0.75 * Math.sqrt(Math.max(0, 1 - ((t - 0.36) / 0.68) ** 2))), FLARE = (t) => 0.56 + 0.44 * (1 - t) ** 2.4;
+export function prism(plan, { smooth = false, top = 1, prof = null, twist = 0, rows = 1, slope = 0, round = 0 } = {}) { // round: the length of the wall to count with, so the plain shape has the windows of the full one
   const P = PLANS[plan], n = P.length, pos = [], nor = [], uv = [], aM = [], aS = [], idx = [], len = []; let per = 0;
   for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); len.push(per); per += l; } const real = round || per;
-  const at = (p, y) => { const k = 1 + (top - 1) * y, a = twist * y, x = p[0] * k, z = p[1] * k; return [x * Math.cos(a) - z * Math.sin(a), y * (1 - slope * (p[0] + 0.5) * (y > 0.999 ? 1 : 0)), x * Math.sin(a) + z * Math.cos(a)]; };
+  const at = (p, y) => { const k = prof ? prof(y) : 1 + (top - 1) * y, a = twist * y, x = p[0] * k, z = p[1] * k; return [x * Math.cos(a) - z * Math.sin(a), y * (1 - slope * (p[0] + 0.5) * (y > 0.999 ? 1 : 0)), x * Math.sin(a) + z * Math.cos(a)]; };
   const norm = (d, y) => { const l = Math.hypot(d[0], d[1]), a = twist * y, x = -d[1] / l, z = d[0] / l; return [x * Math.cos(a) - z * Math.sin(a), 0, x * Math.sin(a) + z * Math.cos(a)]; };
   for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) {
     const a = P[i], b = P[(i + 1) % n], z = P[(i + n - 1) % n], c = P[(i + 2) % n], k = pos.length / 3, dir = (p, q) => [q[0] - p[0], q[1] - p[1]];
@@ -35,15 +40,18 @@ const around = (k) => PLANS[k].reduce((s, a, i, P) => { const b = P[(i + 1) % P.
 export const SHAPES = [ // 0 is the plain box
   null, { g: () => prism('oct'), cap: 'oct', top: 1 }, { g: () => prism('round', { smooth: true }), lo: () => prism('round_lo', { smooth: true, round: around('round') }), cap: 'round', top: 1, even: 1 }, { g: () => prism('squ', { smooth: true }), lo: () => prism('squ_lo', { smooth: true, round: around('squ') }), cap: 'squ', top: 1 },
   { g: () => prism('box', { top: 0.62 }), cap: 'box', top: 0.62 }, { g: () => prism('squ', { smooth: true, twist: 1.25, rows: 22, top: 0.86 }), lo: () => prism('squ_lo', { smooth: true, twist: 1.25, rows: 8, top: 0.86, round: around('squ') }), cap: 'tw', top: 0.86, even: 1 }, { g: () => prism('box', { slope: 0.16 }), cap: null, top: 1 }, { g: () => prism('prow', { smooth: false }), cap: 'prow', top: 1 },
+  { g: () => prism('hex'), cap: 'hex', top: 1 }, { g: () => prism('wed'), cap: 'wed', top: 1 }, { g: () => prism('round', { smooth: true, prof: EGG, rows: 18 }), lo: () => prism('round_lo', { smooth: true, prof: EGG, rows: 8, round: around('round') }), cap: 'round', top: EGG(1), even: 1, prof: EGG }, { g: () => prism('cham'), cap: 'cham', top: 1 }, { g: () => prism('box', { prof: FLARE, rows: 10 }), cap: 'box', top: FLARE(1), prof: FLARE },
 ];
+// how much of its plan a tower has left at the height t
+export const narrow = (shp, t) => { const S = SHAPES[shp]; return !S ? 1 : S.prof ? S.prof(t) : 1 + (S.top - 1) * t; };
 // The real outline of a building, for everything that can bump into it. b is a solid box { x0, x1, z0, z1, h, y0 }; with `shp` it has the outline of that
 // shape, with `rd` [radius below, radius on top] it is round. Gives how deep the point is inside (metres, the nearest wall in N), or -1 outside.
-const OUT = [null, { p: 'oct' }, { p: 'round' }, { p: 'squ' }, { p: 'box', top: 0.62 }, { p: 'squ', top: 0.86, twist: 1.25 }, { p: 'box' }, { p: 'prow' }];
+const OUT = [null, { p: 'oct' }, { p: 'round' }, { p: 'squ' }, { p: 'box', top: 0.62 }, { p: 'squ', top: 0.86, twist: 1.25 }, { p: 'box' }, { p: 'prow' }, { p: 'hex' }, { p: 'wed' }, { p: 'round', prof: EGG }, { p: 'cham' }, { p: 'box', prof: FLARE }];
 export function depth(b, x, y, z, N) {
   if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1 || y > b.h || y < (b.y0 || 0) - 0.01) return -1; const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, w = b.x1 - b.x0, l = b.z1 - b.z0, t = (y - (b.y0 || 0)) / (b.h - (b.y0 || 0)); let px = x - cx, pz = z - cz;
   if (b.rd) { const r = b.rd[0] + (b.rd[1] - b.rd[0]) * t, d = Math.hypot(px, pz); if (d >= r) return -1; N.x = d > 1e-6 ? px / d : 1; N.z = d > 1e-6 ? pz / d : 0; return r - d; }
   const S = b.shp ? OUT[b.shp] : null; if (!S) { const a = x - b.x0, c = b.x1 - x, e = z - b.z0, f = b.z1 - z, m = Math.min(a, c, e, f); N.x = m === a ? -1 : m === c ? 1 : 0; N.z = N.x ? 0 : m === e ? -1 : 1; return m; }
-  const k = 1 + ((S.top || 1) - 1) * t, an = (S.twist || 0) * t, C = Math.cos(an), D = Math.sin(an), qx = (px * C + pz * D) / k, qz = (pz * C - px * D) / k, P = PLANS[S.p]; let best = 1e9, bx = 0, bz = 0;
+  const k = S.prof ? S.prof(t) : 1 + ((S.top || 1) - 1) * t, an = (S.twist || 0) * t, C = Math.cos(an), D = Math.sin(an), qx = (px * C + pz * D) / k, qz = (pz * C - px * D) / k, P = PLANS[S.p]; let best = 1e9, bx = 0, bz = 0;
   for (let i = 0, n = P.length; i < n; i++) { const p = P[i], q = P[(i + 1) % n], ex = (q[0] - p[0]) * w, ez = (q[1] - p[1]) * l, L = Math.hypot(ex, ez); if (L < 1e-6) continue; const nx = -ez / L, nz = ex / L, d = (p[0] * w - qx) * nx + (p[1] * l - qz) * nz; if (d <= 0) return -1; if (d < best) { best = d; bx = nx; bz = nz; } }
   N.x = bx * C - bz * D; N.z = bx * D + bz * C; return best * k;
 }
@@ -52,15 +60,15 @@ export function depth(b, x, y, z, N) {
 export function outlinePath(b) {
   const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, w = b.x1 - b.x0, l = b.z1 - b.z0, out = [], mid = (v) => v - Math.floor(v / 100) * 100 - 50, back = (x, z, nx, nz) => Math.max(Math.abs(mid(x)), Math.abs(mid(z))) < 38 && mid(x) * nx + mid(z) * nz <= 0;
   if (!b.shp) for (const [x, z, xf, s] of [[b.x1, b.z0, 1, 1], [b.x0, b.z0, 1, -1], [b.x0, b.z1, 0, 1], [b.x0, b.z0, 0, -1]]) { const L = xf ? l : w, nx = xf ? s : 0, nz = xf ? 0 : s, yaw = Math.atan2(nx, nz); out.push({ id: out.length, L, flat: true, flip: xf ? s > 0 : s < 0, at: xf ? (u) => [x, z + u, yaw] : (u) => [x + u, z, yaw], fs: (sd) => sd + (xf ? 13 : 0) + Math.floor((nx + nz) * 30 + 0.5) * 0.1, back: back(x + (xf ? 0 : L / 2), z + (xf ? L / 2 : 0), nx, nz) }); }
-  else { const S = OUT[b.shp], P = PLANS[S.p], n = P.length, smooth = b.shp === 2 || b.shp === 3; let per = 0; const len = P.map((p, i) => { const q = P[(i + 1) % n], a = per; per += Math.hypot(q[0] - p[0], q[1] - p[1]); return a; });
+  else { const S = OUT[b.shp], P = PLANS[S.p], n = P.length, smooth = b.shp === 2 || b.shp === 3 || b.shp === 10; let per = 0; const len = P.map((p, i) => { const q = P[(i + 1) % n], a = per; per += Math.hypot(q[0] - p[0], q[1] - p[1]); return a; });
     const seg = (i) => { const p = P[i], q = P[(i + 1) % n], ex = (q[0] - p[0]) * w, ez = (q[1] - p[1]) * l, L = Math.hypot(ex, ez), nx = -ez / L, nz = ex / L; return { x: cx + p[0] * w, z: cz + p[1] * l, ex, ez, L, nx, nz, yaw: Math.atan2(nx, nz) }; }, G = P.map((_, i) => seg(i));
     if (smooth) { const L = per * (w + l) / 2; out.push({ id: 0, L, flat: false, at(u) { const t = Math.min(per - 1e-6, Math.max(0, u / L * per)); let i = n - 1; while (len[i] > t) i--; const g = G[i], f = (t - len[i]) / ((len[i + 1] ?? per) - len[i]); return [g.x + g.ex * f, g.z + g.ez * f, g.yaw]; }, fs: (sd) => sd, back: false }); }
     else for (const g of G) if (g.L > 0.5) out.push({ id: out.length, L: g.L, flat: true, flip: g.nx * -g.ez + g.nz * g.ex < 0, at: (u) => [g.x + g.ex * u / g.L, g.z + g.ez * u / g.L, g.yaw], fs: (sd) => sd + (Math.abs(g.nx) > 0.5 ? 13 : 0) + Math.floor((g.nx + g.nz) * 30 + 0.5) * 0.1, back: back(g.x + g.ex / 2, g.z + g.ez / 2, g.nx, g.nz) }); }
   return out;
 }
 // its upright corners near the ground, [x, z] pairs: what can poke into the side of a car
-export function corners(b) { if (b.pts) return b.pts; const P = b.rd || b.shp && b.shp !== 1 && b.shp !== 4 && b.shp !== 6 && b.shp !== 7 ? [] : PLANS[b.shp === 1 ? 'oct' : b.shp === 7 ? 'prow' : 'box'], w = b.x1 - b.x0, l = b.z1 - b.z0; return (b.pts = P.map(([x, z]) => [(b.x0 + b.x1) / 2 + x * w, (b.z0 + b.z1) / 2 + z * l])); }
-export function capGeometries(lo = false) { const q = lo ? '_lo' : '', o = { oct: prism('oct'), round: prism('round' + q, { smooth: true }), squ: prism('squ' + q, { smooth: true }), prow: prism('prow'), box: prism('box'), tw: prism('squ' + q, { smooth: true }).rotateY(-1.25) }; const r = {}; for (const k in o) { o[k].deleteAttribute('aM'); o[k].deleteAttribute('aS'); r['cap_' + k] = o[k]; }
+export function corners(b) { if (b.pts) return b.pts; const o = b.shp && OUT[b.shp].p, P = b.rd || o === 'round' || o === 'squ' ? [] : PLANS[o || 'box'], w = b.x1 - b.x0, l = b.z1 - b.z0; return (b.pts = P.map(([x, z]) => [(b.x0 + b.x1) / 2 + x * w, (b.z0 + b.z1) / 2 + z * l])); }
+export function capGeometries(lo = false) { const q = lo ? '_lo' : '', o = { oct: prism('oct'), round: prism('round' + q, { smooth: true }), squ: prism('squ' + q, { smooth: true }), prow: prism('prow'), hex: prism('hex'), wed: prism('wed'), cham: prism('cham'), box: prism('box'), tw: prism('squ' + q, { smooth: true }).rotateY(-1.25) }; const r = {}; for (const k in o) { o[k].deleteAttribute('aM'); o[k].deleteAttribute('aS'); r['cap_' + k] = o[k]; }
   r.pyr = new THREE.ConeGeometry(0.7071, 1, 4, 1, true).rotateY(Math.PI / 4).toNonIndexed().translate(0, 0.5, 0); r.pyr.computeVertexNormals(); r.dome = new THREE.SphereGeometry(0.5, lo ? 10 : 24, lo ? 4 : 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1); r.cone = new THREE.ConeGeometry(0.5, 1, lo ? 6 : 20, 1, true).translate(0, 0.5, 0); return r; }
 
 // lit parts of buildings: crowns, light bands (colour from the instance)
@@ -113,6 +121,6 @@ export class Landmarks {
   }
   update(dt) {
     this.a += dt; const R = 46; this.wheelR.rotation.z = this.a * 0.05; if (this.all[0].visible) { for (let i = 0; i < 24; i++) { const a = this.a * 0.05 + i / 24 * Math.PI * 2; this.cabs.setMatrixAt(i, this.M.makeTranslation(Math.cos(a) * (R + 1.8), Math.sin(a) * (R + 1.8) + R + 7, 0)); } this.cabs.instanceMatrix.needsUpdate = true; }
-    const t = this.a * 0.022, r = Math.min(620, 260 + (this.span || 300) * 0.5); this.blimp.position.set(this.mid.x + Math.sin(t) * r, 285 + 6 * Math.sin(this.a * 0.3), this.mid.z + Math.cos(t) * r); this.blimp.rotation.y = t + Math.PI / 2; this.blimpM.color.setScalar(0.8 + 2.0 * U.fogP.value[2]);
+    const t = this.a * 0.022, r = Math.min(620, 260 + (this.span || 300) * 0.5); this.blimp.position.set(this.mid.x + Math.sin(t) * r, 445 + 6 * Math.sin(this.a * 0.3), this.mid.z + Math.cos(t) * r); this.blimp.rotation.y = t + Math.PI / 2; this.blimpM.color.setScalar(0.8 + 2.0 * U.fogP.value[2]);
   }
 }
