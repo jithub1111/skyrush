@@ -234,7 +234,7 @@ export class Life {
     if (!this.on) return; const { car, race, streets: S } = this.x, P = car.pos; if (!S.all) return; this.t += dt; if ((this.scan -= dt) <= 0) { this.scenes(this.t < 1); this.scan = 0.6; this.corners(P); }
     for (const e of [...this.live.values()]) this.near(e, dt); if (this.chase) this.runChase(dt); if (this.duel) this.runDuel(dt);
     if (!race.crew) this.runRacers(dt);
-    if ((this.zoneT = (this.zoneT || 0) - dt) <= 0 && turfKnown()) { this.zoneT = 1; const z = this.area(P.x, P.z), T = this.x.turf; if (z && z !== this.zone && !race.live && !this.duel) this.x.pop(z.name, T.mine(z) ? T.me.name : GANGS[z.gang].name); this.zone = z || this.zone; } // whose streets these are
+    if ((this.zoneT = (this.zoneT || 0) - dt) <= 0 && turfKnown()) { this.zoneT = 1; const z = this.area(P.x, P.z), T = this.x.turf; if (z && z !== this.zone && !race.live && !this.duel) T.mine(z) ? this.x.pop(T.me.name, z.name) : this.x.pop(z.name, GANGS[z.gang].name); this.zone = z || this.zone; } // whose streets these are
     // something new every minute or two
     if (!race.live && !race.zone && !this.duel && !race.crew && !this.quiet && (this.next -= dt) <= 0) this.next = !this.chase && P.y < floor(P.x, P.z) + 3 && this.startChase() ? 110 + Math.random() * 80 : 6;
     this.wet(dt); this.pigeons(dt);

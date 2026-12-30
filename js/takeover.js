@@ -1,5 +1,5 @@
 // The takeover in the career: your own gang with its name, colour and sign, the racer you play, the bosses, the car market, and what to do next.
-import { GANGS, bossRace } from './turf.js';
+import { GANGS, bossRace, MINE } from './turf.js';
 import { STREET } from './career.js';
 import { CLASSES, forSale, priceOf, tierOf, stock } from './market.js';
 import { fitted, rating } from './career.js';
@@ -18,7 +18,6 @@ export const SIGNS = {
   arrows: 'M12 1.500l9 8.500v5l-9-8.500L3 15v-5zM12 9.500l9 8.500v5l-9-8.500L3 23v-5z',
   eye: 'M12 4.500C17 4.500 21 7.500 23.500 12 21 16.500 17 19.500 12 19.500S3 16.500.5 12C3 7.500 7 4.500 12 4.500zM12 7.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM12 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4z',
 };
-export const COLOURS = ['#ffc53d', '#b6f23a', '#f2f4f8', '#2f6bff', '#e0102e', '#19e0c8'];
 export const sign = (d, c, cls = '') => `<svg class="sgn ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="${c}" fill-rule="evenodd"/></svg>`;
 export const mySign = (turf, cls) => sign(SIGNS[turf.me.sign] || SIGNS.flame, turf.me.color, cls);
 export const STARTERS = ['leo', 'eva'];
@@ -26,17 +25,16 @@ export const racers = (turf) => (turf.champion ? PEOPLE : PEOPLE.filter((p) => S
 export const fill = (el) => pictures().then((P) => el.querySelectorAll('[data-pic]').forEach((i) => { if (P[i.dataset.pic]) i.src = 'data:image/webp;base64,' + P[i.dataset.pic]; }));
 const cr = (n) => n.toLocaleString('en');
 
-// ---------- founding the gang: who you are, what it is called, its colour and its sign ----------
-export function renderFound(el, x) { // x: { turf, career, esc, who, save({ who, name, color, sign }), reset(), cancel() }
-  const { turf, esc } = x, was = turf.d.me, held = turf.areas, D = { who: x.who || 'leo', name: was?.name || '', color: was?.color || COLOURS[0], sign: was?.sign || 'flame' }, l = racers(turf);
-  el.innerHTML = `<div class="chead"><h3>${was ? 'Your racer and your gang' : 'Start your own gang'}</h3><p class="muted">${was ? 'You can change all of this at any time.' : `Eight gangs run this city. Take their areas, beat their bosses, and put your own name on the map.${held ? ` The ${held} ${held === 1 ? 'area' : 'areas'} you already hold will carry it.` : ''}`}</p></div>
+// ---------- founding the gang: who you are, what it is called, and its sign ----------
+export function renderFound(el, x) { // x: { turf, career, esc, who, save({ who, name, sign }), reset(), cancel() }
+  const { turf, esc } = x, was = turf.d.me, held = turf.areas, D = { who: x.who || 'leo', name: was?.name || '', sign: was?.sign || 'flame' }, l = racers(turf);
+  el.innerHTML = `<div class="chead"><h3>${was ? 'Your racer and your gang' : 'Start your own gang'}</h3><p class="muted">${was ? 'You can change all of this at any time.' : `Eight gangs run this city. Take their areas, beat their bosses, and the areas you win turn red and carry the name of your gang.${held ? ` The ${held} ${held === 1 ? 'area' : 'areas'} you already hold will carry it.` : ''}`}</p></div>
     <h4>Your racer</h4><div class="who2${l.length > 2 ? ' many' : ''}">${l.map((p) => `<button data-w="${p.id}" aria-pressed="${p.id === D.who}"><img data-pic="p:${p.id}" alt=""><span>${p.name}</span></button>`).join('')}</div>${turf.champion ? '' : '<p class="muted small">The other eight lead the gangs. Beat them all and you can race as any of them.</p>'}
     <h4><label for="tkName">Name of your gang</label></h4><input type="text" id="tkName" maxlength="14" autocomplete="off" placeholder="Up to 14 letters" value="${esc(D.name)}"><p class="muted small bad" id="tkBad" role="alert"></p>
-    <h4>Colour</h4><div class="tint">${COLOURS.map((c) => `<button class="sw" style="background:${c}" data-c="${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
     <h4>Sign</h4><div class="signs">${Object.keys(SIGNS).map((k) => `<button data-s="${k}" aria-label="Sign: ${k}">${sign(SIGNS[k], 'currentColor')}</button>`).join('')}</div>
     <div class="row" style="margin-top:14px"><button class="pri" id="tkGo" style="flex:1">${was ? 'Save' : 'Start'}</button>${was ? '<button id="tkNo">Cancel</button>' : ''}</div>${was ? '<p style="margin-top:18px"><button class="sm" id="tkZero">Start the career from zero</button></p>' : ''}`;
-  const mark = () => { el.querySelectorAll('[data-w]').forEach((b) => { b.classList.toggle('sel', b.dataset.w === D.who); b.ariaPressed = b.dataset.w === D.who; }); el.querySelectorAll('[data-c]').forEach((b) => b.classList.toggle('sel', b.dataset.c === D.color)); el.querySelectorAll('[data-s]').forEach((b) => { b.classList.toggle('sel', b.dataset.s === D.sign); b.style.color = D.color; }); }; mark(); fill(el);
-  for (const [k, f] of [['w', 'who'], ['c', 'color'], ['s', 'sign']]) el.querySelectorAll(`[data-${k}]`).forEach((b) => (b.onclick = () => { D[f] = b.dataset[k]; mark(); }));
+  const mark = () => { el.querySelectorAll('[data-w]').forEach((b) => { b.classList.toggle('sel', b.dataset.w === D.who); b.ariaPressed = b.dataset.w === D.who; }); el.querySelectorAll('[data-s]').forEach((b) => { b.classList.toggle('sel', b.dataset.s === D.sign); b.style.color = MINE; }); }; mark(); fill(el);
+  for (const [k, f] of [['w', 'who'], ['s', 'sign']]) el.querySelectorAll(`[data-${k}]`).forEach((b) => (b.onclick = () => { D[f] = b.dataset[k]; mark(); }));
   el.querySelector('#tkGo').onclick = () => { const raw = el.querySelector('#tkName').value.trim(), name = raw ? clean(raw).trim() : ''; if (name.length < 2) { el.querySelector('#tkBad').textContent = 'Your gang needs a name of at least 2 letters.'; el.querySelector('#tkName').focus(); return; } if (Object.values(GANGS).some((g) => g.name.toLowerCase() === name.toLowerCase())) { el.querySelector('#tkBad').textContent = 'That name is taken by another gang.'; return; } x.save({ ...D, name }); };
   el.querySelector('#tkNo')?.addEventListener('click', x.cancel); el.querySelector('#tkZero')?.addEventListener('click', (e) => { const b = e.target; if (b.dataset.sure) x.reset(); else { b.dataset.sure = 1; b.textContent = 'Tap again: this deletes your career cars, parts, credits, medals and areas'; } });
 }
