@@ -19,14 +19,21 @@ import { HOMES } from './estate.js';
 const LANE = 4.2; // half the width of the alleys between the buildings of a block
 const BLOCK = 100, N = 16, HALF = BLOCK * N, PHONE = matchMedia('(pointer:coarse)').matches;
 const PAL = [
-  ['#8f979e', '#7e8a94', '#a4a7a8', '#6f7b85'], // glass towers (metal frame colour)
-  ['#b7aa94', '#a59c8c', '#c4bba9', '#9d9a93', '#8f8576'], // stone offices
-  ['#8b4a35', '#7a3f30', '#9a5a41', '#6d4438', '#a87a5c'], // brick
-  ['#c9c4ba', '#b0aca4', '#d3cdc0', '#9fa3a5'], // flats with balconies
-  ['#cfd0cd', '#5b6066', '#a7a39b', '#8a7f72'], // modern panels
-  ['#cbbfa6', '#b8ab95', '#d6cdb8', '#a99a84', '#8d8577'], // art deco limestone
-  ['#e3e4e2', '#c9ccce', '#4d5359', '#d9d2c4', '#2f3439'], // ribbon-window offices
+  ['#8f979e', '#7e8a94', '#a4a7a8', '#6f7b85', '#3a4048', '#c9ced2', '#8a7a5c'], // glass towers (metal frame colour)
+  ['#b7aa94', '#a59c8c', '#c4bba9', '#9d9a93', '#8f8576', '#cfa98a', '#d9d3c6'], // stone offices
+  ['#8b4a35', '#7a3f30', '#9a5a41', '#6d4438', '#a87a5c', '#5a3a34', '#c2a584', '#b9b2a6'], // brick, some of it painted
+  ['#c9c4ba', '#b0aca4', '#d3cdc0', '#9fa3a5', '#c98f6e', '#8fa0a0', '#d8c08c'], // flats with balconies
+  ['#cfd0cd', '#5b6066', '#a7a39b', '#8a7f72', '#9c4f3c', '#46606b', '#b3a07c'], // modern panels
+  ['#cbbfa6', '#b8ab95', '#d6cdb8', '#a99a84', '#8d8577', '#b58468', '#77706a'], // art deco limestone
+  ['#e3e4e2', '#c9ccce', '#4d5359', '#d9d2c4', '#2f3439', '#8e9ba3', '#b9987c'], // ribbon-window offices
+  ['#e6e3da', '#d2c7b2', '#c2c6c9', '#6a625a', '#3b3f45', '#b08d6a'], // towers of upright fins
 ];
+// How each block of the city is divided: two bits a block (0 a park, 1 one house, 2 two, 3 four), so the map stays the same whatever is changed about the houses
+const LOTS = 'bc707b14c25413229cba3e207770844fb003dcfc32a83f48053e0f2f3337903823c7482ab94466c066ec0ada3bc00043cb0af83b3f0fc33838c77bffa830b0f778ffde38b5870a4701ab69a185524f0c92adc5b8fc624245055fffb90f6620e08e5f84a93c692bd0d768aa5348f1f00c6a5ad2af50b04b09233ed6fc7310c063b0eff5d9cb0ab80418ef613d2baa01ada8f656b0ad0cc12037f4d6fe43172831c80cf5d0320900cea2709da5224e2aa1ceff437bb095a00c278bc0dfa6c88b832a5f2692ba1bdcbc176fdc3ae4f52362084f4e6288bc6f410f430ca8282023c0131f826a9654c860340002220cd4d5cb81460f2845044ad8e48a80fd230ca0c5';
+const lotOf = (i, j) => { const k = j + N, c = LOTS[(i + N) * 16 + 15 - (k >> 1)]; return parseInt(c, 16) >> (k & 1) * 2 & 3; };
+// where the city grows tall: [x, z, reach, how tall]. Downtown, and four smaller centres round it
+const PEAKS = [[0, 500, 540, 1], [-930, -760, 270, 0.6], [1020, -380, 290, 0.66], [900, 1230, 240, 0.52], [-1050, 960, 250, 0.5]];
+const peak = (x, z) => { let t = 0; for (const [a, b, r, k] of PEAKS) t = Math.max(t, k * Math.exp(-((x - a) ** 2 + (z - b) ** 2) / (r * r))); return t; };
 
 const pick2 = (r, a) => a[Math.floor(r() * a.length)];
 const WAIT = new Int32Array(24000), REST = new Int32Array(24000); // things in the picture without a sharp shadow, put behind the others; things out of the picture
@@ -109,7 +116,7 @@ export class City {
     const pick = (a) => a[Math.floor(r() * a.length)];
     for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
       const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz - 500), mid = d < 1150;
-      const park = r() < 0.06 + Math.min(0.4, d / 4500);
+      const lotN = lotOf(i, j), park = !lotN;
       const shut = []; // what stands in front of an alley, if the block has one there
       // pavement furniture on all four sides
       for (let s = 0; s < 4; s++) {
@@ -125,23 +132,23 @@ export class City {
         if (mid) { const [x, z] = at(38.6, 38.6); P.push({ k: 'signal', x, z, y: yaw - Math.PI / 2, s: 1 }); }
       }
       if (park) { this.lots[((j + N) * 2 * N + i + N) * 4] = 255; for (let k = 0; k < 24; k++) P.push({ k: 'tree', x: cx + (r() - 0.5) * 62, z: cz + (r() - 0.5) * 62, y: r() * 6.28, s: 0.8 + r() * 0.7, v: Math.floor(r() * 3), bl: i * 100 + j }); continue; }
-      const split = r(), lots = split < 0.25 ? [[0, 0, 72, 72]] : split < 0.62 ? [[-18.5, 0, 35.5, 72], [18.5, 0, 35.5, 72]] : [[-18.5, -18.5, 35.5, 35.5], [18.5, -18.5, 35.5, 35.5], [-18.5, 18.5, 35.5, 35.5], [18.5, 18.5, 35.5, 35.5]]; kerbs.kind.set(i * 100 + j, lots.length > 2 ? 2 : lots.length > 1 ? 1 : 0);
-      const tall = 165 * Math.exp(-((d / 560) ** 2));
+      const lots = lotN === 1 ? [[0, 0, 72, 72]]   : lotN === 2 ? [[-18.5, 0, 35.5, 72], [18.5, 0, 35.5, 72]] : [[-18.5, -18.5, 35.5, 35.5], [18.5, -18.5, 35.5, 35.5], [-18.5, 18.5, 35.5, 35.5], [18.5, 18.5, 35.5, 35.5]]; kerbs.kind.set(i * 100 + j, lots.length > 2 ? 2 : lots.length > 1 ? 1 : 0);
       const open = [lots.length > 2, lots.length > 1, lots.length > 2, lots.length > 1]; for (const [s, q] of shut) if (!open[s]) P.push(q);
       if (mid) for (const along of lots.length > 2 ? [0, 1] : lots.length > 1 ? [1] : []) for (const e of [-1, 1]) for (let o = 9; o < 33; o += 8) { // alleys: things along the walls, bulbs across. along: 1 runs in z
         const side = rq() < 0.5 ? -1 : 1, t = e * (o + rq() * 3), w = side * (LANE - 0.62), q = rq(), yaw = along ? -side * Math.PI / 2 : side < 0 ? 0 : Math.PI, pt = (a, b) => (along ? [cx + a, cz + b] : [cx + b, cz + a]); const [x, z] = pt(w, t);
         if (q < 0.34) P.push({ k: 'dump', x, z, y: yaw, s: 1, bl: i * 100 + j, c: ['#2f5a45', '#27486b', '#5b3a2a', '#474c50'][Math.floor(rq() * 4)], box: along ? [0.65, 1.1, 1.35] : [1.1, 0.65, 1.35] }); else if (q < 0.55) P.push({ k: 'crates', x: along ? x + side * 0.2 : x, z: along ? z : z + side * 0.2, y: yaw, s: 1, bl: i * 100 + j });
         if (rs2() < 0.42) { const [x, z] = pt(0, e * (o + 2)); P.push({ k: 'bulbs', x, z, h: 5.1 + rs2() * 0.8, y: along ? 0 : Math.PI / 2, s: 1, bl: i * 100 + j }); } }
-      for (const [ox, oz, w, l] of lots) {
-        const h = 12 + r() * 20 + (r() < 0.75 ? tall * (0.3 + r() * 0.75) : 0);
-        const st = h > 70 ? pick([0, 0, 0, 0, 1, 4, 5, 5, 6]) : h > 34 ? pick([0, 1, 5, 6, 6, 3, 4, 2]) : pick([1, 2, 2, 2, 3, 4]);
-        let shp = h > 48 ? pick2(rs, st === 0 ? [0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7] : st === 5 ? [0, 0, 1, 4, 7] : st === 3 ? [0, 0, 7] : [0, 0, 1, 3, 6, 7]) : h > 22 && st !== 2 && rs() < 0.35 ? pick2(rs, [1, 7, 3]) : 0; if (shp === 5 && h < 90) shp = 3;
-        const beside = (o, wd, c0) => { const a = Math.abs(o), in0 = Math.max(LANE, a - wd / 2), w1 = a + wd / 2 - in0; return o ? [w1, c0 + Math.sign(o) * (in0 + w1 / 2)] : [wd, c0]; }; const big = st === 0 ? 0.72 + r() * 0.24 : 0.88 + r() * 0.12, bw0 = w * big, bl0 = l * (st === 0 ? 0.72 + r() * 0.24 : 0.88 + r() * 0.12), ev = SHAPES[shp]?.even ? Math.min(bw0, bl0) : 0, [bw1, x] = beside(ox, ev || bw0, cx), [bl1, z] = beside(oz, ev || bl0, cz), bw = ev ? Math.min(bw1, bl1) : bw1, bl = ev ? bw : bl1, sd = r(), c = pick(PAL[st]);
+      lots.forEach(([ox, oz, w, l], nr) => { const r = rng(Math.imul(i * 64 + j * 4096 + nr + 77, 2654435761)), rs = r; for (let q = 0; q < 4; q++) r(); const pick = (a) => a[Math.floor(r() * a.length)]; // each lot has its own dice: a change to one house leaves all others as they are
+        const up = peak(cx + ox, cz + oz), h = (up > 0.12 && r() < 0.86 ? 14 + 26 * r() + 315 * up * (0.2 + 0.8 * r() ** 1.25) : r() < 0.13 ? 38 + r() * 52 : 9 + 27 * r() ** 1.4);
+        const st = h > 150 ? pick([0, 0, 0, 0, 0, 1, 5, 5, 6, 7, 7]) : h > 70 ? pick([0, 0, 0, 1, 3, 4, 5, 5, 6, 7, 7]) : h > 34 ? pick([0, 1, 5, 6, 6, 3, 4, 2, 7]) : pick([1, 2, 2, 2, 3, 4, 6]);
+        const sd = r(), c = pick(PAL[st]), form = this.form(r, h, Math.min(w, l), Math.max(w, l));
+        let shp = form ? 0 : h > 48 ? pick(st === 0 ? [0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 8, 9, 10, 10, 11, 11, 12, 12] : st === 5 ? [0, 0, 1, 4, 7, 9, 11] : st === 3 ? [0, 0, 7, 8, 11] : [0, 0, 1, 3, 6, 7, 8, 9, 11, 12]) : h > 14 && r() < 0.36 ? pick(st === 2 ? [7, 9, 11] : [1, 3, 7, 8, 9, 11]) : 0; if (h < 90 && (shp === 5 || shp === 10)) shp = 3; if (shp === 12 && h < 110) shp = 11; if (shp === 9 && w > 60 && l > 60) shp = 8;
+        const beside = (o, wd, c0) => { const a = Math.abs(o), in0 = Math.max(LANE, a - wd / 2), w1 = a + wd / 2 - in0; return o ? [w1, c0 + Math.sign(o) * (in0 + w1 / 2)] : [wd, c0]; }; const thin = !form && h > 110 ? 0.72 : 0.88, sq = thin < 0.8 ? 0.24 : 0.12, bw0 = w * (thin + r() * sq), bl0 = l * (thin + r() * sq), ev = SHAPES[shp]?.even ? Math.min(bw0, bl0) : 0, [bw1, x] = beside(ox, ev || bw0, cx), [bl1, z] = beside(oz, ev || bl0, cz), bw = ev ? Math.min(bw1, bl1) : bw1, bl = ev ? bw : bl1;
         const b = { x0: x - bw / 2, x1: x + bw / 2, z0: z - bl / 2, z1: z + bl / 2, y0: 0, h, st, sd, c, shp, bl: i * 100 + j, sub: [] }; B.push(b);
-        // setbacks: towers step in as they rise
         let tx = bw, tz = bl, ty = h, last = b;
-        const setb = r() < 0.65; if (h > 60 && setb && shp !== 4 && shp !== 5 && shp !== 6) { const n = 1 + (r() < 0.4 ? 1 : 0); for (let k = 0; k < n; k++) { tx *= 0.6 + r() * 0.22; tz *= 0.6 + r() * 0.22; const h2 = ty + 9 + r() * 34; last = { x0: x - tx / 2, x1: x + tx / 2, z0: z - tz / 2, z1: z + tz / 2, y0: ty, h: h2, st: st, sd, c, shp: shp === 1 && rs() < 0.3 ? 2 : shp, sub: [], up: true }; b.sub.push(last); ty = h2; } }
-        for (const q of [b, ...b.sub]) this.dress(q, r); if (ty > 100) this.crown(last, rs, tx, tz, ty);
+        if (form) { last = this.build(b, form, r, x, z, bw, bl, h, sd, ox, oz); tx = last.x1 - last.x0; tz = last.z1 - last.z0; ty = last.h; }
+        else if (h > 60 && r() < 0.5 && !SHAPES[shp]?.prof && shp !== 4 && shp !== 5 && shp !== 6 && shp !== 9) { const n = 1 + (r() < 0.4 ? 1 : 0); for (let k = 0; k < n; k++) { tx *= 0.6 + r() * 0.22; tz *= 0.6 + r() * 0.22; const h2 = ty + 9 + r() * 34; last = { x0: x - tx / 2, x1: x + tx / 2, z0: z - tz / 2, z1: z + tz / 2, y0: ty, h: h2, st, sd, c, shp: shp === 1 && r() < 0.3 ? 2 : shp, sub: [], up: true }; b.sub.push(last); ty = h2; } } // setbacks: towers step in as they rise
+        const all = [b]; for (let q = 0; q < all.length; q++) all.push(...all[q].sub); for (const q of all) this.dress(q, r); if (ty > 100) this.crown(last, r, tx, tz, ty); else if (!form || form === 'steps') this.top(last, r, tx, tz, ty, mid);
         if (mid) for (const [ax, sg, wall, len, off] of [[1, -1, b.x0, bl, z], [1, 1, b.x1, bl, z], [0, -1, b.z0, bw, x], [0, 1, b.z1, bw, x]]) { // screens and neon signs on the walls that face a street
           const c0 = ax ? cx : cz; if (shp && shp !== 6) continue; if (Math.abs(wall - c0) < 28 || sg !== Math.sign(wall - c0)) continue;
           const add = (along, y, wd, ht, out, dp) => b.parts.push(ax ? ['ad', wall + sg * out, y, along, dp, ht, wd, '#fff'] : ['ad', along, y, wall + sg * out, wd, ht, dp, '#fff']);
@@ -151,11 +158,36 @@ export class City {
         if (mid && !shp && (st === 2 || st === 1 && h < 34) && h > 12) for (const [ax, sg, wall, off, len] of [[1, -1, b.x0, z, bl], [1, 1, b.x1, z, bl], [0, -1, b.z0, x, bw], [0, 1, b.z1, x, bw]]) { // fire escapes, mostly on the alley side
           const c0 = ax ? cx : cz, inner = Math.abs(wall - c0) < 10; if (rs2() > (inner ? 0.75 : 0.16) || len < 14) continue; const g = gridOf(st, h, len), n = Math.floor(rs2() * Math.max(1, g.cols - 1)) + 0.5, u = off - len / 2 + g.mg + Math.min(g.cols - 0.5, Math.max(0.5, n)) * g.bw + g.bw / 2, a = Math.max(off - len / 2 + 2.4, Math.min(off + len / 2 - 2.4, u)); for (let f = 0; f < g.rows; f++) b.parts.push([f % 2 ? 'esb' : 'esc', ax ? wall : a, 4.8 + f * g.fh + 0.12, ax ? a : wall, 1, g.fh / 3.5, 1, '#fff', ax ? sg * Math.PI / 2 : sg > 0 ? 0 : Math.PI]); }
         // roof-top plant, tanks and masts
-        const flat = !shp || shp === 7; if (flat || SHAPES[shp].top === 1 && shp !== 6) this.roof(last, rq, tx, tz, ty, mid); for (let u = 0, nu = (flat ? 1 : 0) * (1 + Math.floor(r() * 3)); u < nu; u++) { const uw = 2 + r() * Math.min(8, tx * 0.28), ul = 2 + r() * Math.min(8, tz * 0.28), ux = x + (r() - 0.5) * (tx - uw - 3), uz = z + (r() - 0.5) * (tz - ul - 3); last.sub.push({ x0: ux - uw / 2, x1: ux + uw / 2, z0: uz - ul / 2, z1: uz + ul / 2, y0: ty, h: ty + 1.6 + r() * 3.4, st: 9, sd: r(), c: '#888', sub: [] }); }
-        if (ty > 95 && ty <= 100 && r() < 0.6) last.parts.push(['metal', x, ty, z, 0.5, 14 + r() * 26, 0.5, '#9a9ea2']);
-      }
+        const lx = (last.x0 + last.x1) / 2, lz = (last.z0 + last.z1) / 2, flat = !last.tiled && !last.green && (!last.shp || last.shp === 7), up2 = !last.tiled && !last.green; if (up2 && (flat || SHAPES[last.shp].top === 1 && last.shp !== 6)) this.roof(last, r, tx, tz, ty, mid); for (let u = 0, nu = (flat ? 1 : 0) * (1 + Math.floor(r() * 3)); u < nu; u++) { const uw = 2 + r() * Math.min(8, tx * 0.28), ul = 2 + r() * Math.min(8, tz * 0.28), ux = lx + (r() - 0.5) * (tx - uw - 3), uz = lz + (r() - 0.5) * (tz - ul - 3); last.sub.push({ x0: ux - uw / 2, x1: ux + uw / 2, z0: uz - ul / 2, z1: uz + ul / 2, y0: ty, h: ty + 1.6 + r() * 3.4, st: 9, sd: r(), c: '#888', sub: [] }); }
+        if (ty > 95 && ty <= 100 && r() < 0.6) last.parts.push(['metal', lx, ty, lz, 0.5, 14 + r() * 26, 0.5, '#9a9ea2']);
+      });
     }
     this.fuel = []; this.fuel_ = this.spots = pickStations(B, P, new Set([...HOMES.map((h) => h.block), ...[[-9, -1], [0, 4], [6, -4]].map(([i, j]) => i * 100 + j)])); // gas stations take a corner here and there
+  }
+  // Buildings made of several blocks. Which one a lot gets: s, m the shorter and the longer side of the lot
+  form(r, h, s, m) {
+    const q = r(); if (h > 85) return q < 0.13 ? 'podium' : q < 0.22 ? 'steps' : q < 0.32 ? 'bundle' : q < 0.39 ? 'needle' : q < 0.62 && m > 60 ? 'twins' : null;
+    if (h > 34) return q < 0.14 ? 'podium' : q < 0.26 ? 'steps' : q < 0.36 ? 'cross' : q < 0.5 && m > 60 ? 'twins' : null; return h > 12 && s > 30 ? (q < 0.12 ? 'ell' : q < 0.2 ? 'court' : q < 0.3 ? 'steps' : null) : null;
+  }
+  // b is the block that stands on the street, the others hang on it; returns the highest one. occ: what the blocks hide together (hide.js)
+  build(b, form, r, x, z, w, l, h, sd, ox, oz) {
+    const { st, c } = b, add = (to, x0, x1, z0, z1, y0, top, o) => { const q = { x0, x1, z0, z1, y0, h: top, st, sd, c, shp: 0, sub: [], up: y0 > 0, ...o }; to.sub.push(q); return q; }, inside = (to, kx, kz, top, o, dx = 0, dz = 0) => { const X = (to.x0 + to.x1) / 2, Z = (to.z0 + to.z1) / 2, W = (to.x1 - to.x0) * kx, L = (to.z1 - to.z0) * kz; return add(to, X + dx - W / 2, X + dx + W / 2, Z + dz - L / 2, Z + dz + L / 2, to.h, top, o); };
+    if (form === 'podium') { b.h = 9 + r() * 13; if (st === 0) b.st = [1, 4, 6][Math.floor(r() * 3)]; const shp = h > 60 ? pick2(r, [0, 0, 1, 3, 8, 11, 2]) : 0; let kx = 0.55 + r() * 0.2, kz = 0.55 + r() * 0.2; if (w > 60 && l > 60) { kx *= 0.8; kz *= 0.8; } if (shp === 2) { const e = Math.min(w * kx, l * kz); kx = e / w; kz = e / l; } return inside(b, kx, kz, h, { shp }); }
+    if (form === 'steps') { const n = h > 85 ? 5 : h > 34 ? 4 : 3; let t = b, y = (b.h = h * (h > 85 ? 0.3 : 0.45)); for (let k = 1; k < n; k++) { y += (h - b.h) / (n - 1); t = inside(t, 0.8, 0.8, y); } return t; }
+    if (form === 'needle') { b.h = 8 + r() * 10; const e = Math.min(w, l) * (0.4 + r() * 0.1), shp = pick2(r, [0, 0, 3, 1, 11]); return inside(b, e / w, e / l, h * 1.22, { shp }); }
+    if (form === 'bundle') { const q = [1, 0.84, 0.68, 0.5].map((k) => h * k + r() * 4), o = Math.floor(r() * 4), H = [0, 1, 3, 2].map((k) => q[(k + o) % 4]), x0 = b.x0, z0 = b.z0, x1 = b.x1, z1 = b.z1; b.occ = { x0, x1, z0, z1, h: Math.min(...H), st }; b.x1 = x; b.z1 = z; b.h = H[0]; let best = b; for (const [k, a, e, f, g] of [[1, x, x1, z0, z], [2, x, x1, z, z1], [3, x0, x, z, z1]]) { const t = add(b, a, e, f, g, 0, H[k]); if (t.h > best.h) best = t; } return best; }
+    if (form === 'cross') { const x0 = b.x0, x1 = b.x1; b.z0 += l * 0.27; b.z1 -= l * 0.27; const t = add(b, x - w * 0.23, x + w * 0.23, z - l / 2, z + l / 2, 0, h + 3.4); return t; }
+    if (form === 'twins') { b.h = 8 + r() * 9; const X = w > l, e = (X ? w : l) * 0.29, k = X ? [0.3, 0.74] : [0.74, 0.3], shp = pick2(r, [0, 0, 0, 1, 3, 11]), h2 = h * (r() < 0.5 ? 1 : 0.84), one = inside(b, k[0], k[1], h, { shp }, X ? -e : 0, X ? 0 : -e), two = inside(b, k[0], k[1], h2, { shp }, X ? e : 0, X ? 0 : e); if (h > 55 && r() < 0.7) { const y = h2 * (0.55 + r() * 0.15), g = Math.max(4, Math.min(w, l) * 0.16), q = X ? w * 0.15 : l * 0.15; X ? add(two, x - q, x + q, z - g / 2, z + g / 2, y, y + 8.4, { st: 0 }) : add(two, x - g / 2, x + g / 2, z - q, z + q, y, y + 8.4, { st: 0 }); } return one; }
+    // the wings of a house round a yard. The corner of the block stays built up
+    const D = Math.min(15, w * 0.42, l * 0.42), sx = ox || r() - 0.5, sz = oz || r() - 0.5, low = h * (0.7 + 0.3 * r()), z0 = b.z0, z1 = b.z1; if (sz > 0) b.z0 = z1 - D; else b.z1 = z0 + D; const a = sz > 0 ? z0 : z0 + D, e = sz > 0 ? z1 - D : z1;
+    const wing = (right) => (right ? add(b, b.x1 - D, b.x1, a, e, 0, low) : add(b, b.x0, b.x0 + D, a, e, 0, low)); wing(sx > 0); if (form === 'court') wing(!(sx > 0)); return b;
+  }
+  // what lies on the roofs of lower houses: tiles, a dome, a garden
+  top(b, r, w, l, y, mid) {
+    const p = b.parts, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, q = r(), m = Math.min(w, l); if (b.shp || y > 75 || m < 8) return;
+    if (y < 34 && (b.st === 1 || b.st === 2 || b.st === 5) && q < 0.2) { b.tiled = true; p.push(['pyr', x, y + 0.1, z, w + 0.6, 4 + m * 0.13, l + 0.6, pick2(r, ['#7d4433', '#8f5a3c', '#454b52', '#4f6f63', '#5d4a42'])]); }
+    else if (y < 40 && (b.st === 1 || b.st === 5) && q < 0.27 && m > 24) { b.tiled = true; const e = m * 0.5; p.push(['cap_round', x, y, z, e * 1.06, 5, e * 1.06, b.c], ['dome', x, y + 5, z, e, e * 0.5, e, pick2(r, ['#5f8f80', '#b08a3c', '#767d84'])], ['cone', x, y + 5 + e * 0.48, z, 1.2, 6, 1.2, '#c9b27a']); }
+    else if (mid && m > 14 && q > 0.8) { b.green = true; p.push(['part', x, y, z, w - 1.4, 0.35, l - 1.4, '#4c6a34'], ['part', x, y, z, 2.2, 0.42, l - 1.4, '#a59c8c']); for (let k = 0, n = m > 30 ? 7 : 4; k < n; k++) { const v = Math.floor(r() * 3), s = 0.34 + r() * 0.22, u = x + (r() < 0.5 ? -1 : 1) * (0.12 + 0.28 * r()) * w, e = z + (r() - 0.5) * 0.8 * l; p.push(['trunk' + v, u, y + 0.3, e, s, s, s, '#ffffff'], ['leaf' + v, u, y + 0.3, e, s, s, s, null]); } }
   }
   dress(b, r) { // real geometry on the walls: parapets, cornices, piers, balconies
     const p = b.parts = [], w = b.x1 - b.x0, l = b.z1 - b.z0, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, h = b.h, c = new THREE.Color(b.c), tone = (k) => '#' + c.clone().multiplyScalar(k).getHexString();
@@ -171,8 +203,9 @@ export class City {
     if (b.st === 5 && H > 12) piers(4.8, 0.75, 1.1, 'part', tone(1.08));
     if (b.st === 1 && H > 12 && b.sd < 0.6) piers(6.2, 0.6, 0.8, 'part', tone(1.06));
     if (b.st === 0 && b.sd < 0.45) piers(b.sd < 0.2 ? 4.6 : 9.2, 0.5, 0.22, 'metal', b.sd < 0.1 ? '#c7a66b' : '#b4babf');
-    if (b.st === 3) { const nf = Math.floor(H / 3.2), fh = H / nf; for (let f = 0; f < nf; f++) { const y = y0 + f * fh; for (const s of [-1, 1]) { if (w > 14) { p.push(['part', x, y, z + s * (l / 2 + 0.7), w * 0.82, 0.18, 1.5, '#cfcac0']); p.push(['metal', x, y + 0.18, z + s * (l / 2 + 1.42), w * 0.82, 0.95, 0.05, '#7d8a90']); } } } }
+    if (b.st === 3) { const nf = Math.floor(H / 3.2), fh = H / nf; if (b.h > 45) for (let f = 0; f < nf; f++) for (const s of [-1, 1]) { if (w > 14) p.push(['part', x, y0 + f * fh, z + s * (l / 2 + 0.6), w * 0.82, 1.1, 1.3, tone(1.12)]); } else for (let f = 0; f < nf; f++) { const y = y0 + f * fh; for (const s of [-1, 1]) { if (w > 14) { p.push(['part', x, y, z + s * (l / 2 + 0.7), w * 0.82, 0.18, 1.5, '#cfcac0']); p.push(['metal', x, y + 0.18, z + s * (l / 2 + 1.42), w * 0.82, 0.95, 0.05, '#7d8a90']); } } } }
   }
+  shorter(b) { if (b.lowly) return b.lowly; const k = (b.sd * 7919) % 1, o = { x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1, y0: 0, h: 10 + 13 * k, st: [1, 2, 6, 4][Math.floor(k * 4)], sd: b.sd, shp: 0, bl: b.bl, sub: [], short: true }; o.c = PAL[o.st][Math.floor(k * 97) % PAL[o.st].length]; this.dress(o); return (b.lowly = o); }
   roof(b, r, w, l, y, mid) { // machinery, water tanks, dishes, solar panels, helipads and big signs
     const p = b.parts, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, m = Math.min(w, l), at = (q) => [x + (r() - 0.5) * Math.max(0, w - q), z + (r() - 0.5) * Math.max(0, l - q)]; if (m < 9 || !mid) return;
     if (m > 24 && y > 45 && r() < 0.22) { p.push(['pad', x, y, z, 1, 1, 1, '#fff']); return; }
@@ -182,15 +215,15 @@ export class City {
     if (y > 16 && y < 75 && r() < 0.34) { const s = r() < 0.5 ? 1 : -1, wd = Math.min(w * 0.7, 16), zz = z + s * (l / 2 - 1.2); for (const e of [-0.4, 0, 0.4]) p.push(['metal', x + e * wd, y, zz - s * 0.4, 0.25, 3.4 + wd * 0.5, 0.25, '#3a3d41']); p.push(['ad', x, y + 3, zz, wd, wd * 0.5, 0.5, '#fff']); } // billboard on legs
   }
   crown(b, r, w, l, y) { // tops of the tallest towers
-    const p = b.parts, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, S = SHAPES[b.shp || 0], k = S?.top || 1, cp = S?.cap ? 'cap_' + S.cap : 'part', q = r(), c = new THREE.Color(b.c), tone = (v) => '#' + c.clone().multiplyScalar(v).getHexString(), W = w * k, L = l * k, gc = ['#ff2f7d', '#35b6ff', '#ffd9a0', '#7dffcf', '#b06bff', '#ffffff'][Math.floor(r() * 6)]; let top = y; if (b.shp === 6) { b.tip = y - 2; return; }
+    const p = b.parts, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, S = SHAPES[b.shp || 0], k = S?.top || 1, cp = S?.cap ? 'cap_' + S.cap : 'part', c = new THREE.Color(b.c), tone = (v) => '#' + c.clone().multiplyScalar(v).getHexString(), W = w * k, L = l * k, gc = ['#ff2f7d', '#35b6ff', '#ffd9a0', '#7dffcf', '#b06bff', '#ffffff'][Math.floor(r() * 6)]; let q = r(), top = y; if (b.shp === 10) q = 0.9; if (b.shp === 6) { b.tip = y - 2; return; }
     if (q < 0.34) { let t = y, f = 0.74; for (let i = 0; i < 3; i++) { const hh = 7 + r() * 5 - i * 1.5; p.push([cp, x, t, z, W * f, hh, L * f, tone(1 - i * 0.06)]); p.push([S?.cap === 'round' || S?.cap === 'squ' || S?.cap === 'tw' ? 'glor' : 'glo', x, t + hh, z, W * f * 0.96, 0.6, L * f * 0.96, gc]); t += hh + 0.6; f *= 0.66; } top = t + 22 + r() * 20; p.push(['cone', x, t, z, 2.6, top - t, 2.6, '#aeb4b9']); }
-    else if (q < 0.52 && (b.shp || 0) !== 2) { const hh = Math.min(W, L) * (0.7 + r() * 0.5); p.push(['pyr', x, y, z, W * 0.98, hh, L * 0.98, ['#4f8a78', '#b5903f', '#3f474d', '#7a3f30'][Math.floor(r() * 4)]]); top = y + hh + 12; p.push(['metal', x, y + hh - 1, z, 0.4, 13, 0.4, '#c9ccd0']); }
+    else if (q < 0.52 && b.shp !== 2 && b.shp !== 10 && b.shp !== 9) { const hh = Math.min(W, L) * (0.7 + r() * 0.5); p.push(['pyr', x, y, z, W * 0.98, hh, L * 0.98, ['#4f8a78', '#b5903f', '#3f474d', '#7a3f30'][Math.floor(r() * 4)]]); top = y + hh + 12; p.push(['metal', x, y + hh - 1, z, 0.4, 13, 0.4, '#c9ccd0']); }
     else if (q < 0.72) { const hh = 9 + r() * 7; if (!b.shp) for (const s of [-1, 1]) { for (let i = 0; i <= 6; i++) { p.push(['metal', x + (i / 6 - 0.5) * W, y, z + s * L / 2, 0.5, hh, 0.7, '#c4c9cd'], ['metal', x + s * W / 2, y, z + (i / 6 - 0.5) * L, 0.7, hh, 0.5, '#c4c9cd']); } p.push(['glo', x, y + hh, z + s * L / 2, W, 0.7, 0.7, gc], ['glo', x + s * W / 2, y + hh, z, 0.7, 0.7, L, gc]); } else { p.push([cp, x, y, z, W * 0.82, hh, L * 0.82, tone(0.8)]); for (let i = 0; i < 4; i++) p.push([S.cap === 'round' || S.cap === 'squ' || S.cap === 'tw' ? 'glor' : cp, x, y + 1.5 + i * hh / 4, z, W * 0.86, 0.6, L * 0.86, gc]); } top = y + hh + 2; }
-    else { if (b.shp === 2 || b.shp === 3) { p.push(['dome', x, y, z, W * 0.9, W * 0.32, L * 0.9, '#7e8c92']); top = y + W * 0.32; } for (let i = 0; i < 2; i++) { const e = 18 + r() * 24, ox = (i - 0.5) * W * 0.4; p.push(['metal', x + ox, y, z, 0.45, e, 0.45, '#c33b2e'], ['metal', x + ox, y + e * 0.55, z, 2.2, 0.3, 0.3, '#d9dcde']); top = Math.max(top, y + e); } }
+    else { if (b.shp === 2 || b.shp === 3 || b.shp === 10) { p.push(['dome', x, y, z, W * 0.9, W * 0.32, L * 0.9, '#7e8c92']); top = y + W * 0.32; } for (let i = 0; i < 2; i++) { const e = 18 + r() * 24, ox = (i - 0.5) * W * 0.4; p.push(['metal', x + ox, y, z, 0.45, e, 0.45, '#c33b2e'], ['metal', x + ox, y + e * 0.55, z, 2.2, 0.3, 0.3, '#d9dcde']); top = Math.max(top, y + e); } }
     b.tip = top;
   }
   makeSprawl(hit, solid, west) { // low districts beyond the grid, so the city fades out instead of stopping
-    const r = rng(777), L = []; for (let i = -30; i < 30; i++) for (let j = -30; j < 30; j++) { if (i >= -N && i < N && j >= -N && j < N) continue; const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz); if (d > 3000 || cx < -1650 || west && at(cx, cz) || r() < 0.12 + d / 9000) continue; for (const s of r() < 0.5 ? [[0, 62]] : [[-19, 33], [19, 33]]) { const w = s[1] * (0.7 + r() * 0.3), l = 40 + r() * 28, h = 8 + r() * 16 + (r() < 0.07 ? 30 + r() * 40 : 0), x = cx + s[0], z = cz, st = [2, 3, 1, 6, 4][Math.floor(r() * 5)], b = { x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, y0: 0, h, st, sd: r(), c: pick2(r, PAL[st]) }; if (!hit(b.x0, b.x1, b.z0, b.z1, h, 1)) { L.push(b); solid.push(b); } } } return L;
+    const r = rng(777), L = []; for (let i = -30; i < 30; i++) for (let j = -30; j < 30; j++) { if (i >= -N && i < N && j >= -N && j < N) continue; const cx = i * BLOCK + 50, cz = j * BLOCK + 50, d = Math.hypot(cx, cz); if (d > 3000 || cx < -1650 || west && at(cx, cz) || r() < 0.12 + d / 9000) continue; for (const s of r() < 0.5 ? [[0, 62]] : [[-19, 33], [19, 33]]) { const w = s[1] * (0.7 + r() * 0.3), l = 40 + r() * 28, h = 8 + r() * 16 + (r() < 0.09 ? 30 + r() * 70 : 0), x = cx + s[0], z = cz, st = [2, 3, 1, 6, 4][Math.floor(r() * 5)], b = { x0: x - w / 2, x1: x + w / 2, z0: z - l / 2, z1: z + l / 2, y0: 0, h, st, sd: r(), c: pick2(r, PAL[st]) }; if (!hit(b.x0, b.x1, b.z0, b.z1, h, 1)) { L.push(b); solid.push(b); } } } return L;
   }
   makeTraffic() { // cars that keep moving along the streets
     const r = rng(4242), list = [], per = KINDS.map(() => []);
@@ -256,13 +289,13 @@ export class City {
     }
     const hit = (x0, x1, z0, z1, h, ex = 0) => { for (let i = Math.floor((x0 - 20) / 20); i <= Math.floor((x1 + 20) / 20); i++) for (let j = Math.floor((z0 - 20) / 20); j <= Math.floor((z1 + 20) / 20); j++) { const a = grid.get(i * 10007 + j); if (a) for (const [x, y, z, m0] of a) { const m = m0 + ex; if (x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m && y < h + 7) return true; } } return false; };
     const solid = [], S = {};
-    const DET = /^(hvac|tank|pad|dish|solar|awn|es[cb])/; // small details join the distance-sorted props, everything else on a house goes with it (stock.js)
-    const put = (t, k, v) => (t[k] || (t[k] = [])).push(v), kept = [];
+    const DET = /^(hvac|tank|pad|dish|solar|awn|es[cb]|trunk|leaf)/; // small details join the distance-sorted props, everything else on a house goes with it (stock.js)
+    const put = (t, k, v) => (t[k] || (t[k] = [])).push(v), kept = [], occ2 = [];
     const fuel = [], place = (b) => {
       if (b.fuel) { const o = b.fuel; if (!hit(o.x - 17, o.x + 17, o.z - 17, o.z + 17, 7, 1)) { solid.push(...solids(o)); fuel.push(o); put(S, 'fuel' + o.b, { ...o, s: 1 }); return; } if (path) return; }
-      if (hit(b.x0, b.x1, b.z0, b.z1, b.h, 1)) return; // the parts on top go with it
+      if (hit(b.x0, b.x1, b.z0, b.z1, b.h, 1)) { if (b.bl != null && !b.short && b.h > 26) place(this.shorter(b)); return; } // the parts on top go with it; under a track up high stands a low house instead
       solid.push(b); kept.push(b);
-      b.parts?.forEach((p) => { if (DET.test(p[0])) put(S, p[0], { x: p[1], h: p[2], z: p[3], y: p[8] || 0, sv: [p[4], p[5], p[6]], c: p[7] }); }); b.sub.forEach(place);
+      b.parts?.forEach((p) => { if (DET.test(p[0])) put(S, p[0], { x: p[1], h: p[2], z: p[3], y: p[8] || 0, sv: [p[4], p[5], p[6]], c: p[7] }); }); const n = kept.length; b.sub.forEach(place); if (b.occ && kept.length - n >= 3) occ2.push(b.occ);
     };
     yield; const lm0 = this.marks.place(path, (a, b, c, d, h) => !hit(a, b, c, d, h, 3), keep?.marks); if (keep) for (const b of keep.blocks) lm0.blocks.add(b); solid.push(...lm0.solid); const tips = lm0.beacons;
     { let n = 0; for (const b of this.blds) { if (!lm0.blocks.has(b.bl)) place(b); if (++n % 150 === 0) yield; } }
@@ -283,7 +316,7 @@ export class City {
     const occ = yield* this.occlusion(kept);
     const old = { sets: this.sets }, jobs = [];
     const swap = () => {
-      lm0.put?.(); this.sets = sets; this.blocked = blocked; this.pave = pave; this.fuel = fuel; this.last = null; this.stock.set(stock); this.sight.hz.set([...kept, ...spr]); this.sight.on = false; this.trim.set(kept); for (const k in old.sets) for (const m of old.sets[k].mesh) { this.group.remove(m); m.dispose(); if (m.geometry.lent) release(m.geometry); } for (const k in sets) this.group.add(...sets[k].mesh);
+      lm0.put?.(); this.sets = sets; this.blocked = blocked; this.pave = pave; this.fuel = fuel; this.last = null; this.stock.set(stock); this.sight.hz.set([...kept, ...spr, ...occ2]); this.sight.on = false; this.trim.set(kept); for (const k in old.sets) for (const m of old.sets[k].mesh) { this.group.remove(m); m.dispose(); if (m.geometry.lent) release(m.geometry); } for (const k in sets) this.group.add(...sets[k].mesh);
       if (this.bcn) { this.group.remove(this.bcn); this.bcn.geometry.dispose(); } this.group.add(this.bcn = bcn); this.lamps(); setOcclusion(occ, 400);
     };
     jobs.push(swap);

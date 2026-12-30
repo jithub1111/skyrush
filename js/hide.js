@@ -4,7 +4,7 @@
 // was worked out for, and nothing that can be seen is ever taken away.
 const BINS = 720, SL = 36, STEP = 25, MOVE = 7, DROP = 2.5, A = Math.PI * 2 / BINS, CELL = 200;
 const RX = new Float32Array(BINS + 1), RZ = new Float32Array(BINS + 1); for (let i = 0; i <= BINS; i++) { RX[i] = Math.sin(i * A - Math.PI); RZ[i] = Math.cos(i * A - Math.PI); }
-const INNER = [1, 0.76, 0.7, 0.84, 0.62, 0.6, 1, 0.7]; // the share of its plan that a tower of each shape (skyline.js) fills for certain, over its whole height
+const INNER = [1, 0.76, 0.7, 0.84, 0.62, 0.6, 1, 0.7, 0.65, 0.41, 0.35, 0.7, 0.56]; // the share of its plan that a tower of each shape (skyline.js) fills for certain, over its whole height
 
 export class Horizon {
   constructor(far = 900) { this.far = far; this.tab = new Float32Array(BINS * SL); this.cells = new Map(); this.more = []; this.hills = null; this.x = this.y = this.z = 1e9; this.lx = this.lz = 0; this.on = false; this.skip = false; }
