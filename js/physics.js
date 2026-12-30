@@ -30,7 +30,7 @@ export class World {
       const y = this.land.height(A.x, A.z, _g, A.y), d = dir.dot(_g), t = (y - A.y) * _g.y / d;
       if (d < -0.25 && t > -0.6 && t < best) { best = t; out.t = t; out.n.copy(_g); out.s = null; found = true; }
     } else if (dir.y < -0.25) {
-      const t = A.y / -dir.y;
+      const t = (A.y - (this.land && A.y < 4 ? this.land.curb(A.x, A.z) : 0)) / -dir.y;
       if (t > -0.35 && t < best) { best = t; out.t = t; out.n.set(0, 1, 0); out.s = null; found = true; }
       for (const b of this.near(A)) {
         if (A.x < b.x0 || A.x > b.x1 || A.z < b.z0 || A.z > b.z1 || A.y < b.h - 0.5 || depth(b, A.x, b.h - 0.01, A.z, _n) < 0) continue;
@@ -46,7 +46,7 @@ export class World {
   }
   contacts(P, cb, C) {
     if (this.land?.at(P.x, P.z)) { const y = this.land.height(P.x, P.z, _g, P.y); if (P.y < y) cb(_g, (y - P.y) * _g.y, null); this.land.push(P, (x, y1, z) => _n.set(x, y1, z), cb); }
-    else if (P.y < 0) cb(UPV, -P.y, null);
+    else if (P.y < 0) { const y = this.land ? this.land.curb(P.x, P.z) : 0; if (P.y < y) cb(UPV, y - P.y, null); }
     for (const b of this.near(P)) {
       if (P.x < b.x0 || P.x > b.x1 || P.z < b.z0 || P.z > b.z1 || P.y > b.h) continue;
       const d = depth(b, P.x, P.y, P.z, _n), up = b.h - P.y; if (d < 0) continue;

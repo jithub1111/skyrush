@@ -37,10 +37,10 @@ export class Parked {
   refresh(x, z, r) { this.scan(); this.round({ x, z }, r, (c) => { const off = this.clear.some((q) => Math.hypot(c.x - q.x, c.z - q.z) < q.r); if (c.loose || off === !!c.off) return; c.off = off; const M = c.s.mat, o = c.i * 16; if (off) { c.m0 = M.slice(o, o + 12); M.fill(0, o, o + 12); } else M.set(c.m0, o); this.city.touched.add(c.key); }); }
   // every parked car within reach of a place
   round(p, r, f) { for (let i = Math.floor((p.x - r) / CELL); i <= Math.floor((p.x + r) / CELL); i++) for (let j = Math.floor((p.z - r) / CELL); j <= Math.floor((p.z + r) / CELL); j++) { const a = this.cells.get(i * 10007 + j); if (a) for (let n = a.length - 1; n >= 0; n--) f(a[n]); } }
-  body(c) { if (!c.pos) { c.pos = new V3(c.x, BASE, c.z); c.f = new V3(Math.sin(c.y), 0, Math.cos(c.y)); c.q = new Q().setFromAxisAngle(UP, c.y); c.vel = new V3(); c.w = new V3(); c.mass = MASS; } return c; }
+  body(c) { if (!c.pos) { c.pos = new V3(c.x, BASE + c.y0 + 0.05, c.z); c.f = new V3(Math.sin(c.y), 0, Math.cos(c.y)); c.q = new Q().setFromAxisAngle(UP, c.y); c.vel = new V3(); c.w = new V3(); c.mass = MASS; } return c; }
   wake(c) { this.body(c); c.rest = 0; if (c.loose) return; c.loose = true; c.t = 0; c.alarm = 0; c.x0 = c.x; c.z0 = c.z; this.loose.push(c); }
   // back to its place at the kerb
-  home(c) { c.loose = false; c.dent = null; c.pos.set(c.x0, BASE, c.z0); c.q.setFromAxisAngle(UP, c.y); c.f.set(Math.sin(c.y), 0, Math.cos(c.y)); c.vel.set(0, 0, 0); c.w.set(0, 0, 0); this.move(c); this.write(c); }
+  home(c) { c.loose = false; c.dent = null; c.pos.set(c.x0, BASE + c.y0 + 0.05, c.z0); c.q.setFromAxisAngle(UP, c.y); c.f.set(Math.sin(c.y), 0, Math.cos(c.y)); c.vel.set(0, 0, 0); c.w.set(0, 0, 0); this.move(c); this.write(c); }
   reset() { this.scan(); for (const c of this.loose) this.home(c); this.loose = []; }
   write(c) { // into the batch the city draws from
     _a.copy(c.pos).addScaledVector(_b.set(0, 1, 0).applyQuaternion(c.q), -SIT); _m.compose(_a, c.q, ONE).toArray(c.s.mat, c.i * 16); const d = c.dent, D = c.s.dent, o = c.i * 8; if (d) D.set(d, o); else D.fill(0, o, o + 8);
@@ -78,7 +78,7 @@ export class Parked {
   step(c, h, deck) {
     c.vel.y -= 9.81 * h; c.pos.addScaledVector(c.vel, h); const w = c.w.length(); if (w > 1e-4) c.q.premultiply(_q.setFromAxisAngle(_a.copy(c.w).divideScalar(w), w * h)).normalize();
     _iq.copy(c.q).invert(); if (deck) { this.onDeck(c, h, deck); return; } const hills = !!Land.at(c.pos.x, c.pos.z), L = KINDS[c.k].h - 0.12; let deep = 0, px = 0, pz = 0;
-    for (let i = 0; i < 8; i++) { _r.set(i & 1 ? EM.x : -EM.x, i & 2 ? EM.top : -EM.y, i & 4 ? L : -L).applyQuaternion(c.q); const x = c.pos.x + _r.x, y = c.pos.y + _r.y, z = c.pos.z + _r.z, g = hills ? Land.height(x, z, _g) : (_g.set(0, 1, 0), 0);
+    for (let i = 0; i < 8; i++) { _r.set(i & 1 ? EM.x : -EM.x, i & 2 ? EM.top : -EM.y, i & 4 ? L : -L).applyQuaternion(c.q); const x = c.pos.x + _r.x, y = c.pos.y + _r.y, z = c.pos.z + _r.z, g = hills ? Land.height(x, z, _g) : (_g.set(0, 1, 0), Land.curb(x, z));
       if (y < g) { deep = Math.max(deep, g - y); this.push(c, _g, i & 2 ? 0.5 : 0.75, 0.12, h); }
       if (y < 0.3 + g || c.pos.y > 1.5) for (const b of this.near(_a.set(x, y, z))) { _n.y = 0; const m = depth(b, x, y, z, _n); if (m < 0 || m > 1.6) continue; if (Math.abs(_n.x) * m > Math.abs(px)) px = _n.x * m; if (Math.abs(_n.z) * m > Math.abs(pz)) pz = _n.z * m; const J = this.push(c, _n, 0.35, 0.3, h); if (J > 3) { c.at = 0; struck(c, _n, J); } } }
     c.pos.y += deep * 0.6; c.pos.x += px; c.pos.z += pz; c.w.multiplyScalar(1 - 0.35 * h);

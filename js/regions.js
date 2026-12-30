@@ -67,6 +67,7 @@ function plots(L, i, j, zone, x) {
 const RN = { x0: 1700, x1: 7460, z0: -1700, z1: 1500 }, RS = { x0: 1700, x1: 9700, z0: -1500, z1: 1700 };
 // Goldcoast: hotels, a strip of neon, palms and a marina, on nearly level ground by the sea
 export const NORTH = {
+  villas: true,
   swirl: [[36, -5.5, 7, 0.85, 0], [29, 5.2, 5.7, -0.85, 0], [37.4, 5, 5.6, -0.55, 1], [44, -0.6, 7.4, 0.75, 0], [35, -14, 3, 0.75, 1], [39, 12, 3, 0.75, 0], [22, 5, 4.4, 0.75, 1], [22, -5, 4.4, -0.75, 1]], wind: (i, j) => i > 33 || j > -1, keep: KEEP.north, grove: () => 3,
   free: (x, z) => z > 1160 && Math.abs(x - 3281) < 22, // the way up to the bridge
   id: 'north', REGION: RN, RING: { i0: 22, i1: 44, j0: -14, j1: 12, r: 3 }, DIST: { i0: 24, i1: 42, j0: -12, j1: 10 },

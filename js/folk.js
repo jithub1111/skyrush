@@ -3,6 +3,7 @@
 // as a picture of bone positions, so a hundred people cost one draw call per kind of body.
 import * as THREE from 'three';
 import { rng } from './citymats.js';
+import * as Land from './land.js';
 const DIR = './models/folk/', PHONE = matchMedia('(pointer:coarse)').matches, B = 100, N = 16, WALL = 36.35, LANE = 37.15;
 const raw = (s, T) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new T(u.buffer); };
 const TINTS = [[1, 1, 1], [1, 1, 1], [0.82, 0.9, 1.08], [1.08, 0.95, 0.8], [0.72, 0.74, 0.78], [0.95, 1.05, 0.9], [1.1, 0.86, 0.84], [0.6, 0.66, 0.8]];
@@ -103,6 +104,6 @@ export class Folk {
     const c = this.kit.clips[act], g = c[this.kit.who[p.who].g]; p.ph += v ? dt * v / g.v / g.dur : dt / g.dur; p.ph -= Math.floor(p.ph);
     this.ball.center.set(x, 0.9, z); if (D > 150 && !this.frus.intersectsSphere(this.ball)) return; const lod = D < near * near ? 0 : 1, m = this.mesh[p.who][lod], o = m.count; if (o >= this.cap[lod]) return; m.count++; this.shown++;
     const back = act === 'sit' || act === 'drink', t = back ? (p.ph < 0.5 ? p.ph * 2 : 2 - p.ph * 2) * (c.n - 1) : p.ph * c.n, i = Math.min(c.n - 1, Math.floor(t)), n = back ? Math.min(c.n - 1, i + 1) : (i + 1) % c.n, base = p.who * this.kit.F + c.at, S = m.geometry.attributes.aS.array; S[o * 3] = base + i; S[o * 3 + 1] = base + n; S[o * 3 + 2] = t - i;
-    const A = m.instanceMatrix.array, q = o * 16, C = Math.cos(y) * p.k, E = Math.sin(y) * p.k; A.fill(0, q, q + 16); A[q] = A[q + 10] = C; A[q + 2] = -E; A[q + 8] = E; A[q + 5] = p.k; A[q + 12] = x; A[q + 13] = -0.055; A[q + 14] = z; A[q + 15] = 1; m.instanceColor.array.set(p.rgb, o * 3);
+    const A = m.instanceMatrix.array, q = o * 16, C = Math.cos(y) * p.k, E = Math.sin(y) * p.k; A.fill(0, q, q + 16); A[q] = A[q + 10] = C; A[q + 2] = -E; A[q + 8] = E; A[q + 5] = p.k; A[q + 12] = x; A[q + 13] = p.dx || p.dz || !go ? Land.height(x, z) - 0.055 : -0.055; A[q + 14] = z; A[q + 15] = 1; m.instanceColor.array.set(p.rgb, o * 3);
   }
 }
