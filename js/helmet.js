@@ -1,5 +1,5 @@
 // The view out of a motorcycle helmet: the eyes behind the bars, live instruments where each bike has its own, and the edge of the helmet round it all.
-import * as THREE from 'three';
+import * as THREE from 'three'; import { VIEW } from './mirror.js';
 const V3 = THREE.Vector3, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), F = '"Chakra Petch",sans-serif';
 // where the instruments sit (metres on the bike), which way they face, how large. on: 'fork' turns with the bars
 const DIALS = {
@@ -7,11 +7,20 @@ const DIALS = {
   nomad: { at: [0.001, 1.1245, 0.4495], n: [0, 0.50, -0.866], w: 0.156, h: 0.070, up: 0.0035, face: 'sport', led: '#ffb03a' }, dusty: { at: [0, 1.262, 0.262], n: [0, 0.76, -0.65], w: 0.104, h: 0.052, up: 0.0085, face: 'small', pitch: -0.05, on: 'fork', led: '#ffe14a' },
   sentinel: { at: [0.003, 1.0045, 0.1975], n: [0, 0.90, -0.435], w: 0.090, h: 0.090, up: 0.003, face: 'round', eye: [0.06, -0.05], pitch: -0.13 },
 };
+// the glass of the mirrors, left and right: middle, which way it faces, outline in millimetres. The models have it cast in one piece with the housing, so a pane is laid on top
+const GLASS = {
+  ronin: { L: [[[0.3165, 0.9706, 0.6573], [-0.314, 0.002, -0.949], [-121, 4, -99, -4, 6, -41, 21, -41, 37, -39, 53, -38, 66, -35, 81, -26, 116, 14, 121, 23, 111, 27, 84, 34, 69, 37, 35, 40, 18, 41, 1, 41, -11, 38]], [[-0.3241, 0.9709, 0.6551], [0.378, -0.016, -0.926], [-106, 14, -92, -5, -80, -20, -67, -31, -58, -34, -45, -37, -13, -41, 2, -41, 106, -9, 96, 0, 86, 7, 7, 41, -10, 41, -75, 33, -101, 27]]] },
+  shiden: { L: [[[0.3152, 0.9693, 0.657], [-0.304, 0.004, -0.953], [-120, 5, -108, -10, 22, -41, 54, -37, 75, -29, 88, -18, 120, 23, 111, 28, 85, 34, 54, 38, 3, 41, -9, 37]], [[-0.3213, 0.969, 0.656], [0.318, 0, -0.948], [-114, 24, -111, 15, -83, -19, -70, -29, -61, -33, -48, -37, -16, -41, -1, -39, 114, -10, 104, 10, 3, 41, -80, 36, -107, 29]]] },
+  nomad: { on: 'fork', L: [[[0.3678, 1.2695, 0.1623], [-0.344, 0.023, -0.939], [-72, -14, -70, -21, -59, -36, -46, -47, -15, -46, 37, -35, 51, -29, 59, -20, 72, 22, 69, 37, 59, 44, 42, 47, -26, 46, -46, 33, -59, 15]], [[-0.3944, 1.2767, 0.1675], [0.338, 0.024, -0.941], [-72, 22, -66, -4, -55, -25, -37, -34, 38, -47, 46, -46, 59, -36, 70, -21, 72, -14, 59, 16, 42, 38, 32, 44, 26, 46, -42, 47, -59, 45, -69, 38]]] },
+  sentinel: { on: 'fork', L: [[[0.4055, 1.2858, 0.265], [-0.157, 0.011, -0.988], [-78, -6, -75, -19, -69, -31, -64, -36, -54, -44, -42, -50, -6, -50, 28, -47, 62, -42, 70, -32, 78, 4, 77, 11, 75, 17, 72, 21, 43, 35, 16, 44, -40, 50, -52, 45, -62, 37, -76, 15]], [[-0.354, 1.3043, 0.2649], [0.156, -0.002, -0.988], [-77, 2, -72, -26, -68, -32, -64, -37, -45, -41, 19, -51, 46, -48, 62, -38, 70, -27, 74, -21, 77, -8, 77, 12, 72, 25, 52, 42, 43, 50, 36, 51, 20, 51, -41, 39, -63, 31, -72, 21, -74, 16]]] },
+};
 const box = (w, h, d, r) => { const s = new THREE.Shape(), x = w / 2, y = h / 2; s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.quadraticCurveTo(x, -y, x, -y + r); s.lineTo(x, y - r); s.quadraticCurveTo(x, y, x - r, y); s.lineTo(-x + r, y); s.quadraticCurveTo(-x, y, -x, y - r); s.lineTo(-x, -y + r); s.quadraticCurveTo(-x, -y, -x + r, -y); const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: 0.0016, bevelThickness: 0.0016, bevelSegments: 2, curveSegments: 5 }); g.translate(0, 0, -d); return g; };
 
 export class Helmet {
   constructor({ scene }) {
     this.scene = scene; this.on = false; this.look = { yaw: 0, roll: 0, v: 0, a: 0, x: 0, y: 0, t: 0 }; this.tick = 0;
+    this.pane = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uRear: { value: null }, uSeen: { value: 0 }, uHaze: { value: new V3() } }, vertexShader: 'attribute vec2 at; varying vec2 vC; void main() { vC = at; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', // at: which part of the picture out of the back shows here, see mirror.js
+      fragmentShader: `uniform sampler2D uRear; uniform float uSeen; uniform vec3 uHaze; varying vec2 vC; void main() { gl_FragColor = vec4(mix(uHaze * 0.4, texture2D(uRear, 0.5 + 0.5 * vC / vec2(${VIEW[0].toFixed(3)}, ${VIEW[1].toFixed(3)})).rgb, uSeen) * vec3(0.88, 0.92, 0.94), 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
     this.edge = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { uAsp: { value: 1 }, uOff: { value: new THREE.Vector2() }, uSky: { value: new V3() }, uSun: { value: new THREE.Vector4() } }, vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `uniform float uAsp; uniform vec2 uOff; uniform vec3 uSky; uniform vec4 uSun; varying vec2 vP;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -28,20 +37,27 @@ void main() { // the opening of a full-face helmet: flat along the brow, deeper 
 }` }));
     const m = this.edge.material; m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; this.edge.frustumCulled = false; this.edge.renderOrder = 900; this.edge.visible = false; this.edge.name = 'Helmet'; scene.add(this.edge);
   }
-  hide() { this.shine(0); if (this.bike) this.bike.eyes = false; if (this.cam) { this.cam.near = 0.3; this.cam.updateProjectionMatrix(); } this.on = false; this.edge.visible = false; if (this.dial) this.dial.visible = false; }
+  hide() { this.shine(0); if (this.bike) this.bike.eyes = false; if (this.cam) { this.cam.near = 0.3; this.cam.updateProjectionMatrix(); } this.on = false; this.edge.visible = false; if (this.dial) this.dial.visible = false; if (this.panes) this.panes.visible = false; }
   // so close to the eye, bright metal must not mirror the whole glow of the night
   shine(n) { if (this.sh === n && this.shB === this.bike && !(n && this.tick % 60 === 0)) return; this.sh = n; this.shB = this.bike; this.bike?.inn.traverse((o) => { const m = o.material; if (!m?.color || m.name === 'Paint' || !(m.metalness > 0.7 || m.name === 'Lens')) return; const c = (m.userData.c0 ||= m.color.clone()); m.color.copy(c).multiplyScalar(1 - 0.74 * n); if (m.name === 'Lens' && m.transparent) m.opacity = (m.userData.o0 ??= m.opacity) * (1 - 0.6 * n); }); }
   // hangs the instruments on a bike, once
   fit(mesh) {
-    const b = mesh.userData.bike, D = DIALS[mesh.userData.id] || null; if (this.bike === b) return; if (this.bike) this.shine(0); this.dial?.removeFromParent(); this.bike = b; this.dial = null; const id = this.id, K = DIALS[id] || D; if (!K) return; this.K = K; this.led = K.led || '#ff5a3a';
+    const b = mesh.userData.bike, D = DIALS[mesh.userData.id] || null; if (this.bike === b) return; if (this.bike) this.shine(0); this.dial?.removeFromParent(); this.glaze(mesh, b); this.bike = b; this.dial = null; const id = this.id, K = DIALS[id] || D; if (!K) return; this.K = K; this.led = K.led || '#ff5a3a';
     const round = K.face === 'round', W = K.face === 'sport' ? 640 : round ? 384 : 384, H = Math.round(W * K.h / K.w); if (!this.c || this.c.width !== W || this.c.height !== H) { this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H; this.t?.dispose(); this.t = new THREE.CanvasTexture(this.c); this.t.colorSpace = THREE.SRGBColorSpace; this.t.anisotropy = 8; this.t.generateMipmaps = false; this.t.minFilter = THREE.LinearFilter; }
     const g = (this.dial = new THREE.Group()), n = new V3(...K.n).normalize(), up = new V3(0, 1, 0).addScaledVector(n, -n.y).normalize(), rx = new V3().crossVectors(up, n), mat = new THREE.MeshBasicMaterial({ map: this.t, transparent: round }); this.mat = mat; g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rx, up, n)); g.position.set(...K.at).addScaledVector(n, K.up);
     const face = new THREE.Mesh(round ? new THREE.CircleGeometry(K.w / 2, 40) : new THREE.PlaneGeometry(K.w, K.h), mat); face.position.z = 0.0022; g.add(face);
     if (!round) { const shell = new THREE.Mesh(box(K.w + 0.007, K.h + 0.007, K.on ? 0.014 : 0.012, Math.min(K.w, K.h) * 0.24), new THREE.MeshStandardMaterial({ color: '#0c0d0f', roughness: 0.35, metalness: 0.1, name: 'DialShell' })); g.add(shell); } else { const rim = new THREE.Mesh(new THREE.TorusGeometry(K.w / 2, 0.0028, 8, 44), new THREE.MeshStandardMaterial({ color: '#dfe2e6', roughness: 0.12, metalness: 1, name: 'DialRim' })); g.add(rim); }
     g.name = 'Dial'; b.inn.add(g); if (K.on === 'fork') { const q = b.fork.quaternion.clone(); b.fork.quaternion.copy(b.f0); mesh.updateMatrixWorld(true); b.fork.attach(g); b.fork.quaternion.copy(q); }
   }
+  // hangs the glass into the mirrors
+  glaze(mesh, b) {
+    if (this.panes) { this.panes.removeFromParent(); for (const o of this.panes.children) o.geometry.dispose(); this.panes = null; } const K = GLASS[this.id]; if (!K) return; const g = (this.panes = new THREE.Group()); g.name = 'Panes';
+    K.L.forEach(([c, m, H], i) => { const n = new V3(...m).normalize(), x = new V3(1, 0, 0).addScaledVector(n, -n.x).normalize(), y = new V3().crossVectors(x, n), k = H.length / 2, w = Math.max(...H.filter((_, j) => j % 2 === 0)), p = [], at = [], ix = []; for (let j = 0; j < k; j++) { const a = H[j * 2], e = H[j * 2 + 1]; _t.set(...c).addScaledVector(x, a * 0.00096).addScaledVector(y, e * 0.00096).addScaledVector(n, 0.002); p.push(_t.x, _t.y, _t.z); at.push(a / w * 0.17 + (i ? -0.13 : 0.13), e / w * 0.17 - 0.03); if (j > 1) ix.push(0, j - 1, j); }
+      const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); q.setAttribute('at', new THREE.Float32BufferAttribute(at, 2)); q.setIndex(ix); g.add(new THREE.Mesh(q, this.pane)); });
+    b.inn.add(g); if (K.on === 'fork') { const q = b.fork.quaternion.clone(); b.fork.quaternion.copy(b.f0); mesh.updateMatrixWorld(true); b.fork.attach(g); b.fork.quaternion.copy(q); }
+  }
   frame(dt, { car, mesh, camera, env, id, info, boost, rush }) {
-    this.id = id; this.cam = camera; this.fit(mesh); this.on = true; const b = mesh.userData.bike, g = b.S.at.grip, L = this.look, k = (r) => 1 - Math.exp(-dt * r), bk = car.bk || {}, vf = car.vf || 0, tall = camera.aspect < 0.8; if (this.dial) this.dial.visible = true;
+    this.id = id; this.cam = camera; this.fit(mesh); this.on = true; const b = mesh.userData.bike, g = b.S.at.grip, L = this.look, k = (r) => 1 - Math.exp(-dt * r), bk = car.bk || {}, vf = car.vf || 0, tall = camera.aspect < 0.8; if (this.dial) this.dial.visible = true; if (this.panes) this.panes.visible = true; this.pane.uniforms.uHaze.value.fromArray(env.p.haze);
     const K = this.K || {}, ey = K.eye || [0, 0], acc = clamp((vf - L.v) / Math.max(dt, 0.004), -22, 16), sp = car.speed; L.v = vf; L.a += (acc - L.a) * k(6); L.t += dt * (3 + sp * 0.35); const gust = Math.min(1, sp / 75) ** 2, lean = bk.lean || 0;
     // the head stays upright longer than the bike, looks into the bend, dips under the brakes and is shaken by the wind
     L.yaw += (clamp(lean * 0.34 + car.steer * 0.10, -0.42, 0.42) - L.yaw) * k(5); mesh.updateMatrixWorld(true); const M = b.inn.matrixWorld, low = 0.05 * Math.min(1, sp / 60) + (boost ? 0.02 : 0);

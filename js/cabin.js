@@ -3,7 +3,7 @@
 // from six sides (sun ahead left, ahead right, sky, sun behind left, behind right, the lamps inside), worked out beforehand: for the big
 // surfaces ('big') as two pictures, for small parts at each point. So the
 // light in the cabin follows the sun, the street lamps and the time of day without a single real light.
-import * as THREE from 'three'; import { picture } from './body.js'; import { loadRider, riderParts } from './rider.js';
+import * as THREE from 'three'; import { picture } from './body.js'; import { loadRider, riderParts } from './rider.js'; import { VIEW } from './mirror.js';
 
 const EYE = 0.36, W0 = [EYE, -0.305, 0.5], TILT = 0.42, COLS = 28, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), V3 = THREE.Vector3;
 // which interior a car has, and its colours. hide = the leather one sees, base = the dark leather round it. trim 'car' = the paint of the car. kind: 0 lacquer, 1 wood, 2 carbon, 3 brushed metal
@@ -31,7 +31,7 @@ attribute vec2 lm, me; varying vec2 vL, vM;
 #else
 attribute vec3 la, lb; varying vec3 vA, vB;
 #endif
- uniform vec4 uM[${COLS}]; uniform vec4 uK[${COLS}]; uniform vec3 uEye; uniform mat4 uCar;
+ uniform vec4 uM[${COLS}]; uniform vec4 uK[${COLS}]; uniform vec3 uEye, uHang; uniform mat4 uCar;
 varying vec3 vP, vN, vV; flat varying vec4 fC; flat varying vec4 fK;
 void main() {
   vP = position; int i = int(mid + 0.5); fC = uM[i]; fK = uK[i]; vec4 c = uCar * vec4(position, 1.0); vV = c.xyz - uEye; vN = mat3(uCar) * normal;
@@ -41,10 +41,11 @@ void main() {
   vA = la * la; vB = lb * lb * vec3(1.0, 1.0, 4.0);
 #endif
  
-  vec4 m = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * m; float d = -m.z; gl_Position.z = -d + 0.02 * (d - 0.035); // the cabin has the nearest slice of the depth to itself: no wall or rail outside ever reaches in
+  vec3 at = position; if (fK.w > 0.5 && abs(at.x) < 0.115 && at.y > uHang.y && at.z > uHang.z) at.x += uHang.x; // the middle mirror moves over where the picture is too narrow for it
+  vec4 m = modelViewMatrix * vec4(at, 1.0); gl_Position = projectionMatrix * m; float d = -m.z; gl_Position.z = -d + 0.02 * (d - 0.035); // the cabin has the nearest slice of the depth to itself: no wall or rail outside ever reaches in
 }`;
 const FRAG = `
-uniform vec3 uSky, uHaze, uSunC, uLed, uLedC, uLampC; uniform vec4 uSun, uLamp; uniform float uFlash, uOut; uniform sampler2D uGrain; uniform vec3 uDir, uSeam;
+uniform vec3 uSky, uHaze, uSunC, uLed, uLedC, uLampC; uniform vec4 uSun, uLamp; uniform float uFlash, uOut; uniform sampler2D uGrain; uniform vec3 uDir, uSeam; uniform sampler2D uRear; uniform vec4 uGlassA, uGlassB; uniform float uSeen;
 #ifdef BIG
 uniform sampler2D uLa, uLb; varying vec2 vL, vM;
 #else
@@ -78,9 +79,8 @@ void main() {
   { float al = max(ro * ro, 0.02), nh = max(dot(n, normalize(uDir - v)), 0.0), dd = nh * nh * (al * al - 1.0) + 1.0; spec += uSunC * min(al * al / (dd * dd) * 0.25, 6.0) * (me > 0.5 ? 0.5 : 0.05) * smoothstep(0.05, 0.5, sf) * (kind > 1.5 && kind < 2.5 ? 0.0 : 1.0); } // the sun itself, on leather and metal
   if (me < 0.5) spec += uSky * A.b * pow(1.0 - abs(dot(n, v)), 3.0) * 0.05 * smoothstep(-0.2, 0.6, r.y); // leather goes pale at a flat angle
   vec3 o = me > 0.5 ? col * det * (spec + lit * (0.10 + ro * 0.4)) : col * det * lit + spec * (kind > 9.5 && kind < 11.5 ? det : 1.0);
-  if (kind > 4.5 && kind < 5.5) { float z = max(-r.z, 0.02), ax = r.x / z, ay = r.y / z + (uOut < 0.9 ? -0.13 : 0.12), c = ax * 9.0, i = floor(c), h = 0.03 + 0.15 * fract(sin(i * 91.7) * 437.5) * fract(sin(i * 17.3) * 91.3), sk = smoothstep(h - 0.006, h + 0.006, ay), win = fract(sin(dot(floor(vec2(ax * 90.0, ay * 110.0)), vec2(12.9, 78.2))) * 4375.5); // the road and the town behind, in rough strokes
-    vec3 town = uHaze * (0.30 + 0.25 * fract(i * 0.37)) + uLampC * 0.10 * step(0.82, win), road = uHaze * 0.26 + uLampC * 0.02 + uHaze * 0.5 * smoothstep(0.012, 0.004, abs(abs(ax) - 0.55 * -ay)) * smoothstep(-0.02, -0.05, ay); o = ay > 0.0 ? mix(town, uHaze * (1.0 + 0.4 * ay), sk) : road;
-    if (uOut < 0.3) o *= mix(0.10, 1.0, smoothstep(0.62, 0.56, abs(ax)) * smoothstep(-0.17, -0.14, ay) * smoothstep(0.17, 0.14, ay)); o *= 0.9; }
+  if (kind > 4.5 && kind < 5.5) { vec2 a = r.xy / max(-r.z, 0.02), c; if (uOut < 0.9) { a -= uGlassA.xy; a.y -= a.x * uGlassA.z; c = a * 1.35 + vec2(0.0, -0.035); } else c = vP.x > 0.0 ? (a - uGlassB.xy) * 1.6 + vec2(0.12, -0.04) : (a - uGlassB.zw) * 1.6 + vec2(-0.12, -0.04); // what is really behind (mirror.js): the middle mirror looks straight back, those outside a little to their side
+    o = mix(uHaze * 0.4, texture2D(uRear, 0.5 + 0.5 * c / vec2(${VIEW[0].toFixed(3)}, ${VIEW[1].toFixed(3)})).rgb, uSeen) * vec3(0.88, 0.92, 0.94); }
   if (kind > 5.5 && kind < 6.5) o = uLed * 1.35 + spec; if (kind > 6.5 && kind < 7.5) o += col * 0.10; if (kind > 7.5) o = col * lit * 0.34 + around(r, 0.05) * (0.05 + 0.6 * fr);
   gl_FragColor = vec4(o, 1.0);
   #include <tonemapping_fragment>
@@ -132,10 +132,10 @@ export class Cabin {
     this.load(id).then((d) => { if (this.key !== key) return; this.build(d, LK, paint); this.ready = true; this.redraw?.(); }).catch(() => { if (this.key === key) this.key = ''; }); return false;
   }
   build(d, K, paint) {
-    if (!this.u) { this.u = { uGrain: { value: grain() }, uSky: { value: new V3() }, uHaze: { value: new V3() }, uSunC: { value: new V3() }, uSun: { value: new THREE.Vector4() }, uLamp: { value: new THREE.Vector4() }, uLampC: { value: new V3() }, uLed: { value: lin('#fff') }, uLedC: { value: new V3() }, uFlash: { value: 0 }, uOut: { value: 0 }, uEye: { value: new V3() }, uDir: { value: new V3(0, 1, 0) }, uSeam: { value: new THREE.Color() }, uLa: { value: null }, uLb: { value: null }, uM: { value: [] }, uK: { value: [] } };
+    if (!this.u) { this.u = { uGrain: { value: grain() }, uSky: { value: new V3() }, uHaze: { value: new V3() }, uSunC: { value: new V3() }, uSun: { value: new THREE.Vector4() }, uLamp: { value: new THREE.Vector4() }, uLampC: { value: new V3() }, uLed: { value: lin('#fff') }, uLedC: { value: new V3() }, uRear: { value: null }, uSeen: { value: 0 }, uGlassA: { value: new THREE.Vector4() }, uGlassB: { value: new THREE.Vector4() }, uHang: { value: new V3() }, uFlash: { value: 0 }, uOut: { value: 0 }, uEye: { value: new V3() }, uDir: { value: new V3(0, 1, 0) }, uSeam: { value: new THREE.Color() }, uLa: { value: null }, uLb: { value: null }, uM: { value: [] }, uK: { value: [] } };
       this.dash = this.screen(512, 192); this.nav = this.screen(512, 296); }
     this.K = K; this.d = d; const u = this.u, own = K.trim === 'car' ? paint : K.trim, spec = { ...FIX, pad: [K.pad, 0.64, 0], base: [K.base, 0.56, 0], hide: [K.hide, 0.46, 0], quilt: [K.hide, 0.46, 0], perf: [K.hide, 0.52, 0], knit: [K.knit, 1, 0], suede: [K.suede, 0.98, 0], seam: [K.seam, 0.8, 0], trim: [own, K.kind === 3 ? 0.36 : 0.14, K.kind === 3 ? 1 : 0], paint: [paint, 0.1, 0], led: [K.led || '#ff5a3a', 0.4, 0] }; this.led = lin(K.led || (K.seam === '#c02018' ? '#ff3a24' : K.seam));
-    u.uM.value = Array.from({ length: COLS }, (_, i) => { const s = spec[d.mats[i]] || FIX.plastic, c = lin(s[0]); if (d.mats[i] === 'trim' && K.trim === 'car') c.multiplyScalar(0.7); return new THREE.Vector4(c.r, c.g, c.b, 1); }); u.uK.value = Array.from({ length: COLS }, (_, i) => { const n = d.mats[i], s = spec[n] || FIX.plastic; return new THREE.Vector4(s[1], s[2], n === 'trim' ? [0, 4, 3, 12][K.kind] : KIND[n] || 0, 0); });
+    u.uM.value = Array.from({ length: COLS }, (_, i) => { const s = spec[d.mats[i]] || FIX.plastic, c = lin(s[0]); if (d.mats[i] === 'trim' && K.trim === 'car') c.multiplyScalar(0.7); return new THREE.Vector4(c.r, c.g, c.b, 1); }); u.uK.value = Array.from({ length: COLS }, (_, i) => { const n = d.mats[i], s = spec[n] || FIX.plastic; return new THREE.Vector4(s[1], s[2], n === 'trim' ? [0, 4, 3, 12][K.kind] : KIND[n] || 0, n === 'gloss' || n === 'button' || n === 'mirror' ? 1 : 0); }); this.set(d);
     u.uSeam.value.set(K.seam); u.uLa.value = d.la; u.uLb.value = d.lb; this.open = !d.roof; this.g.clear(); this.parts = {};
     for (const n of ['cabin', 'big', 'wheel', 'out']) { const m = new THREE.ShaderMaterial({ defines: n === 'big' ? { BIG: 1 } : {}, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, uniforms: { ...u, uCar: { value: new THREE.Matrix4() }, uOut: { value: n === 'out' ? 1 : this.open ? 0.35 : 0 } } }), o = new THREE.Mesh(d.nodes[n], m); o.frustumCulled = false; o.renderOrder = -60; o.name = 'Cabin'; this.parts[n] = o; if (n !== 'wheel') this.g.add(o); }
     this.col = new THREE.Group(); this.col.position.fromArray(W0); this.col.rotation.x = TILT; this.col.add(this.parts.wheel); this.g.add(this.col);
@@ -144,6 +144,11 @@ export class Cabin {
     const sg = (g, to) => { const o = new THREE.Mesh(g, ink); o.frustumCulled = false; o.renderOrder = -58; o.name = 'Cabin'; to.add(o); }; sg(d.marks, this.g); sg(d.wmarks, this.parts.wheel); this.glass(d); this.arms ||= new Arms(this.u); this.arms.dress(K.sleeve, K.stripe); this.arms.root.name = 'Cabin'; this.g.add(this.arms.root);
     const put = (S, x, y, z, w, h, t) => { const m = S.mesh; m.position.set(x, y, z); m.scale.set(w, h, 1); m.rotation.set(t, Math.PI, 0); this.g.add(m); };
     put(this.dash, EYE, -0.2615, 0.7035, 0.252, 0.0945, 0.12); this.nav.mesh.visible = d.screen; if (d.screen) put(this.nav, 0, -0.2905, 0.6783, 0.247, 0.143, 0.3);
+  }
+  // how the mirrors are set: the direction each one shows in its middle when seen from the driver's eyes, and where the middle one hangs
+  set(d) {
+    const at = d.mats.indexOf('mirror'), v = new V3(), n = new V3(), look = (g, side) => { const P = g.attributes.position, N = g.attributes.normal, M = g.attributes.mid, b = [9, -9, 9, -9], lo = [9, 9], S = [0, 0, 0, 0, 0]; for (let i = 0; i < P.count; i++) { if (M.getX(i) !== at || side * P.getX(i) < 0) continue; v.fromBufferAttribute(P, i); lo[0] = Math.min(lo[0], v.y); lo[1] = Math.min(lo[1], v.z); v.x -= EYE; v.reflect(n.fromBufferAttribute(N, i).normalize()); const x = v.x / -v.z, y = v.y / -v.z; [1, x, y, x * x, x * y].forEach((q, j) => { S[j] += q; }); b[0] = Math.min(b[0], x); b[1] = Math.max(b[1], x); b[2] = Math.min(b[2], y); b[3] = Math.max(b[3], y); } return [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, lo[0] - 0.012, lo[1] - 0.004, (S[0] * S[4] - S[1] * S[2]) / (S[0] * S[3] - S[1] * S[1])]; };
+    const m = look(d.nodes.cabin, 0), l = look(d.nodes.out, 1), r = look(d.nodes.out, -1), u = this.u; u.uGlassA.value.set(m[0], m[1], m[4], 0); /* z: how much the horizon would lean in it, taken out again */ u.uGlassB.value.set(l[0], l[1], r[0], r[1]); u.uHang.value.set(0, m[2], m[3]); this.hang = 0.105 + EYE; this.deep = m[3] + 0.03;
   }
   // the windscreen: a shaded strip along the top, and dust that lights up against the sun
   glass(d) {
@@ -165,6 +170,7 @@ export class Cabin {
     _e.set(EYE + hx, hy, hz + (tall ? -0.04 : 0)); this.u.uEye.value.copy(_e); camera.position.copy(_e).applyQuaternion(q).add(this.g.position); camera.up.set(Math.sin(S.roll), Math.cos(S.roll), 0).applyQuaternion(q);
     const pitch = (tall ? -0.25 : -0.125) - S.az * 0.0012, y = S.yaw * (tall ? 0.8 : 1) - (tall ? 0 : 0.03); camera.lookAt(_a.set(_e.x + Math.sin(y) * c(pitch) * 9, _e.y + Math.sin(pitch) * 9, _e.z + c(y) * c(pitch) * 9).applyQuaternion(q).add(this.g.position));
     camera.near = 0.3; const fov = (tall ? 84 : 66) + Math.min(7, car.speed * 0.08) + (rush || 0) * 6 + (boost ? 3 : 0); camera.fov += (fov - camera.fov) * k(4); if (Math.abs(camera.fov - fov) > 25) camera.fov = fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    this.u.uHang.value.x = clamp(this.hang - this.deep * clamp(0.6 + (camera.aspect - 1.5) * 0.5, 0.6, 0.84) * Math.tan((tall ? 42 : 33) * Math.PI / 180) * camera.aspect, 0, 0.31);
     // the wheel follows the front wheels, and turns against the slide as a driver would
     const want = -clamp(car.steer * 1.55 + slide * 2.1, -2.6, 2.6); this.turn += (want - this.turn) * k(14); this.parts.wheel.rotation.z = this.turn; this.arms.pose(this.turn, S, this.K, dt); this.g.updateMatrixWorld(true);
     this.parts.wheel.material.uniforms.uCar.value.multiplyMatrices(this.col.matrix, this.parts.wheel.matrix);
