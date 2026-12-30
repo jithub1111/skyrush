@@ -173,13 +173,13 @@ export class House {
   hole(name, x0, x1, y0, y1, z0, z1) { // takes the painted doors of the lift away, the real ones come from the cabin
     this.group.traverse((o) => { if (!o.isMesh || (o.userData.name || o.name) !== name) return; const g = o.geometry, P = g.attributes.position, I = g.index, l = []; for (let i = 0; i < I.count; i += 3) { let n = 0; for (let k = 0; k < 3; k++) { const v = I.getX(i + k), x = P.getX(v), y = P.getY(v), z = P.getZ(v); if (x > x0 && x < x1 && y > y0 && y < y1 && z > z0 && z < z1) n++; } if (n < 3) l.push(I.getX(i), I.getX(i + 1), I.getX(i + 2)); } g.setIndex(l); });
   }
-  clear(names, box) { this.group.traverse((o) => { if (o.isMesh && names.includes(o.userData.name || o.name)) o.geometry = without(o.geometry, [box]); }); }
+  carve(names, box) { this.group.traverse((o) => { if (o.isMesh && names.includes(o.userData.name || o.name)) o.geometry = without(o.geometry, [box]); }); }
   openings(names) { // the walls the cabin passes through, once whole and once with an opening; the opening is only there during a ride
     const boxes = STOPS.slice(0, 2).map((S, i) => { const y = i ? UP : 0, a = i ? [S.x - 0.1, y - 0.1, S.z - 0.84] : [S.x - 0.84, y - 0.1, S.z - 1.8], b = i ? [S.x + 1.8, y + 2.5, S.z + 0.84] : [S.x + 0.84, y + 2.5, S.z + 0.1]; return [a, b]; });
     this.group.traverse((o) => { if (!o.isMesh || !names.includes(o.userData.name || o.name)) return; const cut = without(o.geometry, boxes); (this.cuts ||= []).push([o, o.geometry, cut]); });
   }
   build(hall, out, lift) {
-    this.raise('hall', hall); this.raise('out', out); this.raise('lift', lift); this.hole('room|brass', 12.15, 13.85, -0.1, 2.58, -10.6, -10.5); this.clear(['outB|stucco', 'outF|stucco'], [[-17.2, -2, -11], [-16.9, 5, 11.2]]); /* the old outer wall, now inside */ this.openings(['outB|wallA', 'outB|stucco', 'outB|paver', 'outF|stucco']);
+    this.raise('hall', hall); this.raise('out', out); this.raise('lift', lift); this.hole('room|brass', 12.15, 13.85, -0.1, 2.58, -10.6, -10.5); this.carve(['outB|stucco', 'outF|stucco'], [[-17.2, -2, -11], [-16.9, 5, 11.2]]); /* the old outer wall, now inside */ this.openings(['outB|wallA', 'outB|stucco', 'outB|paver', 'outF|stucco']);
     this.slides(); this.gates();
     let t = 0; this.view = new View(() => { clearTimeout(t); t = setTimeout(() => (this.stale = 1), 300); }); this.dome = this.view.group; this.group.add(this.dome); this.flames(this.plan.marks.fire, 'outB');
   }

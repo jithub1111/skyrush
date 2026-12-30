@@ -389,7 +389,7 @@ function go(where) {
   chase.stop(); if (where !== 'mp') setDuty(null); if (where === 'garage') endLoan(); if (where !== 'garage') $('gNext').style.display = 'none'; else audio?.setCar(carSpec.id);
   clearBots(); traffic.stop(); police.stop(); guide.o.visible = false; west(false); if (where === 'mp') { mode = 'menu'; show('mp'); menuTrack(); net.connect(); renderMp(); }
   $('gLobby').style.display = net.code && where === 'garage' ? '' : 'none'; if (where === 'garage') { const n = net.code ? net.mates().length - 1 : 0; $('gFree').querySelector('small').textContent = n > 0 ? `With ${n === 1 ? 'your friend' : 'your ' + n + ' friends'} from the lobby` : 'Drive this car around the city'; } if (where === 'career' || where === 'tracks') profile.lastPick = where;
-  crew.stop(); drifts.close(); clips.stop(); if (roam.on) { roam.close(); curTrack = null; } if (where !== 'garage') { pendingTrack = null; }
+  crew.stop(); drifts.close(); clips.stop(); if (roam.on) { roam.close(); curTrack = null; } $('gGoOn').style.display = 'none'; if (where !== 'garage') { pendingTrack = null; }
   if (where === 'career') { mode = 'menu'; show('career'); careerPage(); }
   if (where === 'menu') { mode = 'menu'; show('menu'); $('mWallet').innerHTML = badge(career); { const e = career.next(); $('mNext').textContent = e ? `Next: ${e.name}` : 'Every medal won'; const l = place.left; $('mGoOn').style.display = l ? '' : 'none'; if (l) $('mGoOn').querySelector('small').textContent = l.name; } ghostMesh.visible = false; menuTrack(); }
   if (where === 'tracks') { mode = 'menu'; show('tracks'); renderTrackList(); }
@@ -851,7 +851,7 @@ const place = (app.place = new Place({ get mode() { return mode; }, get race() {
     const man = goWalk(); if (v.lv) { await (v.lv > 1 ? showroom.prepareTop() : showroom.prepareUp()); floor(v.lv); } walk.move(v.x, v.z, v.yaw); walk.lookY = v.lookY; walk.lookP = v.lookP; showroom.keep = v.keep; await Promise.race([man, new Promise((r) => setTimeout(r, 12000))]);
     if (v.glass && walk.man) { walk.drink.hold(walk.man); walk.drink.level(v.glass); } if (v.seat) { const s = walk.seats().find((q) => Math.hypot(q[0] - v.seat[0], q[2] - v.seat[2]) < 0.05); if (s) walk.sit(s); } for (let i = 0; i < (v.seat ? 90 : 3); i++) walk.frame(0.05); showroom.update(0.05, camera); syncCarMesh(carMesh, car);
   } }));
-$('mGoOn').onclick = () => { initAudio(); fillScreen(WEB && profile.full !== false); $('mGoOn').style.display = 'none'; place.resume(); };
+$('gGoOn').onclick = $('mGoOn').onclick = () => { initAudio(); fillScreen(WEB && profile.full !== false); $('mGoOn').style.display = 'none'; place.resume(); };
 $('pzResume').onclick = () => pause(false);
 const again = () => startRace(race.track, race.opts.run ? { ...race.opts, run: 0, score: 0 } : race.opts); // a duel starts over with its first run
 $('pzRestart').onclick = again;
@@ -1427,14 +1427,19 @@ loadTrack(PRESETS[2]);
 camera.position.set(0, 120, -500);
 { // everything the first picture needs is prepared while the bar moves: the sky, the car and all programs of the graphics chip, side by side
   const rest = (ms) => new Promise((r) => setTimeout(r, ms)), paint = () => new Promise((r) => { const t = setTimeout(r, 400); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); });
+  // the game opens on the garage, so the house is fetched right away; an invite goes to the lobby and lets it come later
+  const home1 = !globalThis.__toMp && !/^#race-/.test(location.hash); if (home1) openHouse();
   loaded(0.6, 'Lighting the streets'); await Promise.all([Promise.race([new Promise((r) => (env.lit ? r() : (env.onLit = r))), rest(4000)]), ready && Promise.race([ready, rest(9000)])]); if (modelReady(carSpec) && carMesh.userData.lite) rebuildCar();
   go('menu'); mpHash(); if (globalThis.__toMp) go('mp'); resize(); await place.back(); loaded(0.75, 'Warming up'); await paint();
   const done = ahead({ traverse: (f) => scene.traverseVisible(f), traverseVisible() { } }); loaded(0.9); await Promise.race([done, rest(8000)]);
-  loaded(1); await paint(); { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); m.castShadow = true; m.frustumCulled = false; m.position.y = -60; scene.add(m); frame(performance.now()); scene.remove(m); m.geometry.dispose(); m.material.dispose(); } /* with it the program for the shadows of things with two sides, the cars and houses */ up = true; // the first picture is drawn behind the curtain
+  loaded(1); await paint(); { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); m.castShadow = true; m.frustumCulled = false; m.position.y = -60; scene.add(m); frame(performance.now()); scene.remove(m); m.geometry.dispose(); m.material.dispose(); } /* with it the program for the shadows of things with two sides, the cars and houses */ // the first picture, the city, is drawn behind the curtain
+  const atMenu = () => home1 && !net.code && mode === 'menu' && $('menu').classList.contains('on');
+  if (atMenu()) { loaded(1, 'Opening your garage'); if (!showroom.ready) await Promise.race([showroom.prepare().catch(() => {}), rest(12000)]); if (atMenu()) { go('garage'); const l = place.left; $('gGoOn').style.display = l ? '' : 'none'; if (l) $('gGoOn').querySelector('small').textContent = l.name; await paint(); await paint(); } } // a house that is slow or missing: the car waits in the city, with the same menu
+  up = true;
   requestAnimationFrame(() => { $('loading').remove(); rhythm.start(); });
 }
-// Everything else comes one after the other, once the menu is there: first the full model of the chosen car, then the garage, then the other cars.
-setTimeout(() => { ensureModel(carSpec); Promise.resolve(loadCarModel(carSpec)).catch(() => {}).then(() => ahead(scene)).then(() => { openHouse(); return CARS.reduce((p, c) => p.then(() => loadLite(c)).catch(() => {}), new Promise((r) => setTimeout(r, 1200))); }).then(() => { void sketchCity(); return readyRivals(); }); }, 300);
+// Everything else comes one after the other, once the garage is there: first the full model of the chosen car, then the other cars.
+setTimeout(() => { ensureModel(carSpec); Promise.resolve(loadCarModel(carSpec)).catch(() => {}).then(() => ahead(scene)).then(() => { if (!showroom.ready && !showroom.job) openHouse(); return CARS.reduce((p, c) => p.then(() => loadLite(c)).catch(() => {}), new Promise((r) => setTimeout(r, 1200))); }).then(() => { void sketchCity(); return readyRivals(); }); }, 300);
 director.bindPhoto(canvas, () => mode === 'photo');
 // the light cars of the rivals, dressed once in the quiet of the menu, so a race starts without a pause
 async function readyRivals() { for (const c of CARS) { if (!liteReady(c) || modelReady(c)) continue; await calm(); await Bot.prepare(buildCarMesh(c, { ...DEFAULT_CUSTOM })).catch(() => {}); await new Promise((r) => setTimeout(r, 120)); } }
