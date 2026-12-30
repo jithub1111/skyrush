@@ -1,3 +1,4 @@
+import { Fuel, BRANDS } from './fuel.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -160,7 +161,7 @@ function sharpen() { // before a race: a little sharper again when the last one 
   if (ftT > 2500 && ftAvg < rhythm.ms + 1.3 && resScale < 1) { const top = Math.min(1, (profile.resTop || 1)); if (resScale < top) { resScale = Math.min(top, resScale + 0.08); sized = false; } else profile.resTop = Math.min(1, top + 0.02); profile.res = resScale; saveProfile(); } ftT = 0; ftAvg = rhythm.ms;
 }
 
-const city = new City(scene); const folk = new Folk(scene, city);
+const city = new City(scene); const fuel = new Fuel(city); const folk = new Folk(scene, city);
 city.baking = () => env.far.shadow.needsUpdate;
 const world = new World(), show3d = new Show(scene), rings = new Rings(scene);
 trackMaterials();
@@ -683,7 +684,7 @@ function turfCard(e) { // the gang waits at the start
 function rent() { if (!owned('glasswater')) return; const d = Math.floor(Date.now() / 864e5); if (profile.rent === d) return; profile.rent = d; saveProfile(); career.spend(-1000); flash('+1,000 credits', 2, 'Glasswater, today'); }
 const rewindsFull = () => (owned('palmera') ? 4 : 3);
 kerb.near = (p) => world.near(p);
-const roam = (app.roam = new Roam({ car, city, west, landAt: (x, z) => outland.ready(x, z), scene, store, mount, flash: (...a) => flash(...a), get path() { return path; }, get race() { return race; }, goal: () => (crew.on && !crew.alone && crew.at ? crew.goal : null), skills, goHome, duel: { turf, open: (e) => turf.open(e) && !race?.crew, ask: turfCard, go: turfRace }, get life() { return life; }, offer: saleCard, owned, homeId, estates, onRun, snap() { snapCam = true; acc = 0; wheel.set(0); }, place(i, v, back = 0) { placeAt(i, v); if (back) car.pos.addScaledVector(path.samples[i].T, -back); race.idx = i; car.lastSample = path.samples[i]; acc = 0; }, shadows() { env.far.shadow.needsUpdate = true; probes.reset(); },
+const roam = (app.roam = new Roam({ car, city, fuel, west, landAt: (x, z) => outland.ready(x, z), scene, store, mount, flash: (...a) => flash(...a), get path() { return path; }, get race() { return race; }, goal: () => (crew.on && !crew.alone && crew.at ? crew.goal : null), skills, goHome, duel: { turf, open: (e) => turf.open(e) && !race?.crew, ask: turfCard, go: turfRace }, get life() { return life; }, offer: saleCard, owned, homeId, estates, onRun, snap() { snapCam = true; acc = 0; wheel.set(0); }, place(i, v, back = 0) { placeAt(i, v); if (back) car.pos.addScaledVector(path.samples[i].T, -back); race.idx = i; car.lastSample = path.samples[i]; acc = 0; }, shadows() { env.far.shadow.needsUpdate = true; probes.reset(); },
   onFinish({ id, t, m, isBest, old, next }) {
     skills.bank(); const pay = career.award({ ev: null, medal: m, skill: skills.s.total, clean: race.hits === 0, downs: 0, beaten: 0, roam: true }), F = $('fin'); skills.reset(); profile.roamed = roam.dest === next.id ? TOUR[(TOUR.indexOf(next.id) + TOUR.length - 1) % TOUR.length] : profile.roamed; saveProfile(); if (env.p.night > 0.2 && m) show3d.celebrate(car.pos, car.fw(_v), 8); if (audio && profile.sound) audio.music.sting(m > 0); buzz(120);
     const vs = crew.on ? crew.done(id, t) : ''; F.style.setProperty('--m', ['#dfe6f5', '#d08a55', '#cfd6e2', '#ffc53d'][m]); F.innerHTML = `<b>${['Finished', 'Bronze', 'Silver', 'Gold'][m]} <i>${fmt(t)}</i></b><span>${isBest && old ? 'New best time. ' : ''}+${pay.total.toLocaleString('en')} credits</span>${vs ? `<span>${esc(vs)}</span>` : ''}<span>Next: ${esc(next.name)}</span>`; F.classList.add('on'); clearTimeout(F._t); F._t = setTimeout(() => F.classList.remove('on'), 5200);
@@ -921,6 +922,7 @@ function raceStep(dt, inp) {
   if (car.hit && car.hit.v > 5 && !(race.hitT > race.t)) { race.hits++; race.hitT = race.t + 0.5; }
   if (race.mp && race.t > 420) { finish(race.chase ? '' : 'Out of time'); return; }
   if (!race.test) events.step(race, X, dt); if (race.done) return;
+  if (!stroll.on && fuel.visit(car, city.westOn)) { car.harm = null; car.rub = null; cue([523, 659, 784, 1047], 0.22, 0.12, 0.07); buzz(30, 0.5); pop('Car repaired', BRANDS[fuel.was.b].name + ' gas station'); } // battered into a gas station, new out of it
   if (duty) { beat(dt, inp); return; }
   if (race.roam) { life.quiet = stroll.on; life.step(dt); if (race.live) { drifts.step(dt, true); roam.work(dt); } else { roam.step(dt, inp); if (mode === 'race') drifts.step(dt, race.live || !!life.duel); return; } }
   rewind.record(dt, W);
@@ -1333,7 +1335,7 @@ setTimeout(() => { ensureModel(carSpec); Promise.resolve(loadCarModel(carSpec)).
 director.bindPhoto(canvas, () => mode === 'photo');
 // the light cars of the rivals, dressed once in the quiet of the menu, so a race starts without a pause
 async function readyRivals() { for (const c of CARS) { if (!liteReady(c) || modelReady(c)) continue; await Bot.prepare(buildCarMesh(c, { ...DEFAULT_CUSTOM })).catch(() => {}); await new Promise((r) => setTimeout(r, 120)); } }
-window.__app = app; app.car = car; app.lvl = () => [carMesh, ...bots.map((b) => b.mesh)].map((m) => (m.userData.lite ? 'lite' : m.userData.level + ':' + m.position.distanceTo(camera.position).toFixed(1) + 'x' + grain().toFixed(2))); app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
+window.__app = app; app.fuel = fuel; app.fuelAll = () => fuel.all(true).slice(city.fuel.length); app.car = car; app.lvl = () => [carMesh, ...bots.map((b) => b.mesh)].map((m) => (m.userData.lite ? 'lite' : m.userData.level + ':' + m.position.distanceTo(camera.position).toFixed(1) + 'x' + grain().toFixed(2))); app.env = env; app.setTime = (t) => { profile.time = t; saveProfile(); env.set(t); probes.reset(); };
 // test hooks (used by the screenshot script)
 Object.defineProperty(app, 'carMesh', { get: () => carMesh }); app.presets = PRESETS; app.composer = composer; app.gcam = gcam; app.showroom = showroom; app.walk = walk; app.leave = leave; app.goWalk = goWalk; app.lift = lift; app.floor = floor; app.bring = bring; app.leaveHome = leaveHome; Object.assign(app, { chase, setDuty, net, mpStart, mpJoin, mpCfg, storm, career, allEvents, traffic, police, skills, rewind, guide, events, X, pickEvent, startRewind, autopilot, getRace: () => race, getBots: () => bots, keys, audio: () => audio, getMode: () => mode });
 renderer.info.autoReset = false; app.stats = () => { const i = renderer.info; i.reset(); if (mode === 'garage') { stillLife(); return [i.render.calls, i.render.triangles]; } composer.render(0); return [i.render.calls, i.render.triangles]; };
