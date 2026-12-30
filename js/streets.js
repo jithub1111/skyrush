@@ -52,8 +52,14 @@ const FS = `uniform float t, at, k; uniform vec3 col; varying vec2 v; varying fl
 export class Line { // the blue line on the road
   constructor(scene) { this.max = 2400; const g = (this.g = new THREE.BufferGeometry()); this.p = new Float32Array(this.max * 6); this.a = new Float32Array(this.max * 4); g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('a', new THREE.BufferAttribute(this.a, 2)); const ix = []; for (let i = 0; i < this.max - 1; i++) ix.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2); g.setIndex(ix);
     this.m = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, uniforms: { t: { value: 0 }, at: { value: 0 }, k: { value: 1 }, col: { value: new THREE.Color('#1c9dff') } } })); this.m.frustumCulled = false; this.m.visible = false; this.m.renderOrder = 4; scene.add(this.m); }
-  set(l) { this.m.visible = !!l; if (!l) return; const G = (x, z, y) => (Land.at(x, z) ? Math.max(y, Land.height(x, z)) : -Land.KERB) + 0.05; const n = Math.min(this.max, l.length); for (let i = 0; i < n; i++) { const q = l[i], c = Math.cos(q.h) * 0.95, s = Math.sin(q.h) * 0.95; const y = q.y || 0; this.p.set([q.x + c, G(q.x + c, q.z - s, y - 0.2), q.z - s, q.x - c, G(q.x - c, q.z + s, y - 0.2), q.z + s], i * 6); this.a.set([1, q.d, -1, q.d], i * 4); } this.g.attributes.position.needsUpdate = this.g.attributes.a.needsUpdate = true; this.g.setDrawRange(0, (n - 1) * 6); }
-  frame(dt, at, night) { const u = this.m.material.uniforms; u.t.value = (u.t.value + dt) % 700; u.at.value = at; u.k.value = 0.9 + night * 0.9; }
+  set(l) { this.m.visible = !!l; this.l = l; this.n = 0; this.g.setDrawRange(0, 0); if (l) this.reach(l[0]?.d || 0); }
+  // only the stretch that can be seen is laid on the ground, a few steps a picture: heights far off would have to be made first
+  reach(at) {
+    const l = this.l, n0 = this.n, end = Math.min(this.max, l.length), t0 = performance.now(); let i = n0; const G = (x, z, y) => (Land.at(x, z) ? Math.max(y, Land.height(x, z)) : -Land.KERB) + 0.05;
+    for (; i < end && l[i].d < at + 345 && (i % 8 || performance.now() - t0 < 3 || i === n0); i++) { const q = l[i], c = Math.cos(q.h) * 0.95, s = Math.sin(q.h) * 0.95, y = q.y || 0; this.p.set([q.x + c, G(q.x + c, q.z - s, y - 0.2), q.z - s, q.x - c, G(q.x - c, q.z + s, y - 0.2), q.z + s], i * 6); this.a.set([1, q.d, -1, q.d], i * 4); }
+    if (i === n0) return; this.n = i; const A = this.g.attributes; A.position.needsUpdate = A.a.needsUpdate = true; this.g.setDrawRange(0, Math.max(0, i - 1) * 6);
+  }
+  frame(dt, at, night) { if (this.l) this.reach(at); const u = this.m.material.uniforms; u.t.value = (u.t.value + dt) % 700; u.at.value = at; u.k.value = 0.9 + night * 0.9; }
 }
 
 // ---------- the cars ----------

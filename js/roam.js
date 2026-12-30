@@ -6,7 +6,7 @@ import { buildPath, trackSteps, trackMaterials, nearestSample, useLanes } from '
 import { road, TOUR } from './roads.js';
 import { Streets, Line, way, corner } from './streets.js';
 import { targets, medal } from './career.js';
-import { racingLine, planSpeeds } from './raceline.js';
+import { racingLine, lineSteps, planSpeeds } from './raceline.js';
 import { planStands } from './show.js';
 import { HOMES, homeOf, into, out } from './estate.js';
 import * as Land from './land.js';
@@ -51,7 +51,8 @@ export class Roam {
   aim(id, home = false) { this.home = home; this.gps = null; this.gpsT = 0; if (home || !id || id === this.dest && !this.job) return; this.dest = id; this.job = this.build(id); this.ready = null; }
   * build(id) { this.ready = yield* this.make(id); }
   * make(id) {
-    const R = road(track(id)); yield; const p = R.path(); yield; p.stands = this.stands(p, R); yield; const mats = trackMaterials(R.track.theme), it = trackSteps(p, mats, { later: true }); let r; while (!(r = it.next()).done) yield; const group = r.value; const cs = this.x.city.steps(p, KEEP); let c; while (!(c = cs.next()).done) yield; racingLine(p); yield;
+    const R = road(track(id)); yield; const p = R.path(); yield; p.stands = this.stands(p, R); yield; const mats = trackMaterials(R.track.theme), it = trackSteps(p, mats, { later: true }); let r; while (!(r = it.next()).done) yield; const group = r.value; const cs = this.x.city.steps(p, KEEP); let c; while (!(c = cs.next()).done) yield; yield* lineSteps(p); yield;
+    if (!this.T?.[id]) { const b = buildPath(track(id)); yield; yield* lineSteps(b); yield; (this.T ||= {})[id] = targets('time', b, 1, 0); yield; } // the times to beat, long before the start
     return { R, p, mats, group, c: c.value };
   }
   work(dt) { // a few milliseconds a frame

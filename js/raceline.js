@@ -4,7 +4,8 @@ import { landing } from './air.js';
 const V3 = THREE.Vector3, _t = new V3(), _a = new V3(), _b = new V3();
 
 // sideways offset from the centre line for every sample (metres to the right)
-export function racingLine(path) {
+export function racingLine(path) { let r; const it = lineSteps(path); while (!(r = it.next()).done); return r.value; }
+export function * lineSteps(path) { // the same in small steps
   if (path.line) return path.line;
   const S = path.samples, n = S.length, C = 4, m = Math.floor(n / C), lim = path.W / 2 - 2.6, closed = path.closed, x = new Float32Array(m), free = new Float32Array(m), out = new Float32Array(n);
   const type = (i) => path.track.pieces[S[i].piece]?.type;
@@ -12,12 +13,12 @@ export function racingLine(path) {
   for (let i = 0; i < n; i++) if (S[i].brk && i > 0) for (let k = -14; k <= 12; k++) { const j = Math.floor(i / C) + k; if (j >= 0 && j < m) free[j] = Math.min(free[j], k > -7 ? 0 : 1.2); } // straight at jumps
   if (!closed) for (let k = 0; k < 6; k++) free[k] = 0;
   const P = (j) => { j = closed ? (j + m) % m : Math.max(0, Math.min(m - 1, j)); const s = S[j * C]; return [s.p.x + s.R.x * x[j], s.p.y + s.R.y * x[j], s.p.z + s.R.z * x[j]]; };
-  for (const [k, rounds] of [[8, 70], [4, 70], [2, 60], [1, 30]]) for (let r = 0; r < rounds; r++) for (let j = 0; j < m; j++) {
+  for (const [k, rounds] of [[8, 70], [4, 70], [2, 60], [1, 30]]) for (let r = 0; r < rounds; r++) { if (r % 6 === 0) yield; for (let j = 0; j < m; j++) {
     if (!free[j]) { x[j] = 0; continue; } if (!closed && (j < 2 * k || j >= m - 2 * k)) continue;
     const a = P(j - k), b = P(j + k), c = P(j - 2 * k), d = P(j + 2 * k), s = S[j * C]; let q = 0;
     for (let e = 0; e < 3; e++) q += ((4 * (a[e] + b[e]) - c[e] - d[e]) / 6 - s.p.getComponent(e)) * s.R.getComponent(e);
     x[j] = Math.max(-free[j], Math.min(free[j], x[j] + (q - x[j]) * 0.6));
-  }
+  } }
   for (let r = 0; r < 3; r++) { const y = x.slice(); for (let j = 0; j < m; j++) { const a = closed ? (j - 1 + m) % m : Math.max(0, j - 1), b = closed ? (j + 1) % m : Math.min(m - 1, j + 1); x[j] = (y[a] + 2 * y[j] + y[b]) / 4; } }
   for (let i = 0; i < n; i++) { const f = i / C, j = Math.min(m - 1, Math.floor(f)), k = closed ? (j + 1) % m : Math.min(m - 1, j + 1); out[i] = x[j] + (x[k] - x[j]) * Math.min(1, f - j); }
   return (path.line = out);

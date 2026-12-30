@@ -11,13 +11,13 @@ export const COPS = {
   hammer: { door: [0.82, -0.62], word: [0.1, 0.7, 0.25], hood: null, roof: -0.55, bar: [1.35, -0.35, 1.1], push: [2.5, 0.5, 1.0], nose: [2.4, 0.6, 0.5], no: '70', style: 1 },
 };
 const LOOK = [{ body: '#0b0d12', panel: '#eef1f5', ink: '#0b0d12', stripe: '#1766ff', thin: '#c9a227' }, { body: '#e9edf2', panel: '#10204a', ink: '#ffffff', stripe: '#1f5bff', thin: '#e0b43a' }];
-const sheets = new Map();
+const sheets = new Map(), HALF = matchMedia('(pointer:coarse)').matches ? 0.5 : 1; // a phone gets a sheet of 1024 dots: 4 MB instead of 16
 function shield(g, x, y, s, L) { // a star on a shield, our own
   g.save(); g.translate(x, y); g.scale(s, s); g.beginPath(); g.moveTo(0, -1); g.bezierCurveTo(0.35, -0.78, 0.7, -0.78, 0.86, -0.82); g.bezierCurveTo(0.95, 0.1, 0.6, 0.72, 0, 1.05); g.bezierCurveTo(-0.6, 0.72, -0.95, 0.1, -0.86, -0.82); g.bezierCurveTo(-0.7, -0.78, -0.35, -0.78, 0, -1); g.closePath();
   g.fillStyle = L.thin; g.fill(); g.scale(0.84, 0.84); g.fillStyle = '#0d1d4d'; g.fill(); g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.24 : 0.58; g.lineTo(Math.cos(a) * r, Math.sin(a) * r - 0.02); } g.closePath(); g.fillStyle = '#ffffff'; g.fill(); g.restore();
 }
 function sheet(id) {
-  if (sheets.has(id)) return sheets.get(id); const K = COPS[id], L = LOOK[K.style], c = document.createElement('canvas'); c.width = c.height = 2048; const g = c.getContext('2d'); g.fillStyle = L.body; g.fillRect(0, 0, 2048, 2048); g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (sheets.has(id)) return sheets.get(id); const K = COPS[id], L = LOOK[K.style], c = document.createElement('canvas'); c.width = c.height = 2048 * HALF; const g = c.getContext('2d'); g.scale(HALF, HALF); g.fillStyle = L.body; g.fillRect(0, 0, 2048, 2048); g.textAlign = 'center'; g.textBaseline = 'middle';
   const font = (h, w = '') => (g.font = `${w}${Math.round(h * PX)}px "Russo One", "Arial Black", sans-serif`), Y = (y) => (1.38 - y) * PX; // side views: 2.7 m either way of the middle, 0.2 m to 1.38 m above the road
   for (const right of [0, 1]) { g.save(); g.beginPath(); g.rect(0, ROW[right], 2048, 448); g.clip(); g.translate(0, ROW[right]); const X = (z) => (right ? 2.7 + z : 2.7 - z) * PX, f = right ? 1 : -1, [z0, z1] = K.door; // f: which way the nose is on the sheet
     const slant = 0.2, poly = (pts, col) => { g.beginPath(); pts.forEach(([z, y]) => g.lineTo(X(z), Y(y))); g.closePath(); g.fillStyle = col; g.fill(); };
@@ -43,7 +43,7 @@ function wrap(m, art) { // the sheet onto the paint
    vec3 a = texture2D(uArt, vec2(0.5 - vLp.z * K, 1.0 - v0)).rgb, b = texture2D(uArt, vec2(0.5 + vLp.z * K, 1.0 - v0 - 0.21875)).rgb;
    vec3 t = texture2D(uArt, vec2(0.5 - vLp.z * K, 1.0 - 0.4375 - clamp((vLp.x + 1.05) * K, 0.002, 0.388))).rgb, e = texture2D(uArt, vec2(clamp((1.05 - vLp.x) * K, 0.002, 0.388), 1.0 - 0.828125 - clamp((1.0 - vLp.y) * K, 0.002, 0.168))).rgb;
    vec3 side = vLp.x > 0.0 ? a : b; float up = step(0.62, abs(ln.y)) * step(0.5, vLp.y), back = step(0.72, -ln.z) * (1.0 - up); diffuseColor.rgb = mix(mix(side, e, back), t, up); }`); };
-  m.customProgramCacheKey = () => 'police'; m.needsUpdate = true;
+  m.customProgramCacheKey = () => 'police'; m.userData.art = art; /* so that it goes to the graphics chip early, see carMaterials() */ m.needsUpdate = true;
 }
 const lit = () => new THREE.MeshBasicMaterial({ color: '#000', fog: false }), DARK = new THREE.MeshStandardMaterial({ color: '#0c0d10', roughness: 0.42, metalness: 0.2 }), STEEL = new THREE.MeshStandardMaterial({ color: '#16181c', roughness: 0.38, metalness: 0.7 });
 function pill(w, h, d) { // a flat bar with round ends
