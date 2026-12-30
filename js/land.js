@@ -25,11 +25,25 @@ export function street(ax, line, k) {
   return r.t === 1 ? (ax ? north.street(0, line, -k - 1) : north.street(1, -line, k)) : ax ? south.street(0, -line, k) : south.street(1, line, -k - 1);
 }
 export const isMain = (ax, line, k) => street(ax, line, k) >= 2;
-const ground = (x, z, n) => { const r = at(x, z); if (!r) { n?.set(0, 1, 0); return 0; } const p = r.turn.out(x, z), y = r.height(p[0], p[1], n); if (n && r.t) { const q = r.turn.back(n.x, n.z); n.x = q[0]; n.z = q[1]; } return y; };
+// ---------- the kerbs of the old city. The pavements lie at nought, the streets KERB lower. Round corners, dropped where people cross and where alleys and lots open ----------
+export const KERB = 0.14, ROUND = 3, SLOPE = 1.2, APRON = 0.7; // SLOPE: how far a dropped kerb reaches into the pavement, APRON: a wedge of concrete before the kerb
+export const kerbs = { kind: new Map(), ramps: new Map() }; // by block: 1 alleys to the z sides, 2 to all four, 3 a safe house; ramps: [side, from, to] with the sides +x, +z, -x, -z
+export const kerbOut = (u, v, R = ROUND) => { const a = Math.abs(u) - 40 + R, b = Math.abs(v) - 40 + R; return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - R; }; // metres from the kerb of a block, negative on the pavement
+export const dropped = (al, alley) => { al = Math.abs(al); return Math.max(clamp((1.9 - Math.abs(al - 35.1)) / 0.8, 0, 1), alley ? clamp((5 - al) / 0.8, 0, 1) : 0); };
+export function curb(x, z) {
+  const m = Math.max(Math.abs(x), Math.abs(z)); if (m >= 1610) return m > 1650 ? 0 : -KERB * (1650 - m) / 40; // where the old city ends the streets come up
+  const i = Math.floor(x / B), j = Math.floor(z / B), u = x - i * B - 50, v = z - j * B - 50, id = i * 100 + j, k = kerbs.kind.get(id) || 0, o = kerbOut(u, v, k === 3 ? 0.8 : ROUND); if (o < -SLOPE) return 0; if (o > APRON) return -KERB;
+  const X = Math.abs(u) > Math.abs(v), al = X ? v : u; if (o > 0) { const s = X ? (u > 0 ? 0 : 2) : v > 0 ? 1 : 3, l = kerbs.ramps.get(id); if (l) for (const r of l) if (r[0] === s && al > r[1] && al < r[2]) return -KERB * o / APRON; }
+  if (o >= 0.3) return -KERB; const g = k === 3 ? 0 : dropped(al, k === 2 || k === 1 && !X), top = -0.9 * KERB * g * (1 + Math.min(0, o) / SLOPE); return o > 0 ? top + (-KERB - top) * o / 0.3 : top;
+}
+const ground = (x, z, n) => { const r = at(x, z); if (!r) { n?.set(0, 1, 0); return curb(x, z); } const p = r.turn.out(x, z), y = r.height(p[0], p[1], n); if (n && r.t) { const q = r.turn.back(n.x, n.z); n.x = q[0]; n.z = q[1]; } return y; };
+// the ground with the raised pavements of the districts, for all that drives, walks or rolls on it
+const raised = (x, z, n) => { const y = ground(x, z, n), r = at(x, z); return r?.lift ? y + r.lift(...r.turn.out(x, z)) : y; };
 export const theBridge = () => bridge({ toWorld, height: ground }); theBridge();
 export const inside = (x, z) => { const r = at(x, z); return !!r && r.inside(...r.turn.out(x, z)); };
 // height of the ground, and its slope in `n` if given. py: how high the one who asks is; under the bridge the ground counts, not the deck
-export function height(x, z, n, py = 1e9) { const b = onBridge(x, z); if (!b || py < b.y - 2.5) return ground(x, z, n); const y = ground(x, z, n); if (y > b.y) return y; n?.set(-b.g * S(b.q.h), 1, -b.g * C(b.q.h)).normalize(); return b.y; }
+export const level = (x, z) => height(x, z, null, 1e9, ground); // the same without the pavements
+export function height(x, z, n, py = 1e9, ground = raised) { const b = onBridge(x, z); if (!b || py < b.y - 2.5) return ground(x, z, n); const y = ground(x, z, n); if (y > b.y) return y; n?.set(-b.g * S(b.q.h), 1, -b.g * C(b.q.h)).normalize(); return b.y; }
 export const water = (x, z, py = 1e9) => { const r = at(x, z); if (!r || !r.water(...r.turn.out(x, z))) return false; const b = r === bay && onBridge(x, z); return !b || py < b.y - 2.5; };
 const homes = new Map(regions.flatMap((r) => r.canyonIds.map((id) => [id, r]))), roads = {}, node = (r, [i, j]) => (r.t === 1 ? [-j, i] : r.t ? [j, -i] : [i, j]);
 export const junction = (id, p) => node(regions.find((r) => r.id === id), p); // a junction of a region as a junction of the world
@@ -87,7 +101,7 @@ function lay(runs, R) {
       const u0 = used, u1 = l - t, n = Math.max(1, Math.round((u1 - u0) / 2)); for (let k = 0; k <= n; k++) { const u = u0 + (u1 - u0) * k / n; world(P[i][0] + dx / l * u, P[i][1] + dz / l * u); }
       if (a) { const s = Math.sign(a), ex = P[i][0] + dx / l * u1, ez = P[i][1] + dz / l * u1, cx = ex + C(h) * r2 * s, cz = ez - S(h) * r2 * s, m = Math.max(3, Math.round(Math.abs(a) * r2 / 1.5)); for (let k = 1; k <= m; k++) { const g = h + a * k / m; world(cx - C(g) * r2 * s, cz + S(g) * r2 * s); } } used = t; }
   }
-  const n = out.length; if (n < 2) return null; for (let i = 0; i < n; i++) { const p = out[Math.max(0, i - 1)], q = out[Math.min(n - 1, i + 1)], o = out[i]; o.h = Math.atan2(q.x - p.x, q.z - p.z); if (o.y == null) o.y = height(o.x, o.z) + (on(o.x, o.z) ? 0.03 : 0); } return out;
+  const n = out.length; if (n < 2) return null; for (let i = 0; i < n; i++) { const p = out[Math.max(0, i - 1)], q = out[Math.min(n - 1, i + 1)], o = out[i]; o.h = Math.atan2(q.x - p.x, q.z - p.z); if (o.y == null) o.y = level(o.x, o.z) + (on(o.x, o.z) ? 0.03 : 0); } return out;
 }
 // where the streets wind, corners can come out tight: the line is evened there, the more the tighter
 function round(P, loop) {
@@ -98,6 +112,6 @@ function round(P, loop) {
 // a course for a race over the streets through the given junctions, one point a metre, with an evened height
 export function course(marks, { loop = false, R = 27 } = {}) {
   const runs = [], M = marks.map(([i, j]) => [i * B, j * B]), g = [M[0]]; void runs; for (let n = 1; n < M.length + (loop ? 1 : 0); n++) { const a = M[(n - 1) % M.length], b = M[n % M.length]; if (a[0] !== b[0] && a[1] !== b[1]) throw new Error('course ' + marks[n - 1] + ' > ' + marks[n]); g.push(b); }
-  if (loop) { const mid = [(M[0][0] + M[1][0]) / 2, (M[0][1] + M[1][1]) / 2]; g[0] = mid; g.push(mid); } const l = lay([{ g }], R), P = round(even(l.map((p) => [p.x, p.z]), 1), loop), n = P.length, Y = smooth(P.map(([x, z]) => height(x, z)), 14); if (loop) for (let i = 0; i < 40; i++) { const m = (Y[i] + Y[n - 1 - i]) / 2, w = 1 - i / 40; Y[i] += (m - Y[i]) * w; Y[n - 1 - i] += (m - Y[n - 1 - i]) * w; }
-  return P.map(([x, z], i) => { const p = P[Math.max(0, i - 2)], q = P[Math.min(n - 1, i + 2)]; let y = Y[i]; for (const s of [-6, 0, 6]) y = Math.max(y, height(x + C(Math.atan2(q[0] - p[0], q[1] - p[1])) * s, z - S(Math.atan2(q[0] - p[0], q[1] - p[1])) * s)); return { x, z, y: y + 0.07, h: Math.atan2(q[0] - p[0], q[1] - p[1]) }; });
+  if (loop) { const mid = [(M[0][0] + M[1][0]) / 2, (M[0][1] + M[1][1]) / 2]; g[0] = mid; g.push(mid); } const l = lay([{ g }], R), P = round(even(l.map((p) => [p.x, p.z]), 1), loop), n = P.length, Y = smooth(P.map(([x, z]) => level(x, z)), 14); if (loop) for (let i = 0; i < 40; i++) { const m = (Y[i] + Y[n - 1 - i]) / 2, w = 1 - i / 40; Y[i] += (m - Y[i]) * w; Y[n - 1 - i] += (m - Y[n - 1 - i]) * w; }
+  return P.map(([x, z], i) => { const p = P[Math.max(0, i - 2)], q = P[Math.min(n - 1, i + 2)]; let y = Y[i]; for (const s of [-6, 0, 6]) y = Math.max(y, level(x + C(Math.atan2(q[0] - p[0], q[1] - p[1])) * s, z - S(Math.atan2(q[0] - p[0], q[1] - p[1])) * s)); return { x, z, y: y + 0.07, h: Math.atan2(q[0] - p[0], q[1] - p[1]) }; });
 }

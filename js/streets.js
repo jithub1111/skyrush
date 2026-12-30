@@ -52,7 +52,7 @@ const FS = `uniform float t, at, k; uniform vec3 col; varying vec2 v; varying fl
 export class Line { // the blue line on the road
   constructor(scene) { this.max = 2400; const g = (this.g = new THREE.BufferGeometry()); this.p = new Float32Array(this.max * 6); this.a = new Float32Array(this.max * 4); g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('a', new THREE.BufferAttribute(this.a, 2)); const ix = []; for (let i = 0; i < this.max - 1; i++) ix.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2); g.setIndex(ix);
     this.m = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, uniforms: { t: { value: 0 }, at: { value: 0 }, k: { value: 1 }, col: { value: new THREE.Color('#1c9dff') } } })); this.m.frustumCulled = false; this.m.visible = false; this.m.renderOrder = 4; scene.add(this.m); }
-  set(l) { this.m.visible = !!l; if (!l) return; const G = (x, z, y) => (Land.at(x, z) ? Math.max(y, Land.height(x, z)) : 0) + 0.05; const n = Math.min(this.max, l.length); for (let i = 0; i < n; i++) { const q = l[i], c = Math.cos(q.h) * 0.95, s = Math.sin(q.h) * 0.95; const y = q.y || 0; this.p.set([q.x + c, G(q.x + c, q.z - s, y - 0.2), q.z - s, q.x - c, G(q.x - c, q.z + s, y - 0.2), q.z + s], i * 6); this.a.set([1, q.d, -1, q.d], i * 4); } this.g.attributes.position.needsUpdate = this.g.attributes.a.needsUpdate = true; this.g.setDrawRange(0, (n - 1) * 6); }
+  set(l) { this.m.visible = !!l; if (!l) return; const G = (x, z, y) => (Land.at(x, z) ? Math.max(y, Land.height(x, z)) : -Land.KERB) + 0.05; const n = Math.min(this.max, l.length); for (let i = 0; i < n; i++) { const q = l[i], c = Math.cos(q.h) * 0.95, s = Math.sin(q.h) * 0.95; const y = q.y || 0; this.p.set([q.x + c, G(q.x + c, q.z - s, y - 0.2), q.z - s, q.x - c, G(q.x - c, q.z + s, y - 0.2), q.z + s], i * 6); this.a.set([1, q.d, -1, q.d], i * 4); } this.g.attributes.position.needsUpdate = this.g.attributes.a.needsUpdate = true; this.g.setDrawRange(0, (n - 1) * 6); }
   frame(dt, at, night) { const u = this.m.material.uniforms; u.t.value = (u.t.value + dt) % 700; u.at.value = at; u.k.value = 0.9 + night * 0.9; }
 }
 
@@ -78,13 +78,13 @@ export class Streets extends Traffic {
   // in the hills the streets bend and climb, see land.js
   // Working that out is slow, so along a street a car remembers the two points it is between, 2 m apart, and works out only the next one when it gets there
   spot(c) {
-    this.flat(c); c.g = 0; c.up = 0; if (!Land.at(c.x, c.z)) return; if (c.turn) { this.hill(c); return; }
+    this.flat(c); c.g = 0; c.up = 0; if (!Land.at(c.x, c.z)) { c.g = Land.curb(c.x, c.z); return; } if (c.turn) { this.hill(c); return; }
     const K = (c.way ||= { ln: NaN, ax: null, dir: 0, off: 0, i: NaN, a: [0, 0, 0, 0, 0], b: [0, 0, 0, 0, 0] }), o = c.o, i = Math.floor(o / 2), same = K.ln === c.ln && K.ax === c.ax && K.dir === c.dir && K.off === c.off;
     if (!same || K.i !== i) { const a = K.a, b = K.b; if (same && i === K.i + 1) { K.a = b; K.b = a; this.knot(c, i + 1, a); } else if (same && i === K.i - 1) { K.a = b; K.b = a; this.knot(c, i, b); } else { this.knot(c, i, a); this.knot(c, i + 1, b); } K.ln = c.ln; K.ax = c.ax; K.dir = c.dir; K.off = c.off; K.i = i; c.o = o; }
     const a = K.a, b = K.b, t = o / 2 - i; if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 5) { this.flat(c); this.hill(c); return; } // the edge of a region
     c.x = a[0] + (b[0] - a[0]) * t; c.z = a[1] + (b[1] - a[1]) * t; c.g = a[2] + (b[2] - a[2]) * t; c.y = a[3] + wrap(b[3] - a[3]) * t; c.up = a[4] + (b[4] - a[4]) * t;
   }
-  knot(c, i, a) { c.o = i * 2; this.flat(c); c.g = 0; c.up = 0; if (Land.at(c.x, c.z)) this.hill(c); a[0] = c.x; a[1] = c.z; a[2] = c.g; a[3] = c.y; a[4] = c.up; }
+  knot(c, i, a) { c.o = i * 2; this.flat(c); c.g = 0; c.up = 0; if (Land.at(c.x, c.z)) this.hill(c); else c.g = Land.curb(c.x, c.z); a[0] = c.x; a[1] = c.z; a[2] = c.g; a[3] = c.y; a[4] = c.up; }
   hill(c) { const [x, z] = Land.toLane(c.x, c.z), [x1, z1] = Land.toLane(c.x + Math.sin(c.y) * 2, c.z + Math.cos(c.y) * 2); c.x = x; c.z = z; c.g = Land.height(x, z); c.y = Math.atan2(x1 - x, z1 - z); c.up = Math.atan2(Land.height(x + Math.sin(c.y) * 1.4, z + Math.cos(c.y) * 1.4) - Land.height(x - Math.sin(c.y) * 1.4, z - Math.cos(c.y) * 1.4), 2.8); }
   flat(c) { // position and heading from the lane, or from the arc of a turn
     const t = c.turn; if (t) { const u = Math.min(1, t.s / t.l), w = 1 - u; c.x = w * w * t.p[0] + 2 * w * u * t.p[2] + u * u * t.p[4]; c.z = w * w * t.p[1] + 2 * w * u * t.p[3] + u * u * t.p[5]; const dx = w * (t.p[2] - t.p[0]) + u * (t.p[4] - t.p[2]), dz = w * (t.p[3] - t.p[1]) + u * (t.p[5] - t.p[3]); c.y = Math.atan2(dx, dz); return; }
@@ -101,12 +101,12 @@ export class Streets extends Traffic {
       const far = Math.max(Math.abs(c.x - P.x), Math.abs(c.z - P.z)); if (far > 560 || c.hit > 14 && far > 120) this.renew(c, P, true); if (c.dead) continue;
       const close = (c.near = far < 150);
       if (c.hit) { // knocked about: slides, spins, comes to rest and stays there for a while
-        c.hit += dt; this.body?.roll(c, dt); c.x = c.pos.x; c.z = c.pos.z; if (Land.at(c.x, c.z)) c.g = Land.height(c.x, c.z); c.h = c.pos.y - 0.55 - (c.g || 0); c.y = Math.atan2(c.f.x, c.f.z); if (close) { this.list.push(c); } continue;
+        c.hit += dt; this.body?.roll(c, dt); c.x = c.pos.x; c.z = c.pos.z; c.g = Land.height(c.x, c.z); c.h = c.pos.y - 0.55 - (c.g || 0); c.y = Math.atan2(c.f.x, c.f.z); if (close) { this.list.push(c); } continue;
       }
       let vmax = c.v0;
       if (c.turn) { vmax = 6.5; c.turn.s += c.v * dt; const t = c.turn; if (t.s >= t.l) { c.ax = t.ax; c.ln = t.ln; c.dir = t.dir; c.off = t.off; c.next = null; c.o = t.o + c.dir * (t.s - t.l); c.turn = null; } }
       else {
-        const J = (c.dir > 0 ? Math.ceil((c.o + 0.01) / B) : Math.floor((c.o - 0.01) / B)) * B, d = (J - c.o) * c.dir, stop = d - 13.5; // metres to the junction ahead, and to its stop line
+        const J = (c.dir > 0 ? Math.ceil((c.o + 0.01) / B) : Math.floor((c.o - 0.01) / B)) * B, d = (J - c.o) * c.dir, stop = d - 20.4; // metres to the junction ahead, and to its stop line
         const li = Land.at(c.x, c.z) ? 2 : c.ax ? L1 : L0; if (stop > -1.5 && li < 2 && (li === 0 || stop > c.v * 1.1) && stop < c.v * c.v / 5 + 14) vmax = Math.min(vmax, Math.max(0, stop * 0.7));
         if (c.front) { const g = (c.front.o - c.o) * c.dir - 5.6; if (g < 26) vmax = Math.min(vmax, Math.max(0, c.front.v + (g - 2.5) * 0.7)); }
         if (d < 34 && c.next == null) { // decide where to go before the junction

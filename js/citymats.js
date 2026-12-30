@@ -165,39 +165,87 @@ export function facadeMaterial() {
   return m;
 }
 
-export function groundMaterial(half, asph, lots) {
-  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
+// where the rain stands, 0 to 1. b1, b2: channel B of the noise at p / 31 + 0.37 and p / 410; e: metres from the kerb on the road, negative elsewhere (water gathers in the gutter)
+export const puddleGLSL = `
+  float puddle(float b1, float b2, float e) { return smoothstep(0.47, 0.60, b1 * 0.6 + b2 * 0.4 + 0.14 * smoothstep(1.4, 0.1, e) * step(0.0, e)); }`;
+// the same for the program: how wet a spot of the streets gets, to be multiplied by the rain (uFx.x). Without the gutters
+export function puddle(x, z) {
+  const d = noiseTex().image.data, n = 256, at = (u, v) => { u = (u - Math.floor(u)) * n - 0.5; v = (v - Math.floor(v)) * n - 0.5; const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, q = (p, r) => d[(((r + n) % n) * n + ((p + n) % n)) * 4 + 2] / 255; return (q(i, j) * (1 - a) + q(i + 1, j) * a) * (1 - b) + (q(i, j + 1) * (1 - a) + q(i + 1, j + 1) * a) * b; };
+  const t = Math.max(0, Math.min(1, (at(x / 31 + 0.37, z / 31 + 0.37) * 0.6 + at(x / 410, z / 410) * 0.4 - 0.47) / 0.13)); return t * t * (3 - 2 * t);
+}
+
+// ---------- streets and pavements, for the old city here and the districts in outland.js ----------
+// needs COMMON, `ln`, uAsph, and the globals gR (roughness), gH (height for the bumps), gN
+export const streetGLSL = `
+  // painted line at distance d (half width hw), softened by the pixel size
+  float ln(float d, float hw, float w) { return clamp((hw - abs(d)) / w + 0.5, 0.0, 1.0) * clamp(2.0 * hw / w, 0.0, 1.0); }
+  // the bare road. d: metres from its middle with the side, a: metres along, e: metres from the kerb, id: a number for this street, run: 1 on a street, 0 on a crossing
+  vec3 tarmac(vec2 p, float d, float a, float e, float id, float run, float px, float nk, vec4 n0, vec4 n1, vec4 n2, out float grit) {
+    float ag = texture2D(uAsph, p / 1.3).g, far = clamp(px * 6.0, 0.0, 0.8); grit = ag; vec3 c = vec3(0.128, 0.126, 0.124) * mix(ag * ag * 9.0 + 0.2, 1.0, far) * (0.84 + 0.30 * n1.g) * (0.92 + 0.16 * n2.g); gR = 0.86 + 0.08 * (ag - 0.32); gH = ag * 0.022 * nk;
+    float l = abs(abs(d) - 3.65) - 1.75, roll = exp(-pow((abs(l) - 0.78) * 2.6, 2.0)) * run, oil = exp(-l * l * 5.0) * run * step(abs(d), 7.3); // tyres polish two tracks in every lane, oil drips between them
+    gH -= 0.006 * roll * nk; c *= 1.0 + 0.13 * roll * (0.5 + n1.b) - 0.26 * oil * (0.35 + 0.9 * n1.g); gR -= 0.10 * roll;
+    { float k = floor(a / 19.0), h = h21(vec2(k, id)), h2 = h21(vec2(id, k + 7.0)); if (h < 0.55 && run > 0.5) { vec2 q = vec2(d - mix(-6.4, 6.4, h2), a - (k + 0.5) * 19.0 - (h - 0.27) * 14.0), s = vec2(0.55 + 1.3 * fract(h * 37.0), 0.9 + 4.5 * fract(h2 * 23.0) * fract(h * 71.0)), r = abs(q) - s; float m = max(r.x, r.y), w = clamp(0.5 - m / px, 0.0, 1.0); // where the road was opened and closed again, sealed with tar
+        c = mix(c, vec3(mix(0.060, 0.155, step(0.62, fract(h * 13.0)))) * mix(ag * ag * 7.0 + 0.35, 1.0, far) * (0.9 + 0.2 * n1.g), w * 0.8); float t = ln(m + 0.02 * (n0.g - 0.5), 0.045, px); c = mix(c, vec3(0.024), t * 0.85); gR = mix(gR, 0.42, t); gH += 0.006 * t * nk; } }
+    { float w = clamp(0.35 / px, 0.0, 1.0) * smoothstep(0.42, 0.55, n2.g), k = 1.0 - n1.a; c *= 1.0 - 0.55 * k * w; gR -= 0.3 * k * w; gH -= 0.010 * k * w * nk; } // cracks
+    { float t = ln(abs(d) - 3.66 - 0.05 * (n0.g - 0.5) - 0.04 * sin(a * 0.9 + id), 0.03, px) * run * smoothstep(0.45, 0.6, h21(vec2(floor(a / 31.0), id + 3.0))); c = mix(c, vec3(0.026), t * 0.8); gR = mix(gR, 0.45, t); } // the seam between two lanes
+    vec2 mc = vec2(37.0, 41.0), mp = fract(p / mc) * mc - 18.0; float md = length(mp); if (md < 0.6 && e > 0.8) { vec2 g = fract(mp / 0.085) - 0.5; float in1 = clamp((0.33 - md) / px + 0.5, 0.0, 1.0), stud = step(max(abs(g.x), abs(g.y)), 0.3) * clamp(0.02 / px, 0.0, 1.0); // manholes: an iron lid in a ring of concrete
+      c = mix(c, vec3(0.19, 0.185, 0.175) * (0.7 + 0.5 * n0.r), clamp((0.56 - md) / px + 0.5, 0.0, 1.0) * 0.55); c = mix(c, vec3(0.055, 0.05, 0.046) * (1.0 + 0.8 * stud + 0.5 * n0.g), in1); c = mix(c, vec3(0.012), ln(md - 0.335, 0.012, px)); gR = mix(gR, 0.42, in1); gH = mix(gH, 0.007 * stud * nk, in1); }
+    c *= 1.0 - 0.20 * smoothstep(2.4, 0.4, e); return c; } // dust and rubber lie at the sides
+  // paint that lies on the stones and is worn off by the tyres
+  vec3 painted(vec3 c, vec3 col, float w, float ag, vec4 n0, vec4 n1, float px) { float k = clamp(w, 0.0, 1.0) * mix(smoothstep(0.02, 0.22, ag + 0.42 * n1.g + 0.25 * n0.g - 0.28), 0.88, clamp(px * 9.0, 0.0, 1.0)); gR = mix(gR, 0.62, k); return mix(c, col * (0.82 + 0.25 * n0.r), k * 0.9); }
+  // the gutter: a strip of concrete along the kerb with its joints, wet dirt in the corner; dr: metres from the nearest drain along the kerb
+  vec3 gutter(vec3 c, float a, float e, float dr, float px, float nk, vec4 n0, vec4 n1) { if (e > 0.6) return c; float w = clamp((0.42 - e) / px + 0.5, 0.0, 1.0); vec3 g = vec3(0.27, 0.262, 0.245) * (0.72 + 0.4 * n1.g) * (0.86 + 0.28 * n0.r); g *= 1.0 - 0.5 * ln(fract(a / 3.0) * 3.0 - 1.5, 0.012, px); g *= 1.0 - 0.62 * smoothstep(0.22 + 0.2 * n1.b, 0.0, e) * (0.6 + 0.6 * n0.g); c = mix(c, g, w); c = mix(c, vec3(0.03), ln(e - 0.425, 0.014, px)); gR = mix(gR, 0.8, w); gH = mix(gH, 0.004 * n0.r * nk, w);
+    float f = clamp((0.46 - abs(dr)) / px + 0.5, 0.0, 1.0) * bx(e, 0.02, 0.40, px); if (f > 0.0) { float b = step(0.5, fract(dr / 0.092)) * bx(e, 0.06, 0.36, px); c = mix(c, mix(vec3(0.075, 0.068, 0.06), vec3(0.006), mix(b, 0.5, clamp(px * 14.0, 0.0, 1.0))), f); gR = mix(gR, 0.5, f); gH -= 0.02 * b * f * nk; } return c; }
+  // the pavement: poured slabs of 1.5 m with tooled edges, some of them newer, some cracked, old gum, and lids for water and power
+  vec3 slabs(vec2 p, float px, float nk, vec4 n0, vec4 n1, vec4 n2) { vec2 t = p / 1.5, id = floor(t), f = abs(fract(t) - 0.5); float h = h21(id), m = max(f.x, f.y), near = clamp(0.05 / px, 0.0, 1.0), j = clamp((m - 0.4935) * 1.5 / px + 0.5, 0.0, 1.0) * near, rim = bx(m, 0.462, 0.4935, px / 1.5) * near;
+    vec3 c = vec3(0.335, 0.325, 0.305) * (0.90 + 0.14 * h) * (0.80 + 0.32 * n1.g) * (0.90 + 0.2 * n0.r); c = mix(c, c * vec3(1.16, 1.15, 1.12), step(0.93, h)); c *= 1.0 + 0.05 * rim; c *= 1.0 - 0.22 * smoothstep(0.52, 0.78, n1.b * 0.55 + n2.g * 0.25 + n0.g * 0.25); c = mix(c, c * 0.36, j);
+    float ck = (1.0 - texture2D(uNoise, p / 13.0 + h).a) * step(0.78, h21(id + 11.0)) * clamp(0.12 / px, 0.0, 1.0); c *= 1.0 - 0.5 * ck; vec2 gi = floor(p / 0.42), gp = (fract(p / 0.42) - 0.2 - 0.6 * vec2(h21(gi), h21(gi + 5.0))) * 0.42; c *= 1.0 - 0.45 * step(0.86, h21(gi + 9.0)) * clamp((0.022 + 0.012 * n0.g - length(gp)) / px + 0.5, 0.0, 1.0) * clamp(0.02 / px, 0.0, 1.0);
+    gR = 0.80 + 0.12 * h; gN = (n0.rg - 0.5) * 0.08; gH = (-0.014 * j + 0.003 * n0.r - 0.006 * ck) * nk; if (h21(id + 23.0) > 0.982) { vec2 q = abs(fract(t) - 0.5) * 1.5; float r = max(q.x, q.y), l = clamp((0.29 - r) / px + 0.5, 0.0, 1.0), s = step(0.5, fract((p.x + p.y) / 0.06)) * clamp(0.02 / px, 0.0, 1.0); c = mix(c, vec3(0.10, 0.096, 0.09) * (0.85 + 0.35 * s), l); c = mix(c, vec3(0.02), ln(r - 0.295, 0.008, px)); gR = mix(gR, 0.45, l); } return c; }
+  // the stone at its edge. o: metres from the kerb (negative inwards), a: along, face: on the upright side
+  vec3 stone(vec2 p, float a, float o, float face, float y, float dr, float px, float nk, vec4 n0, vec4 n1) { float s = texture2D(uNoise, p / 0.55 + y * 1.7).r, h = h11(floor(a / 1.2) + 41.0), j = ln(fract(a / 1.2) * 1.2 - 0.6, 0.006, px); vec3 c = vec3(0.42, 0.415, 0.40) * (0.86 + 0.16 * h) * (0.74 + 0.5 * s) * (0.84 + 0.26 * n1.g); c *= 1.0 - 0.6 * j; c *= 1.0 - 0.6 * ln(o + 0.318, 0.008, px) * (1.0 - face); gR = 0.68; gH = (-0.008 * j + 0.0015 * s) * nk;
+    if (face > 0.5) { c *= mix(0.42, 1.0, smoothstep(0.0, 0.10, y)); c *= 1.0 - 0.55 * smoothstep(0.55, 0.75, n1.b * 0.4 + texture2D(uNoise, vec2(a / 9.0, y * 0.7)).g * 0.7) * smoothstep(0.02, 0.06, y); /* rubber */ c = mix(c, vec3(0.004), bx(abs(dr), -1.0, 0.50, px) * bx(y, 0.015, 0.095, max(px, 0.004))); } return c; }
+  // yellow plates with studs where people cross
+  vec3 studs(vec3 c, vec2 q, float w, float px, float nk) { if (w <= 0.0) return c; vec2 g = fract(q / 0.06) - 0.5; float b = smoothstep(0.34, 0.20, length(g)) * clamp(0.02 / px, 0.0, 1.0); gH = mix(gH, 0.005 * b * nk, w); gR = mix(gR, 0.6, w); return mix(c, vec3(0.52, 0.33, 0.045) * (0.85 + 0.3 * b), w * 0.92); }`;
+
+// the ground of the old city, flat, with the streets on it; with `slab` for the raised blocks and the wedges before their gates (slabGeometry in city.js)
+export function groundMaterial(asph, lots, slab = false) {
+  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }); if (slab) m.defines.SLAB = 1;
   const noise = noiseTex(); const grass = new THREE.TextureLoader().load('./textures/grass.jpg'); grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.colorSpace = THREE.SRGBColorSpace; grass.anisotropy = 8;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNoise = { value: noise }; sh.uniforms.uGrass = { value: grass }; sh.uniforms.uAsph = { value: asph }; sh.uniforms.uLots = { value: lots };
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${COMMON}${BUMP}
+    if (slab) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aO; varying vec3 vO; varying float vY;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vO = aO; vY = position.y;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>${slab ? '\nvarying vec3 vO; varying float vY;' : ''}${COMMON}${BUMP}
       uniform sampler2D uGrass, uAsph, uLots; float gR, gW, gH; vec2 gN;${lawnGLSL}
-      // painted line at distance d (half width hw), softened by the pixel size
-      float ln(float d, float hw, float w) { return clamp((hw - abs(d)) / w + 0.5, 0.0, 1.0) * clamp(2.0 * hw / w, 0.0, 1.0); }`)
+      ${puddleGLSL}${streetGLSL}`)
       .replace('#include <color_fragment>', `
       { vec3 P = vFogW + cameraPosition; vec2 p = P.xz; float px = max(length(fwidth(p)) * 0.7, 0.004); gN = vec2(0.0); gH = 0.0; float nk = clamp(0.02 / px, 0.0, 1.0);
-        vec4 n0 = texture2D(uNoise, p / 2.7), n1 = texture2D(uNoise, p / 31.0 + 0.37), n2 = texture2D(uNoise, p / 410.0); vec3 c; gW = 0.0; float E = ${half.toFixed(1)};
-        float city = step(max(abs(p.x), abs(p.y)), 3000.0) * step(-1700.0, p.x);
+        vec4 n0 = texture2D(uNoise, p / 2.7), n1 = texture2D(uNoise, p / 31.0 + 0.37), n2 = texture2D(uNoise, p / 410.0); vec3 c; gW = 0.0; float E = 1600.0;
+        float ko_ = -1.0, city = step(max(abs(p.x), abs(p.y)), 3000.0) * step(-1700.0, p.x);
         if (city > 0.5) {
           vec2 s = abs(fract(p / 100.0 + 0.5) - 0.5) * 100.0; vec2 bid = floor(p / 100.0); float hb = h21(bid + 3.0), lt = texture2D(uLots, (bid + 0.5) / (E / 50.0) + 0.5).r;
           float d = min(s.x, s.y), al = max(s.x, s.y); vec2 along = s.x < s.y ? p.yx : p; // d: distance to the street centre line, al: along it from the crossing
-          if (d < 10.0) {
-            float ag = texture2D(uAsph, p / 1.3).g; c = vec3(0.112, 0.112, 0.114) * mix(ag * ag * 10.5 + 0.12, 1.0, clamp(px * 6.0, 0.0, 0.8)) * (0.72 + 0.55 * n1.g);
-            c = mix(c, vec3(0.055), smoothstep(0.62, 0.72, texture2D(uNoise, floor(p / vec2(7.0, 11.0)) * 0.37).g) * 0.55 * step(12.0, al)); // repair patches
-            c *= 1.0 - 0.5 * (1.0 - n1.a) * clamp(0.35 / px, 0.0, 1.0) * step(0.45, n2.g); // cracks
-            float lane = abs(d - 3.6); c *= 1.0 - 0.16 * exp(-lane * lane * 2.0 * (0.6 + n1.b)); // tyre-darkened lane
-            float cross = step(al, 10.0);
-            float w = 0.0, yl = 0.0, wear = 0.45 + 0.55 * smoothstep(0.25, 0.6, n1.g * 0.6 + n0.g * 0.5);
-            if (cross < 0.5) { float a = along.x; float da = bx(fract(a / 9.0) * 9.0, 0.0, 3.0, px);
-              if (al > 16.0) { yl = ln(d - 0.16, 0.055, px); w = ln(d - 3.7, 0.06, px) * da + ln(d - 7.3, 0.05, px); w += bx(d, 7.3, 9.6, px) * ln(fract(a / 6.0) * 6.0 - 3.0, 0.05, px); }
-              w += bx(al, 11.2, 14.2, px) * bx(fract(d / 1.1) * 1.1, 0.25, 0.85, px) * step(d, 9.4); if (al > 14.9) w += bx(al, 15.2, 15.65, px) * step(d, 7.2); }
-            c = mix(c, vec3(0.62), clamp(w, 0.0, 1.0) * wear * 0.85); c = mix(c, vec3(0.62, 0.40, 0.06), yl * wear);
-            vec2 mh = fract(p / vec2(37.0, 41.0)) * vec2(37.0, 41.0) - 18.0; float md = length(mh); c = mix(c, vec3(0.05), bx(md, 0.33, 0.42, px) * 0.9); c = mix(c, vec3(0.13, 0.125, 0.12), bx(md, -1.0, 0.33, px)); // manholes
-            c *= 1.0 - 0.45 * smoothstep(9.3, 9.95, d) * (1.0 - cross); // gutter dirt
-            c *= 1.0 - 0.35 * smoothstep(0.62, 0.85, n1.b * 0.6 + n0.b * 0.5) ; gR = 0.82 - 0.22 * smoothstep(0.5, 0.75, n2.r); gN = (n0.rg - 0.5) * 0.16; gH = (ag * 0.022 - 0.02 * bx(md, 0.33, 0.42, px) - 0.008 * (1.0 - n1.a) * step(0.45, n2.g)) * nk; gR += 0.10 * (ag - 0.32) - 0.25 * bx(md, -1.0, 0.33, px);
+          vec2 bl = fract(p / 100.0) * 100.0 - 50.0, ab = abs(bl), rq = ab - 37.0; float core = step(max(abs(p.x), abs(p.y)), 1610.0), ko = mix(10.0 - d, length(max(rq, 0.0)) + min(max(rq.x, rq.y), 0.0) - 3.0, core), bal = ab.x > ab.y ? bl.y : bl.x, dr = abs(bal) - 21.5; // ko: metres from the kerb, positive on the road; bal: along the side of the block
+          float isRoad = step(0.0, ko); ko_ = ko;
+          #ifdef SLAB
+            isRoad = 0.0;
+          #endif
+          if (isRoad > 0.5) {
+            bool vert = s.x < s.y; float line = floor((vert ? p.x : p.y) / 100.0 + 0.5), a = along.x, sd = (vert ? p.x : p.y) - line * 100.0, sa = a - floor(a / 100.0 + 0.5) * 100.0, run = step(13.0, al), g; // sd: from the middle of the street with the side, sa: from the crossing with the side
+            c = tarmac(p, sd, a, ko, line + (vert ? 0.0 : 57.0), run, px, nk, n0, n1, n2, g);
+            if (al > 10.0) { float w = 0.0, yl = 0.0, mine = (vert ? 1.0 : -1.0) * sd * sa, in0 = step(17.9, al), q = al - 19.6; // mine: positive on the side that drives up to this crossing
+              if (al > 17.4) { yl = ln(d - 0.16, 0.055, px) * in0; float da = bx(fract(a / 9.0) * 9.0, 0.0, 3.0, px); w = ln(d - 3.7, 0.06, px) * (mine > 0.0 && al < 30.0 ? in0 : da * in0) + ln(d - 7.4, 0.05, px) * in0; w += bx(d, 7.4, 9.5, px) * ln(fract((bal + 33.0) / 6.0 + 0.5) * 6.0 - 3.0, 0.05, px) * step(abs(bal), 33.5); if (mine > 0.0) w += bx(al, 17.45, 17.9, px) * bx(d, 0.25, 7.35, px); }
+              w += bx(al, 13.5, 16.3, px) * bx(fract(d / 1.2) * 1.2, 0.3, 0.9, px) * step(d, 9.5);
+              if (mine > 0.0 && q > 0.0 && q < 3.8) { float lx = d - (d < 3.7 ? 1.95 : 5.55); w += ln(lx, 0.07, px) * bx(q, 0.9, 3.6, px) + clamp((0.32 * clamp(q / 1.1, 0.0, 1.0) - abs(lx)) / px + 0.5, 0.0, 1.0) * bx(q, 0.02, 1.1, px); if (d > 3.7) { vec2 t = vec2((d - 5.55), q - 2.6); w += bx(t.x, 0.0, 0.62, px) * ln(t.y + 0.35 * t.x, 0.07, px) + clamp((0.26 * clamp((0.98 - t.x) / 0.42, 0.0, 1.0) - abs(t.y + 0.35 * t.x)) / px + 0.5, 0.0, 1.0) * bx(t.x, 0.56, 0.98, px); } } // arrows: straight on, or to the right as well
+              c = painted(c, vec3(0.60), w, g, n0, n1, px); c = painted(c, vec3(0.60, 0.37, 0.05), yl, g, n0, n1, px); }
+            c = gutter(c, bal, ko, dr, px, nk, n0, n1); gN = (n0.rg - 0.5) * 0.12;
           } else if (d < 13.4) {
-            vec2 t = p / 1.5; vec2 f = abs(fract(t) - 0.5); float j = clamp((max(f.x, f.y) - 0.488) * 1.5 / px + 0.5, 0.0, 1.0) * clamp(0.05 / px, 0.0, 1.0); c = vec3(0.34, 0.33, 0.31) * (0.86 + 0.2 * h21(floor(t))) * (0.72 + 0.5 * n1.g) * (0.9 + 0.2 * n0.r); c = mix(c, c * 0.45, j);
-            float k = bx(d, 10.0, 10.32, px); c = mix(c, vec3(0.46, 0.45, 0.43) * (0.8 + 0.3 * n0.g), k); c *= 1.0 - 0.6 * bx(d, 9.9, 10.05, px); c *= 1.0 - 0.3 * smoothstep(0.7, 0.9, n0.g * n1.b * 2.0); gR = 0.80 + 0.16 * h21(floor(t) + 5.0); gN = (n0.rg - 0.5) * 0.10; gH = (-0.022 * j + 0.09 * k + 0.006 * n0.r) * nk; // slabs with open joints, raised kerbstone
+            c = slabs(p, px, nk, n0, n1, n2); float o = ko, face = 0.0, y = 0.14, a = bal;
+            #ifdef SLAB
+              o = vO.x; face = vO.z; y = vY + 0.14; a = vO.y;
+            #endif
+            if (face > 1.5) { c = vec3(0.30, 0.29, 0.27) * (0.7 + 0.5 * n1.g) * (0.85 + 0.3 * n0.r); gR = 0.85; gH = 0.004 * n0.r * nk; } // a wedge of concrete
+            else { if (core > 0.5) c = studs(c, bl, bx(abs(a), 33.75, 36.45, px) * bx(o, -0.98, -0.36, px), px, nk);
+              if (o > -0.32 || face > 0.5) c = stone(p, a, o, face, y, abs(a) - 21.5, px, nk, n0, n1); }
 
           } else if (lt < 0.5 && hb < 0.8) { vec2 t = p / vec2(1.2, 0.6); t.x += 0.5 * mod(floor(t.y), 2.0); vec2 f = abs(fract(t) - 0.5); float j = step(0.47, max(f.x, f.y)) * clamp(0.06 / px, 0.0, 1.0); c = mix(vec3(0.33, 0.29, 0.25), vec3(0.3, 0.31, 0.32), h11(hb * 91.0)) * (0.82 + 0.3 * h21(floor(t))) * (0.7 + 0.5 * n1.g); c *= 1.0 - 0.4 * j; gR = 0.72 + 0.22 * h21(floor(t) + 9.0); gH = (-0.010 * j + 0.004 * h21(floor(t) + 2.0)) * nk; }
           else if (lt < 0.5) { c = vec3(0.14, 0.122, 0.125) * (0.7 + 0.6 * n1.g) * (0.8 + 0.4 * n0.r); gR = 0.9; }
@@ -211,7 +259,7 @@ export function groundMaterial(half, asph, lots) {
           if (shore < 0.0) { float T = uFogP.w; vec2 w1 = texture2D(uNoise, p / 61.0 + vec2(T * 0.012, T * 0.007)).gb - 0.5, w2 = texture2D(uNoise, p / 17.0 - vec2(T * 0.02, -T * 0.013)).gb - 0.5, w3 = texture2D(uNoise, p / 430.0 + T * 0.002).gb - 0.5;
             float k = clamp(30.0 / px, 0.0, 1.0); gN = (w1 * 0.16 + w2 * 0.12 * clamp(6.0 / px, 0.0, 1.0)) * k + w3 * 0.1; c = mix(vec3(0.10, 0.17, 0.16), vec3(0.008, 0.028, 0.045), smoothstep(0.0, -160.0, shore)); gR = 0.12 + 0.12 * (1.0 - k); }
         }
-        if (city > 0.5 && uFx.x > 0.01 && gR < 0.95) { float pud = smoothstep(0.47, 0.60, n1.b * 0.6 + n2.b * 0.4); c *= 1.0 - uFx.x * (0.38 + 0.25 * pud); gR = mix(gR, mix(0.34, 0.05, pud), uFx.x); gN *= 1.0 - 0.9 * pud * uFx.x; gW = uFx.x * mix(0.35, 1.0, pud); }
+        if (city > 0.5 && uFx.x > 0.01 && gR < 0.95) { float pud = puddle(n1.b, n2.b, ko_); c *= 1.0 - uFx.x * (0.38 + 0.25 * pud); gR = mix(gR, mix(0.34, 0.05, pud), uFx.x); gN *= 1.0 - 0.9 * pud * uFx.x; gW = uFx.x * mix(0.35, 1.0, pud); }
         diffuseColor.rgb *= c; }`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.a = 1.0 - 0.95 * gW;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;')
