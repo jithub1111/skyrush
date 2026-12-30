@@ -29,12 +29,14 @@ export function graze(car, n, v, dt) {
 }
 // A driven car runs into one that is not driven by the physics (traffic, parked). n points from the car to it, J: closing speed, k: its share of the weight,
 // end: which end of the car was struck (1 front, -1 rear, 0 the middle). Metal that folds takes speed with it, and a blow off the middle turns the car
-export const MASHED = 0.07, FULL = 26; // share of all speed lost in a crash at FULL m/s or more
+export const MASHED = 0.07, RAM = 0.34, FULL = 26; // share of all speed lost in a crash at FULL m/s or more: against a wall, and by whoever runs into a car (on top of what the push itself takes)
 export const hardness = (v) => clamp((v - 3) / (FULL - 3), 0, 1);
 export function recoil(car, n, J, k, end) {
-  const h = hardness(J); car.vel.addScaledVector(n, -J * k * (0.9 + 0.12 * h)); car.vel.multiplyScalar(1 - MASHED * Math.sqrt(h)); if (J > 1.5) car.shock = 0.9; car.fw(_f); car.up(_u); twist(car, n, J, end, h);
+  const h = hardness(J); car.vel.addScaledVector(n, -J * k * (0.9 + 0.12 * h)); ram(car, h, 1); if (J > 1.5) car.shock = 0.9; car.fw(_f); car.up(_u); twist(car, n, J, end, h);
   _p.copy(car.pos).addScaledVector(_f, end * 1.25).addScaledVector(n, 0.95); hurt(car, _p, _n.copy(n).negate(), J * 0.75);
 }
+// once per crash, not for every moment the two cars touch
+export function ram(car, h, k) { if (h <= 0 || car.mashT > 0) return; car.mashT = 0.35; car.vel.multiplyScalar(1 - RAM * k * Math.sqrt(h)); }
 function twist(car, n, J, end, h) { const s = _n.crossVectors(_f, n).dot(_u); car.w.addScaledVector(_u, clamp(-s * end * J * 0.06, -1.1, 1.1)); if (!car.spec.bike) nod(car, _f.dot(n), h); }
 // the nose dives when it meets something, the tail when it is struck from behind
 export function nod(car, front, h) { if (car.contacts < 3) return; car.fw(_f); car.up(_u); car.w.addScaledVector(_p.crossVectors(_u, _f), front * h * 1.3); }
