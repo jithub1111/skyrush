@@ -188,7 +188,7 @@ export class Car {
         if (w.driven && !hb) { // traction control: cornering grip comes first
           const room = Math.max(maxF * (pro && w.front ? 0.08 : pro ? 0.2 : 0.35), Math.sqrt(Math.max(0, maxF * maxF - Flat * Flat)) * 0.95);
           const d = drive / this.driven, hold = Math.sqrt(Math.max(0, (maxF / low) ** 2 - Flat * Flat)), over = drive > 0 && this.shiftT <= 0 ? Math.max(0, d - hold) / Math.max(1, maxF / low) : 0; // more pull than the tyre can take: it spins, and pulls a little less
-          w.whirl += (Math.min(TYRE.spin * 1.3, over * (spec.bike ? 3 : 11) * (1 - 0.9 * Math.min(1, speed / 17) * soil.grip * soil.grip)) - w.whirl) * Math.min(1, dt * 9); whirl += w.whirl / this.driven;
+          w.whirl += (Math.min(TYRE.spin * 0.9, over * (spec.bike ? 3 : 11) * (1 - 0.9 * Math.min(1, speed / 17) * soil.grip * soil.grip)) - w.whirl) * Math.min(1, dt * 9); whirl += w.whirl / this.driven;
           Flong += Math.max(-room, Math.min(room * (real ? 1 - TYRE.lose * Math.min(1, w.whirl / TYRE.spin) : 1), d));
         } else w.whirl = 0;
         // brakes (in g, 60/40 front bias) with ABS: never use the grip the tyre needs for cornering
@@ -305,7 +305,7 @@ export class Car {
   // ---------- engine and gearbox ----------
   // the pull at the driven wheels in newtons. In first the clutch slips until the car is rolling, so the engine can rev; at the limiter the spark is cut
   engine(dt, inp, vf) {
-    const { spec, tune: t } = this, top = GEARS[this.gear - 1], v = Math.abs(vf), r = Math.max((v + this.whirl) / top, this.gear === 1 ? 0.42 * inp.throttle : 0.08);
+    const { spec, tune: t } = this, top = GEARS[this.gear - 1], v = Math.abs(vf), r = Math.max((v + this.whirl * 0.6) / top, this.gear === 1 ? 0.42 * inp.throttle : 0.08);
     this.shiftT = Math.max(0, this.shiftT - dt); this.cut = Math.max(0, this.cut - dt); if (this.manual && r > 1.004) this.cut = 0.045;
     if (!(inp.throttle > 0)) return this.contacts && vf > 3 && inp.brake < 0.1 && !this.drift && !this.spun ? -this.mass * (this.lungs === 'ev' ? 1.5 : 0.4 + 1.1 * Math.min(1, r)) * (1.3 - 0.13 * this.gear) : 0; // foot off: the engine holds the car back, more in a low gear
     const f = inp.throttle * Math.min(spec.maxForce * Math.min(1.25, t.power), spec.power * 1000 * t.power * power(this.lungs, Math.min(1, r)) / Math.max(v, r * top, 1));
@@ -318,7 +318,7 @@ export class Car {
     const top = GEARS[this.gear - 1], low = this.gear > 1 ? GEARS[this.gear - 2] : 0;
     if (this.manual) { if (av < 4 && this.gear > 1 && this.shiftT <= 0) this.gear = 1; } // standing still: back into first
     else { if (this.contacts && av > top * 0.97 && this.gear < 7) { this.gear++; this.shiftT = 0.11; this.shifted = true; } else if (this.gear > 1 && av < low * (inp.throttle > 0.7 ? 0.84 : 0.72)) this.gear--; }
-    const slip = this.gear === 1 && this.contacts ? 0.42 * inp.throttle : 0, target = Math.min(this.cut > 0 ? 0.96 : 1, Math.max(0.16 + (this.contacts ? slip : 0.5 * inp.throttle), (av + this.whirl) / GEARS[this.gear - 1])); this.rpm += (target - this.rpm) * Math.min(1, dt * (this.cut > 0 ? 40 : 14));
+    const slip = this.gear === 1 && this.contacts ? 0.42 * inp.throttle : 0, target = Math.min(this.cut > 0 ? 0.96 : 1, Math.max(0.16 + (this.contacts ? slip : 0.5 * inp.throttle), (av + this.whirl * 0.6) / GEARS[this.gear - 1])); this.rpm += (target - this.rpm) * Math.min(1, dt * (this.cut > 0 ? 40 : 14));
   }
   // Too much gas in a bend, or braking deep into one, and the rear tyres go past their best slip angle: the tail steps out a little and comes back when the
   // player lifts or steers against it. Held on the gas and into the bend it grows into a drift, the same one the handbrake starts
