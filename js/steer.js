@@ -1,6 +1,7 @@
 // The steering wheel behind the arrow buttons. The arrows are on or off, so this decides how fast the wheels turn while one is held
 // and how fast they come back when it is let go. Nothing here looks at the road: the car only turns when the player turns it.
 const TAP = 0.16, BUILD = 1.7;
+export const BARS = [0.17, 1.8]; // tap and build on a motorcycle: the hands are quick, it is the bike that takes its time to lie over (ride in lean.js)
 export class Wheel {
   constructor() { this.s = 0; }
   // want: -1, 0 or 1; v: speed in m/s; slide: the car is drifting

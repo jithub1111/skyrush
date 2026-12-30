@@ -1,7 +1,7 @@
 // What a crash does to a car that is driven: the sheet metal folds where it was struck, paint is scraped off, lamps and windows break, and the car
 // loses speed and is turned by the blow. It is all looks and a moment's motion: a battered car drives as well as a new one.
 // car.harm is never changed, only replaced by a new one, so the rewind and the replay simply keep hold of the old ones.
-import * as THREE from 'three';
+import * as THREE from 'three'; import { THROW } from './lean.js';
 const V3 = THREE.Vector3, Q = THREE.Quaternion, SLOTS = 5, _p = new V3(), _n = new V3(), _u = new V3(), _f = new V3(), _q = new Q(), ONE = new V3(1, 1, 1);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), soft = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, r3 = (x) => Math.round(x * 1000) / 1000;
 // d: up to five dents, each [x, y, z of the blow, how wide, direction it went in (3), how deep]; s: scratches on the left, right, front, rear, 0 to 1;
@@ -11,7 +11,8 @@ const NEW = { d: [], s: [0, 0, 0, 0], w: null, out: [0, 0, 0, 0] };
 function folded(d, x, y, z) { let a = 0; for (const o of d) { const ex = x - o[0], ey = y - o[1], ez = z - o[2], s = ex * o[4] + ey * o[5] + ez * o[6], l = Math.hypot(ex - s * o[4], (ey - s * o[5]) * 0.75, ez - s * o[6]); a = Math.max(a, soft(o[3], o[3] * 0.25, l) * (1 - soft(0, 0.35 + 2.6 * o[7], s)) * Math.min(1, o[7] / 0.2)); } return a; }
 // a blow at p along n (into the car), met at v m/s. Below about 4 m/s only the paint suffers
 export function hurt(car, p, n, v) {
-  if (car.spec.bike || !(v > 3.5) || !car.hull) return; const H = car.harm || NEW, W = Math.abs(car.hull[0].x), L = Math.abs(car.hull[0].z), low = car.hull[0].y;
+  if (car.spec.bike) { const u = car.up(_u).dot(n); if (car.canFall && !car.thrown && (v > THROW && Math.abs(u) < 0.6 || v > 4 && u < 0.3 && n.y > 0.5)) car.knock = { v: car.prevVel.clone(), n: n.clone() }; return; } // too hard for a rider to hold on
+  if (!(v > 3.5) || !car.hull) return; const H = car.harm || NEW, W = Math.abs(car.hull[0].x), L = Math.abs(car.hull[0].z), low = car.hull[0].y;
   _q.copy(car.q).invert(); _p.copy(p).sub(car.pos).applyQuaternion(_q); _n.copy(n).applyQuaternion(_q); let deep, wide, front = 0;
   if (Math.abs(_n.y) > 0.75) { if (_n.y > 0) return; _p.set(clamp(_p.x, -0.5, 0.5), car.hull[2].y, clamp(_p.z, -0.8, 0.5)); _n.set(0, -1, 0); deep = Math.min(0.11, (v - 3.5) * 0.012); wide = 0.95; } // on its roof
   else { _n.y = 0; _n.normalize(); _p.y = low + 0.36; const flat = soft(0.86, 0.985, Math.abs(_n.z));
