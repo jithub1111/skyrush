@@ -26,7 +26,7 @@ export class Picker {
     addEventListener('keydown', (e) => { if (!this.open) return; const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code]; if (d) this.move(...d); else if (e.code === 'Escape') this.close(); else if (!/^(Tab|Enter|Space)$/.test(e.code)) return; else { e.stopPropagation(); return; } e.preventDefault(); e.stopPropagation(); }, true);
   }
   get on() { return this.open || this.wait; } // stays true until the button that closed it is let go, so that press does nothing else
-  show() { if (this.open) return; this.open = true; this.back = document.activeElement; this.x.el.classList.add('on'); this.x.el.classList.remove('keys'); this.draw(!!this.x.now().bike); }
+  show() { if (this.open) return; this.open = true; this.back = document.activeElement; this.x.el.classList.add('on'); this.x.el.classList.toggle('keys', !!(this.was.a || this.was.y)); this.draw(!!this.x.now().bike); }
   close() { if (!this.open) return; this.open = false; this.x.el.classList.remove('on'); this.back?.focus?.({ preventScroll: true }); }
   draw(bike) {
     const { el, esc, cars, more, now, rate } = this.x, own = cars().filter((c) => !c.bike === !bike), rest = more().filter((m) => !m.c.bike === !bike), me = now(), all = [...cars(), ...more().map((m) => m.c)], kinds = [false, true].filter((k) => all.some((c) => !c.bike === !k));
