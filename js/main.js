@@ -40,7 +40,7 @@ import { Replay } from './replay.js';
 import { Director, INTRO } from './director.js';
 import { Career, allEvents, targets, medal, pace } from './career.js'; import { Shop, ownParts, kitFor } from './tuning.js';
 import * as events from './events.js';
-import { TYPES, icon, renderCareer, renderTracks, renderParts, renderResults, badge, goalsHtml, goalText, fitted, rating, pic } from './ui.js';
+import { TYPES, icon, renderCareer, renderTracks, renderParts, renderResults, badge, goalsHtml, goalText, fitted, rating, pic, PadMenu } from './ui.js';
 import * as CITYMATS from './citymats.js';
 import { Effects, Streaks } from './effects.js';
 import { Rings } from './rings.js';
@@ -346,7 +346,15 @@ document.querySelectorAll('#touch button').forEach((b) => {
   window.visualViewport?.addEventListener('resize', () => { if (window.visualViewport.scale > 1.02 && view && view.content === fit) { view.content = fit + ', minimum-scale=1, user-scalable=no'; setTimeout(() => (view.content = fit), 400); } });
 }
 if (matchMedia('(pointer:coarse)').matches) { $('touch').classList.add('on'); document.body.classList.add('touchmode'); }
-let padPrev = {};
+let padPrev = {}, rear = false; // rear: the right stick is pressed in, the view is out of the back
+// the controller in the menus, see ui.js. The window with all cars has its own handling
+const padMenu = (app.padMenu = new PadMenu({
+  block: () => !up || !!app.picker?.on, driving: () => mode === 'race', took() { walk.padB = stroll.padB = true; },
+  start() { if ($('modal').classList.contains('on')) return; if (mode === 'race') pause(true); else if (mode === 'paused') { if ($('map').classList.contains('on')) openMap(false); else pause(false); } else if (mode === 'replay') $('rpPlay').click(); else if (mode === 'photo') $('phDone').click(); else if (shop.on) shop.x.close(); else hold(!held); },
+  back() { if (shop.on) shop.x.close(); else if (mode === 'paused') pause(false); },
+  map: (x, y, z, dt) => bigMap.stick(x, y, z, dt),
+}));
+const padLook = (v) => (Math.abs(v) < 0.14 ? 0 : Math.sign(v) * ((Math.abs(v) - 0.14) / 0.86) ** 1.4);
 const wheel = new Wheel();
 function readInput(dt = 1 / 60) {
   if (keysLost()) for (const k in keys) keys[k] = false;
@@ -358,17 +366,18 @@ function readInput(dt = 1 / 60) {
   };
   // on a motorcycle the rider's weight: Q back, E forward (they change gear in a manual box, then I and K or the number pad), or the left stick
   const moto = !!carSpec.bike, my = !profile.manual; if (moto) { inp.fwd = (k('KeyI', 'Numpad8') || my && k('KeyE') || touch.lnF ? 1 : 0) - (k('KeyK', 'Numpad5', 'Numpad2') || my && k('KeyQ') || touch.lnB ? 1 : 0); if (my) inp.yaw = 0; }
-  const gp = navigator.getGamepads?.()[0];
+  const gp = navigator.getGamepads?.()[0]; rear = false;
   if (gp) {
+    const P = (i) => !!gp.buttons[i]?.pressed && !padMenu.eaten(i);
     const ax = gp.axes[0] || 0; if (Math.abs(ax) > 0.12) { inp.steer = -ax; inp.analog = true; }
     const rt = gp.buttons[7]?.value || 0, lt = gp.buttons[6]?.value || 0;
-    inp.throttle = Math.max(inp.throttle, rt); inp.brake = Math.max(inp.brake, lt); if (gp.buttons[0]?.pressed || gp.buttons[5]?.pressed && !profile.manual) inp.nitro = true; // A (or RB, unless it changes gear): boost
-    if (gp.buttons[5]?.pressed && !padPrev.rb) gear(1); if (gp.buttons[2]?.pressed && !padPrev.x) gear(-1);
-    if (gp.buttons[1]?.pressed) inp.handbrake = true; // B: handbrake
+    inp.throttle = Math.max(inp.throttle, rt); inp.brake = Math.max(inp.brake, lt); if (P(0) || P(5) && !profile.manual) inp.nitro = true; // A (or RB, unless it changes gear): boost
+    if (P(5) && !padPrev.rb) gear(1); if (P(2) && !padPrev.x) gear(-1);
+    if (P(1)) inp.handbrake = true; // B: handbrake
     const ay = gp.axes[1] || 0; if (moto) { if (Math.abs(ay) > 0.25) inp.fwd = -Math.sign(ay) * Math.min(1, (Math.abs(ay) - 0.25) / 0.6); } else if (Math.abs(ay) > 0.3 && car.contacts === 0) { inp.throttle = Math.max(0, -ay); inp.brake = Math.max(0, ay); }
-    if (gp.buttons[3]?.pressed && !padPrev.y) respawn(); if (gp.buttons[4]?.pressed && !padPrev.lb) (chase.on ? chase.use() : startRewind());
-    if (gp.buttons[9]?.pressed && !padPrev.start) pause(mode === 'race');
-    padPrev = { on: gp.buttons.some((b) => b.pressed) || Math.abs(ax) > 0.12 || padPrev.on, lb: gp.buttons[4]?.pressed, rb: gp.buttons[5]?.pressed, x: gp.buttons[2]?.pressed, y: gp.buttons[3]?.pressed, start: gp.buttons[9]?.pressed };
+    if (P(3) && !padPrev.y) respawn(); if (P(4) && !padPrev.lb) (chase.on ? chase.use() : startRewind());
+    if (!race.menu) { rear = P(11); if (!rear) look.stick(padLook(gp.axes[2] || 0), padLook(gp.axes[3] || 0), dt); } // right stick: look around, pressed in: the view behind
+    padPrev = { on: gp.buttons.some((b) => b.pressed) || Math.abs(ax) > 0.12 || padPrev.on, lb: P(4), rb: P(5), x: P(2), y: P(3) };
   }
   // buttons and keys are on/off, so the wheel eases in and out. The game never steers or brakes for the player
   if (!inp.analog) inp.steer = wheel.turn(inp.steer, car.vel.length(), car.dd !== 0, dt, ...(moto ? BARS : [])); else wheel.set(inp.steer);
@@ -642,7 +651,7 @@ let race = null, camMode = 0, acc = 0;
 // cameras: 0 chase, 1 hood (looking over the bonnet), 2 far chase, 3 bumper
 const CAM_NAMES = ['Chase camera', 'Hood camera', 'Far chase camera', 'Bumper camera', 'Inside the car', 'Middle chase camera'], CAM_ORDER = [0, 4, 1, 5, 2, 3];
 // ---------- the view from the driver's seat ----------
-const cabin = (app.cabin = new Cabin({ scene })); const helmet = (app.helmet = new Helmet({ scene })), mirror = (app.mirror = new Mirror(renderer, city, PHONE)), mirAt = new THREE.Vector3(); let inCab = false, cabWas = false; const inHelmet = () => carSpec.bike && !car.thrown && (camMode === 3 || camMode === 4) && !!carMesh.userData.bike;
+const cabin = (app.cabin = new Cabin({ scene })); const helmet = (app.helmet = new Helmet({ scene })), mirror = (app.mirror = new Mirror(renderer, city, PHONE)), mirAt = new THREE.Vector3(); let inCab = false, cabWas = false; const inHelmet = () => !rear && carSpec.bike && !car.thrown && (camMode === 3 || camMode === 4) && !!carMesh.userData.bike;
 const cabReady = () => camMode === 4 && !carSpec.bike && cabin.prepare(duty ? 'toro' : carSpec.id, custom().color);
 function cabInfo() { // what the gauges and the screen show
   const st = race.test ? null : race.roam ? roamStatus() : events.status(race, X), pos = !race.chase && !race.crew && bots.length ? race.place || racePosition() : 0, mph = profile.units === 'mph', b = car.bonus; return { v: Math.round(Math.abs(car.vf || 0) * (mph ? 2.237 : 3.6)), mph, rpm: Math.min(1, car.rpm), gear: car.vf < -0.5 ? 'R' : car.gear, boost: [car.boost > 0 ? 1 : car.nitro, Math.min(1, b), Math.max(0, b - 1)], map: mini, round: race.roam,
@@ -1275,7 +1284,7 @@ const camUp = new THREE.Vector3(0, 1, 0), camPos = new THREE.Vector3(), camLook 
 const _fw = new THREE.Vector3(), _up = new THREE.Vector3(), _d = new THREE.Vector3(), _side = new THREE.Vector3(); let revCam = 0, shake = 0, shT = 0;
 // a thumb across the screen looks around: chaseCam0 places the camera as ever, and this turns it from there
 const look = (app.look = helmet.eyes = new Look({ canvas, gas: $('tGas'), may: () => mode === 'race' && !!race && !stroll.on && !race.done && !(race.intro > 0) })), lookMid = new THREE.Vector3();
-function lookAround() { if (inHelmet()) return; if (inCab || camMode === 1 || camMode === 3 || camMode === 4) look.head(camera); else look.orbit(camera, lookMid.copy(camPt).addScaledVector(camUp, 1), camUp, (a, b) => stroll.sight(a, b)); }
+function lookAround() { if (rear || inHelmet()) return; if (inCab || camMode === 1 || camMode === 3 || camMode === 4) look.head(camera); else look.orbit(camera, lookMid.copy(camPt).addScaledVector(camUp, 1), camUp, (a, b) => stroll.sight(a, b)); }
 function chaseCam(dt) {
   if (snapCam) look.reset(); look.step(dt, car.speed, inHelmet() ? 1.5 : camMode === 4 ? 1.9 : 0); chaseCam0(dt); lookAround(); shT += dt; shake = Math.max(0, shake - dt * 3.2); // one short, small nudge for a hard knock or landing; nothing at speed or in turns
   const k = shake * shake * 0.007;
@@ -1310,15 +1319,16 @@ function chaseCam0(dt) {
   // reversing: the chase camera swings smoothly round to look out of the back
   const revT = off ? 0 : car.contacts > 0 && vf < -1.5 ? 1 : vf > -0.3 || car.contacts === 0 ? 0 : revCam;
   revCam += (revT - revCam) * (1 - Math.exp(-dt * 2.5));
-  if (revCam > 0.001) { const th = Math.PI * (revCam * revCam * (3 - 2 * revCam)); _side.crossVectors(camUp, dir).normalize(); dir.multiplyScalar(Math.cos(th)).addScaledVector(_side, Math.sin(th)).normalize(); }
+  const back = rear ? 1 : revCam; // the right stick pressed in shows the same view at once
+  if (back > 0.001) { const th = Math.PI * (back * back * (3 - 2 * back)); _side.crossVectors(camUp, dir).normalize(); dir.multiplyScalar(Math.cos(th)).addScaledVector(_side, Math.sin(th)).normalize(); }
   const tallScreen = camera.aspect < 0.8, [dist, hgt] = camMode === 2 ? [13, 4.5] : camMode === 5 ? (tallScreen ? [10.8, 3.5] : [9.2, 2.9]) : carSpec.bike?.size && !tallScreen ? [3.3 + Math.min(0.7, car.speed * 0.01), 1.2] : carSpec.bike ? (tallScreen ? [6.2, 2.1] : [3.9 + Math.min(0.7, car.speed * 0.01), 1.4]) : tallScreen ? [8.6, 2.5] : [5.5 + Math.min(0.7, car.speed * 0.01), 1.55];
   // a tall car must not hide the road: the camera always stays clear above its roof, more so the taller and boxier it is
   const over = carSpec.bike ? 0 : (carSpec.model?.roof || carSpec.look?.roof || 1.2) - (carSpec.model?.wheelY || 0.34), tall = Math.max(0, over - 1.12), high = carSpec.bike ? hgt : Math.max(hgt, over + 0.55 + tall * 0.7);
   camera.near = 0.3;
-  if (camMode === 4 && !carSpec.bike && revCam < 0.5 && cabReady()) { inCab = true; const wy = carSpec.model?.wheelY || 0.34, roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2; camF.copy(_fw); camU.copy(_up); cabin.frame(dt, { car, mesh: carMesh, camera, env, high: roof - wy - 0.2, info: cabInfo(), boost: car.boost > 0 || car.nitroOn, rush: rush(car.speed) }); return; }
+  if (camMode === 4 && !carSpec.bike && back < 0.5 && cabReady()) { inCab = true; const wy = carSpec.model?.wheelY || 0.34, roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2; camF.copy(_fw); camU.copy(_up); cabin.frame(dt, { car, mesh: carMesh, camera, env, high: roof - wy - 0.2, info: cabInfo(), boost: car.boost > 0 || car.nitroOn, rush: rush(car.speed) }); return; }
   if (inHelmet()) { inCab = true; camF.copy(_fw); camU.copy(_up); helmet.frame(dt, { car, mesh: carMesh, camera, env, id: carSpec.id, info: cabInfo(), boost: car.boost > 0 || car.nitroOn, rush: rush(car.speed) }); return; } // out of the helmet, over the bars
   if (!off && (camMode === 1 || camMode === 3 || camMode === 4)) {
-    camF.lerp(_fw, ease(18, dt)).normalize(); camU.lerp(_up, ease(12, dt)).normalize(); const rev = revCam > 0.5 ? -1 : 1, hood = camMode === 1 || camMode === 4;
+    camF.lerp(_fw, ease(18, dt)).normalize(); camU.lerp(_up, ease(12, dt)).normalize(); const rev = back > 0.5 ? -1 : 1, hood = camMode === 1 || camMode === 4;
     const roof = carSpec.model?.roof || carSpec.look?.cab?.roof || 1.2, wy = carSpec.model?.wheelY || 0.34;
     if (hood) camera.position.copy(car.pos).addScaledVector(camU, roof - wy + 0.05).addScaledVector(camF, rev > 0 ? 0.75 : -0.6);
     else camera.position.copy(car.pos).addScaledVector(camU, 0.85).addScaledVector(camF, rev > 0 ? 0.3 : 0.3 - (carSpec.look?.l || 4.4) / 2); // backwards from the tail, with the car itself not drawn
@@ -1444,7 +1454,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   home.go(mode === 'garage' && showroom.ready && !leave.on && walk.on ? (walk.act instanceof Closet ? 2 : 1) : 0); if (!sized) resize();
   const rawMs = now - last, dt = Math.max(0, Math.min(0.05, rawMs / 1000)); last = now; picker.pad(mode === 'garage' && !held && $('garage').classList.contains('on'), now); if (rhythm.idle(rawMs)) return;
-  if (held) { mpFrame(dt); if (now - heldAt < 500) return; heldAt = now; stillLife(); return; } // paused at home: the picture is only kept alive
+  padMenu.frame(dt); if (held) { mpFrame(dt); if (now - heldAt < 500) return; heldAt = now; stillLife(); return; } // paused at home: the picture is only kept alive
   if (mode === 'results' && camera.aspect < 0.8) { const h = $('results').querySelector('.side').getBoundingClientRect().top; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.5 - h * 0.56, innerWidth, innerHeight); } else if (mode === 'results') { const r = $('results').querySelector('.side').getBoundingClientRect(); camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight); } else if (mode !== 'garage' && !(mode === 'menu' && ($('menu').classList.contains('on') || $('mp').classList.contains('on'))) && camera.view?.enabled) camera.clearViewOffset();
   inCab = false;
   if (mode === 'race') {

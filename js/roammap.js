@@ -55,6 +55,10 @@ export class Map2 {
     this.el.querySelectorAll('[data-zoom]').forEach((b) => (b.onclick = () => this.zoom(+b.dataset.zoom))); }
   zoom(f, m = [0, 0]) { const V = this.view, w = Math.max(1500, Math.min(17500, V.w * f)); V.x += m[0] * (V.w - w) * -1; V.z += m[1] * (V.w - w) * -1; V.w = w; this.move(); }
   move() { const V = this.view; V.x = Math.max(-1700, Math.min(7600, V.x)); V.z = Math.max(-8800, Math.min(6200, V.z)); if (!this.due) this.due = requestAnimationFrame(() => { this.due = 0; this.draw(); }); }
+  stick(x, y, z, dt) { // the right stick of a controller moves the map, the triggers zoom; let go, and the place closest to the middle is chosen
+    const V = this.view; if (x || y || Math.abs(z) > 0.1) { V.x -= x * V.w * dt * 0.7; V.z -= y * V.w * dt * 0.7; if (Math.abs(z) > 0.1) this.zoom(Math.exp(-z * dt * 1.6)); else this.move(); if (x || y) this.sought = true; return; }
+    if (!this.sought) return; this.sought = false; let b = null, d = 170; for (const q of this.spots) { const e = Math.hypot(q.x - 500, q.y - 500); if (e < d) { d = e; b = q; } } if (b) this.pick(b.id);
+  }
   look(id) { const V = this.view, P = this.api.car.pos, q = id[0] === '&' ? this.api.life.find(id)?.street : id[0] === '#' ? DOWNTOWN : id[0] === '!' || id[0] === '%' ? (turfSpot(id) || driftSpot(id)).street : id[0] === '@' ? homeOf(id.slice(1)).street : null, x = q ? q.x : P.x; const z = q ? q.z : P.z; if (Land.at(x, z)) { V.w = 5200; V.x = Math.abs(z) > 1700 && x < 1700 ? 200 : Math.max(3400, Math.min(5200, x)); V.z = z; } else Object.assign(V, { x: 270, z: 90, w: 4240 }); }
   open() { const f = this.pick; this.pick = (id) => { this.look(id); f.call(this, id); }; try { this.first(); } finally { delete this.pick; } }
   first() { const r = this.api.roam, m = this.api.crew().list(); if (m.length && !r.live) { this.pick(m[0].id); return; } this.pick(r.home ? ('!%&#'.includes(r.home[0]) ? r.home : '@' + r.home) : Land.at(this.api.car.pos.x, this.api.car.pos.z) && !r.live && this.near() || r.dest); }

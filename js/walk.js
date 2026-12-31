@@ -138,7 +138,7 @@ const _q3 = new V3();
 const LOOK = { side: 0.45, off: 14, wait: 1.1, back: 2.6, roll: 3, up: 0.32, down: -1.05, low: 0.35 }; // where a thumb counts, metres per second that count as moving, limits up and down, lowest camera above the middle of the car
 export class Look {
   constructor({ canvas, gas, may }) {
-    Object.assign(this, { id: null, gas: false, x: 0, y: 0, ty: 0, tp: 0, yaw: 0, pitch: 0, idle: 0 });
+    Object.assign(this, { may, id: null, gas: false, x: 0, y: 0, ty: 0, tp: 0, yaw: 0, pitch: 0, idle: 0 });
     canvas.addEventListener('pointerdown', (e) => { if (this.id !== null || !may() || (e.pointerType === 'mouse' ? e.button !== 0 : e.clientX < innerWidth * LOOK.side)) return; this.take(e, false); });
     gas?.addEventListener('pointerdown', (e) => { if (this.id === null && may()) this.take(e, true); });
     addEventListener('pointermove', (e) => {
@@ -149,6 +149,7 @@ export class Look {
     for (const n of ['pointerup', 'pointercancel']) addEventListener(n, (e) => { if (e.pointerId === this.id) this.id = null; }); addEventListener('blur', () => (this.id = null));
   }
   take(e, gas) { this.id = e.pointerId; this.gas = gas; this.x = e.clientX; this.y = e.clientY; }
+  stick(x, y, dt) { if (!x && !y || !this.may()) return; this.ty -= x * dt * 2.8; this.tp = clamp(this.tp - y * dt * 1.9, LOOK.down, LOOK.up); this.idle = 0; } // the right stick of a controller, as on foot
   reset() { this.ty = this.tp = this.yaw = this.pitch = 0; }
   get on() { return Math.abs(this.yaw) + Math.abs(this.pitch) > 1e-4; }
   step(dt, speed, most) { // most: how far the head turns (inside the car); none round the car

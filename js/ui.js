@@ -48,3 +48,50 @@ export function renderResults(el, r, x) { // r: { title, medal, big, rows, pay, 
   if (r.pay) { const t0 = performance.now(), e = el.querySelector('#rCr'), run = () => { if (!e.isConnected) return; const k = Math.min(1, Math.max(0, (performance.now() - t0 - 700) / 900)); e.textContent = Math.round(r.pay.total * (1 - (1 - k) ** 3)).toLocaleString('en'); if (k < 1) setTimeout(run, 30); }; run(); }
 }
 export { TYPES, CHAPTERS, targets, rating, fitted, PARTS };
+
+// Every menu with a game controller: D-pad or left stick moves the orange frame, A chooses, B goes back, Start pauses and goes on. Left and right move a slider or a
+// choice, the right stick scrolls. The frame shows only while the controller is in use; the mouse, a finger or a key hides it again.
+const PICKS = 'button,a[href],select,summary,textarea,input:not([type=color])', BACK = '#mCancel,#haGo,#pzResume,#mapX,#phDone,#rpDone,#edExit,#ofNo,button[data-go=menu]';
+const seen = (e) => (e.checkVisibility ? e.checkVisibility({ visibilityProperty: true }) : e.getClientRects().length > 0) && e.getBoundingClientRect().width > 1;
+export class PadMenu {
+  constructor(x) { // x: { block(), start(), back(), driving(), took(), map }
+    Object.assign(this, { x, on: false, el: null, root: null, was: 0, eat: 0, way: '', next: 0, since: 0, at: null });
+    for (const n of ['pointerdown', 'keydown']) addEventListener(n, () => { this.on = false; this.mark(null); }, true);
+  }
+  top() { return document.querySelector('#modal.on,#instBox.on') || document.querySelector('#halt.on') || document.querySelector('.screen.on:not(#hud):not(#walk):not(#leave)'); }
+  list() { return [...this.root.querySelectorAll(PICKS)].filter((e) => !e.disabled && seen(e)); }
+  mark(e) { if (this.el !== e) { this.el?.classList.remove('padsel'); this.el = e; } if (!e) return; e.classList.add('padsel'); const r = e.getBoundingClientRect(); this.at = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+  go(e) { e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); this.mark(e); }
+  first() { const l = this.list(); return l.find((e) => e.matches('.pri')) || l[0]; }
+  near() { let b = null, d = 1e9; for (const e of this.list()) { const r = e.getBoundingClientRect(), q = Math.hypot(r.left + r.width / 2 - this.at.x, r.top + r.height / 2 - this.at.y); if (q < d) { d = q; b = e; } } return b; } // a list drawn anew: the same place in it
+  eaten(i) { return !!(this.eat >> i & 1); } // a button that chose something in a menu does nothing on the road until it is let go
+  move(way, again) {
+    const side = way === 'left' || way === 'right', s = way === 'right' || way === 'down' ? 1 : -1, c = this.el;
+    if (side && c.type === 'range') { const lo = +c.min || 0, hi = +(c.max || 100), st = c.step === 'any' ? 0 : +c.step || 1; c.value = +c.value + s * Math.max(st, (hi - lo) / 20); c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); return; }
+    if (side && c.tagName === 'SELECT') { this.turn(c, s, false); return; }
+    const box = (e) => { const r = e.getBoundingClientRect(); return side ? [r.left, r.right, r.top, r.bottom] : [r.top, r.bottom, r.left, r.right]; }, a = box(c), ma = (a[0] + a[1]) / 2; let best = null, bd = 1e9, far = null, fd = -1e9;
+    for (const e of this.list()) {
+      if (e === c) continue; const b = box(e), d = ((b[0] + b[1]) / 2 - ma) * s, off = Math.max(0, b[2] - a[3], a[2] - b[3]), slip = Math.abs(b[2] + b[3] - a[2] - a[3]) / 2; if (!side && off < 1 && -d > fd) { fd = -d; far = e; }
+      if (d < 4 || !side && b[0] >= a[0] && b[1] <= a[1]) continue; const gap = Math.max(0, s > 0 ? b[0] - a[1] : a[0] - b[1]), v = gap + off * (side ? 6 : 0.4) + slip * 0.15 + d * 0.05; if (side && off > 30) continue; if (v < bd) { bd = v; best = e; } // the small buttons on a card lie sideways of it
+    }
+    if (best) this.go(best); else if (!again && far && fd > 4) this.go(far); // past the end: round to the other end
+  }
+  turn(c, s, round) { const n = c.options.length, i = round ? (c.selectedIndex + s + n) % n : Math.max(0, Math.min(n - 1, c.selectedIndex + s)); if (i === c.selectedIndex) return; c.selectedIndex = i; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }
+  press(e) { if (e.tagName === 'SELECT') this.turn(e, 1, true); else if (e.matches('textarea,input:not([type]),input[type=text],input[type=number]')) e.focus(); else if (e.type !== 'range') e.click(); }
+  frame(dt) {
+    const gp = navigator.getGamepads?.()[0]; if (!gp) { this.was = this.eat = 0; if (this.el) this.mark(null); return; }
+    let now = 0; gp.buttons.forEach((b, i) => { if (b.pressed) now |= 1 << i; }); const hit = now & ~this.was, down = (i) => hit >> i & 1; this.was = now; this.eat &= now;
+    if (this.x.block()) { this.eat |= now & ~0xc0; this.mark(null); this.root = null; return; }
+    if (down(9)) { this.on = true; this.x.start(); }
+    const root = this.top(); if (root !== this.root) { this.root = root; this.since = 0; this.way = ''; this.mark(null); this.at = null; } if (!root) return;
+    this.since += dt; this.eat |= now & ~0xc0; if (now & 1) this.x.took(); // the triggers stay free, so one can go on with the gas already down
+    const ax = (i) => { const v = gp.axes[i] || 0; return Math.abs(v) < 0.2 ? 0 : v; }, drive = this.x.driving(), lx = drive ? 0 : ax(0), ly = drive ? 0 : ax(1), rx = drive ? 0 : ax(2), ry = drive ? 0 : ax(3);
+    const way = now >> 12 & 1 || ly < -0.55 ? 'up' : now >> 13 & 1 || ly > 0.55 ? 'down' : now >> 14 & 1 || lx < -0.55 ? 'left' : now >> 15 & 1 || lx > 0.55 ? 'right' : '';
+    if (way || hit || rx || ry) this.on = true; if (!this.on) return;
+    if (this.el && !(this.el.isConnected && root.contains(this.el) && seen(this.el))) { this.el.classList.remove('padsel'); this.el = null; } const fresh = !this.el; if (fresh) { const e = this.at ? this.near() : this.first(); if (e) this.go(e); }
+    if (root.id === 'map') this.x.map(rx, ry, (gp.buttons[7]?.value || 0) - (gp.buttons[6]?.value || 0), dt); else if (ry && this.el) { let p = this.el; while (p && p !== root.parentElement && p.scrollHeight <= p.clientHeight + 2) p = p.parentElement; if (p && p !== root.parentElement) p.scrollTop += ry * dt * 900; }
+    if (way !== this.way) { this.way = way; this.next = 0.38; if (way && this.el && !fresh) this.move(way, false); } else if (way && (this.next -= dt) < 0) { this.next = 0.11; if (this.el) this.move(way, true); }
+    if (this.since < 0.35) return; // a card that comes up while one drives is not answered by the boost button
+    if (down(0) && this.el) this.press(this.el); else if (down(1)) { const b = [...root.querySelectorAll(BACK)].find(seen); if (b) b.click(); else this.x.back(); }
+  }
+}
