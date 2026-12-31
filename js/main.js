@@ -13,7 +13,7 @@ import { City } from './city.js';
 import * as Land from './land.js';
 import { Turf, GANGS, allRaces as turfRaces, trackOf, sizeOf, turfSpot, findSpots } from './turf.js';
 import { renderTurf } from './turfmap.js';
-import { STARTER, FIELD, SLOW, tierOf, priceOf, stock, rival, bossSpec, bossParts } from './market.js'; import { fill as fillPics, renderFound, renderHead, renderCars, racers } from './takeover.js'; import { LOOKS as BOSS } from './boss.js';
+import { STARTER, FIELD, SLOW, forSale, tierOf, priceOf, stock, rival, bossSpec, bossParts } from './market.js'; import { fill as fillPics, renderFound, renderHead, renderCars, racers } from './takeover.js'; import { LOOKS as BOSS } from './boss.js';
 import { Outlands } from './outland.js';
 import { Lawn } from './green.js';
 import { PRESETS } from './tracks.js';
@@ -68,7 +68,7 @@ import { Depart, Trip } from './depart.js';
 import { Enter } from './enter.js';
 import { Ride } from './lift.js';
 import { Cabin } from './cabin.js'; import { Mirror } from './mirror.js'; import { Helmet } from './helmet.js';
-import { bays } from './bays.js';
+import { bays, pictures, Picker } from './bays.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -393,7 +393,7 @@ const cue = (...a) => { if (audio && profile.sound) audio.tone(...a); };
 // ---------- screens ----------
 let mode = 'menu', held = false, heldAt = 0;
 const screens = ['map', 'offer', 'menu', 'mp', 'tracks', 'career', 'photo', 'garage', 'shop', 'walk', 'leave', 'settings', 'hud', 'pause', 'results', 'replay', 'ed'];
-function show(name) { if (name !== 'hud') document.body.classList.remove('cine'); if (name !== 'garage' && name !== 'walk' && name !== 'shop') showroom.show(null, false); if (name !== 'walk') walk.stop(); screens.forEach((s) => $(s).classList.toggle('on', s === name)); if (app.stroll?.on) { const stroll = app.stroll; stroll.held = name !== 'hud'; if (name === 'hud') $('walk').classList.add('on'); else if (/^(menu|garage|tracks|results)$/.test(name)) stroll.drop(); } }
+function show(name) { if (name !== 'garage') app.picker?.close(); if (name !== 'hud') document.body.classList.remove('cine'); if (name !== 'garage' && name !== 'walk' && name !== 'shop') showroom.show(null, false); if (name !== 'walk') walk.stop(); screens.forEach((s) => $(s).classList.toggle('on', s === name)); if (app.stroll?.on) { const stroll = app.stroll; stroll.held = name !== 'hud'; if (name === 'hud') $('walk').classList.add('on'); else if (/^(menu|garage|tracks|results)$/.test(name)) stroll.drop(); } }
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { if (b.closest('#menu') && b.dataset.go !== 'settings') setCareer(b.dataset.go === 'career'); go(b.dataset.go); })); // the main menu decides whether one plays the career or the free game
 function go(where) {
   if (up && ['race', 'paused', 'photo', 'results', 'replay'].includes(mode)) place.clear(); hold(false); initAudio();
@@ -576,6 +576,7 @@ const TUNES = [
   ['steer', 'Steering', 0.6, 1.4, 0.05, 'Steering lock and response.'],
 ];
 function renderGarage() {
+  $('carAll').textContent = career.on ? 'See all cars' : `See all ${CARS.filter((c) => !c.bike === !carSpec.bike).length} ${carSpec.bike ? 'motorcycles' : 'cars'}`; if (!renderGarage.pics) renderGarage.pics = setTimeout(pictures, 2500); // the pictures are there before the page is opened
   staticPose(); syncCarMesh(carMesh, car); fx.dress(carMesh, carSpec); showroom.show(carMesh, true, carSpec.look); showroom.repark();
   (profile.kind ||= {})[carSpec.bike ? 'bike' : 'car'] = carSpec.id; $('carKind').querySelectorAll('button').forEach((b) => { const on = (b.dataset.kind === 'bike') === !!carSpec.bike; b.classList.toggle('sel', on); b.ariaPressed = on; });
   $('carName').textContent = carSpec.name; const ls = liveSpec(), rt = rating(ls); $('carRate').innerHTML = `<span class="rate"><b class="${rt.c}">${rt.c}</b><span>${rt.n}</span></span>`; $('gCr').textContent = career.d.credits.toLocaleString('en') + ' cr'; $('garage').classList.toggle('career', career.on); if (career.on) { $('partsBody').innerHTML = '<button class="pri" style="width:100%">Upgrade this car</button>'; $('partsBody').firstChild.onclick = () => openShop(carSpec.id, () => go('garage')); } else renderParts($('partsBody'), { career, spec: carSpec, buy(k) { if (career.buy(carSpec.id, k)) { cue([660, 880, 1320], 0.18, 0.16, 0.06); car.configure(liveSpec(), tune()); renderGarage(); } } }); $('carBlurb').textContent = carSpec.blurb;
@@ -616,8 +617,10 @@ Object.assign(shop.x, { el: $('shopP'), base: (c) => paid(c), paints: PAINTS, fi
 app.openShop = openShop; app.shop = shop;
 let wanted = null; const nextCar = (d) => { const c = wanted || carSpec, l = fleet().filter((q) => !q.bike === !c.bike); return l[(l.indexOf(c) + d + l.length) % l.length]; }; // cars and motorcycles each go round on their own
 const beside = () => { const c = carSpec; if (!navigator.connection?.saveData) loadCarModel(c).then(() => (carSpec === c ? loadCarModel(nextCar(1)) : 0)).then(() => (carSpec === c ? loadCarModel(nextCar(-1)) : 0)).catch(() => {}); }; // the cars one tap away are fetched ahead
-let picking = 0; const pickCar = (d) => { const c = d.id ? d : nextCar(d), n = ++picking; wanted = c; (modelReady(c) ? Promise.resolve() : loadLite(c)).catch(() => {}).then(() => { if (n !== picking) return; wanted = null; carSpec = c; profile.car = c.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(c); audio?.setCar(c.id); beside(); }); };
+let picking = 0; const pickCar = (d) => { const c = d.id ? d : nextCar(d), n = ++picking; wanted = c; $('carName').textContent = c.name; if (!modelReady(c) && !liteReady(c)) $('carBlurb').textContent = 'Loading…'; (modelReady(c) ? Promise.resolve() : loadLite(c)).catch(() => {}).then(() => { if (n !== picking) return; wanted = null; carSpec = c; profile.car = c.id; saveProfile(); rebuildCar(); renderGarage(); ensureModel(c); audio?.setCar(c.id); beside(); }); };
 $('carPrev').onclick = () => pickCar(-1); $('carNext').onclick = () => pickCar(1);
+// every car on one page; in the career the ones still for sale are shown below with their price
+const picker = (app.picker = new Picker({ el: $('picker'), esc, cars: fleet, more: () => (career.on ? forSale().filter((c) => !career.owns(c.id)).map((c) => ({ c, note: priceOf(c.id).toLocaleString('en') + ' cr' })) : []), now: () => wanted || carSpec, rate: (c) => rating(fitted(career.on ? stock(c) : c, career.ups(c.id))), pick: pickCar, buy() { profile.careerTab = 'cars'; go('career'); } })); $('carAll').onclick = () => picker.show();
 
 // time of day: day, sunset or night, chosen beside the car or in the track list
 function renderTimes() { document.querySelectorAll('.times').forEach((e) => { e.innerHTML = Object.entries(SKIES).map(([k, v]) => `<button class="sm${env.key === k ? ' sel' : ''}" data-t="${k}" aria-pressed="${env.key === k}">${v.name}</button>`).join(''); e.querySelectorAll('button').forEach((b) => (b.onclick = () => { app.setTime(b.dataset.t); renderTimes(); })); }); }
@@ -1440,7 +1443,7 @@ function frame(now) {
   renderer.info.reset();
   requestAnimationFrame(frame);
   home.go(mode === 'garage' && showroom.ready && !leave.on && walk.on ? (walk.act instanceof Closet ? 2 : 1) : 0); if (!sized) resize();
-  const rawMs = now - last, dt = Math.max(0, Math.min(0.05, rawMs / 1000)); last = now; if (rhythm.idle(rawMs)) return;
+  const rawMs = now - last, dt = Math.max(0, Math.min(0.05, rawMs / 1000)); last = now; picker.pad(mode === 'garage' && !held && $('garage').classList.contains('on'), now); if (rhythm.idle(rawMs)) return;
   if (held) { mpFrame(dt); if (now - heldAt < 500) return; heldAt = now; stillLife(); return; } // paused at home: the picture is only kept alive
   if (mode === 'results' && camera.aspect < 0.8) { const h = $('results').querySelector('.side').getBoundingClientRect().top; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.5 - h * 0.56, innerWidth, innerHeight); } else if (mode === 'results') { const r = $('results').querySelector('.side').getBoundingClientRect(); camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.right + innerWidth) / 2, 0, innerWidth, innerHeight); } else if (mode !== 'garage' && !(mode === 'menu' && ($('menu').classList.contains('on') || $('mp').classList.contains('on'))) && camera.view?.enabled) camera.clearViewOffset();
   inCab = false;

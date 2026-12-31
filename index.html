@@ -250,6 +250,7 @@ section{margin-top:16px}
 .decor .sws .sw{width:38px;height:38px}summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:36px}summary::-webkit-details-marker{display:none}summary::after{content:'';width:10px;height:10px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:6px}details[open]>summary::after{transform:rotate(225deg)}
 #leave{pointer-events:auto;cursor:pointer}#leave span{position:absolute;right:20px;bottom:18px;font-size:14px;color:#dfe6f5;opacity:.75;text-shadow:0 1px 6px #000}
 #halt{position:fixed;inset:0;z-index:45;display:none;place-items:center;background:rgba(4,7,14,.5)}#halt.on{display:grid}#halt .panel{width:min(320px,86vw)}
+#picker{position:fixed;inset:0;z-index:30;display:none;place-items:center;background:rgba(4,7,14,.55);padding:max(10px,env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) max(10px,env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px))}#picker.on{display:grid}#picker .panel{width:min(1180px,100%);max-height:100%;min-height:0;display:flex;flex-direction:column;padding:12px 14px;background:rgba(10,16,32,.94);box-sizing:border-box}#picker .pkTop,#picker .pkBuy{display:flex;gap:10px;align-items:center;justify-content:space-between}#picker .pkBuy{margin-top:16px}#picker .pkBuy h4{margin:0}#picker .pkBuy button{display:block;padding:8px 12px}#picker .pkB{flex:1;min-height:0;overflow:auto;margin-top:8px;padding:2px;overscroll-behavior:contain}#picker .pickcar{grid-template-columns:repeat(auto-fill,minmax(min(150px,44%),1fr));margin-top:4px}#picker .pickcar button{position:relative}#picker .pickcar span b{font-weight:600}#picker .pickcar .rate{position:absolute;top:6px;right:6px;font-size:12px;font-style:normal;background:rgba(6,10,20,.8)}#picker .pickcar .rate b,#picker .pickcar .rate span{padding:1px 6px;min-height:0;font-weight:400}#picker .pickcar [aria-disabled]{opacity:.55;cursor:default}#picker button:focus{outline:none}#picker.keys button:focus{outline:3px solid var(--cy);outline-offset:-1px}
 canvas.still{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;transition:opacity .45s ease-in-out}#fade{position:fixed;inset:0;z-index:40;background:#000;opacity:0;pointer-events:none;transition:opacity .3s}#fade.on{opacity:1}
 </style>
 </head>
@@ -310,6 +311,7 @@ canvas.still{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;t
   <button id="gWalk" class="big2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4" r="2.1"/><path d="M9.5 21l2-6.2L9 12.2l1.2-5 3.4.4 1.7 3 3 1M13.8 14.4L16.5 21M10.2 7.4L7 9.3V13"/></svg><span>Walk around<small>See your cars up close, then take the lift to the bar and balconies</small><small class="w">Your garage is loading</small></span></button>
   <div class="seg wide" id="carKind" style="margin:10px 0 2px"><button data-kind="car">Cars</button><button data-kind="bike">Motorcycles</button></div>
   <section class="row carpick" style="justify-content:space-between"><button id="carPrev" aria-label="Previous car">◀</button><div style="text-align:center"><h3 id="carName"></h3><div id="carRate" style="margin:5px 0"></div><div class="muted" id="carBlurb" style="font-size:14px"></div></div><button id="carNext" aria-label="Next car">▶</button></section>
+  <button id="carAll" style="width:100%;margin-top:10px">See all cars</button>
   <section id="carStats"></section>
   <section><div class="row" style="justify-content:space-between"><h3>Parts</h3><span id="gCr" class="pay"></span></div><div id="partsBody"></div></section>
   <div class="muted" id="carCredit" style="font-size:12px"></div>
@@ -418,6 +420,7 @@ canvas.still{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;t
   <div id="edstats"></div>
 </div>
 
+<div id="picker"></div>
 <div class="modal" id="modal"><div class="panel"><h3 id="mTitle"></h3><p class="muted" id="mText" style="margin:8px 0"></p><textarea id="mArea" spellcheck="false"></textarea>
   <div class="row" style="margin-top:10px;justify-content:flex-end"><span id="mNote" class="muted" style="margin-right:auto"></span><button id="mCopy">Copy</button><button class="pri" id="mOk">OK</button><button id="mCancel">Close</button></div></div></div>
 
