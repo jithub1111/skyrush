@@ -1135,8 +1135,9 @@ const _hp = new THREE.Vector3(), _hc = new THREE.Color();
 // everyone in the race, in a fixed order, for the replay
 function cast() { if (cast.race !== race) { cast.race = race; cast.l = [{ car, mesh: carMesh, id: 'p' }, ...[...bots, ...police.units].map((b) => ({ car: b.car, mesh: b.mesh, id: b.name, b }))]; } for (const a of cast.l) { const b = a.b; a.inp = b ? b.inp : lastInp; a.idx = b ? b.idx : race.idx; a.gone = !!b?.gone; a.out = !!b?.out; } return cast.l; }
 function replayFrame(dt) { // one picture of the replay: cars, effects, camera
-  const go = replay.step(dt, path, traffic, kerb); for (const a of replay.actors) { a.mesh.visible = a.showing; syncCarMesh(a.mesh, a.car); }
-  replay.view(dt, path, director); if (replay.cut) { fx.trails.clear(); const f = $('cut'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
+  const go = replay.step(dt, path, traffic, kerb); for (const a of replay.actors) { a.mesh.visible = a.showing; a.mesh.userData.hid = false; syncCarMesh(a.mesh, a.car); }
+  replay.view(dt, path, director); for (const a of replay.actors) if (a.showing && a.mesh !== carMesh) clearView(a.mesh, a.b?.spec?.id || a.id); // the lens is never inside a rival
+  if (replay.cut) { fx.trails.clear(); const f = $('cut'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
   const p = env.p; sunTint.set(...p.haze).multiplyScalar(0.9).addScalar(p.night > 0.9 ? 0.03 : 0.25); for (const a of replay.actors) carLevel(a.mesh, Math.min(a.mesh === carMesh ? 17 : 1e9, a.mesh.position.distanceTo(camera.position) * grain())); if (go > 0) for (const a of replay.actors) if (a.showing) fx.car(a.car, a.mesh, a.view, go, a.id, a.car.pos.distanceToSquared(camera.position) < 14000); fx.update(go, renderer.domElement.height, sunTint);
   police.blink(camera.position); chase.blink(camera.position, carMesh.userData.kit); traffic.draw(camera.position, p.night); env.follow(car.pos, car.speed > 3 ? _d.copy(car.vel).normalize() : car.fw(_d)); headlights(); lastInp = replay.actors[0].view;
 }
