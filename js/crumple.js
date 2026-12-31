@@ -69,8 +69,11 @@ vec4 fold(vec3 p) { vec4 o = vec4(0.0); float up = 0.0, k = -9.0; for (int i = 0
 #endif
   float m = length(o.xyz) / 0.36; o.xyz /= sqrt(sqrt(1.0 + m * m * m * m)); o.y += up * 1.25 * smoothstep(0.3, 0.75, p.y - uHn.y); return o; }
 `;
-const VERT = FOLD;
-const VPLACE = `vHarm = vec4(0.0); if (uHn.x > 0.5) { mat4 hM = uCar * modelMatrix; vec3 p = (hM * vec4(position, 1.0)).xyz; vec4 a = fold(p); vHarm = vec4(p, a.w); if (a.w > 0.0) transformed += inverse(mat3(hM)) * a.xyz; }`;
+// The rear wing of some cars moves as one piece (see below): aWing tells which corners belong to it, uWing how far up, back and tilted it is, uWingAt where it turns and where it is
+const WING = `attribute float aWing; uniform vec4 uWing, uWingAt; float wingOf(vec3 p) { return uWing.w > 0.5 && p.y > uWingAt.z && p.z < uWingAt.w ? aWing : 0.0; }\n`, VTILT = `{ float a = uWing.z * wingOf(position), c = cos(a), s = sin(a); objectNormal.yz = vec2(c * objectNormal.y - s * objectNormal.z, s * objectNormal.y + c * objectNormal.z); }`;
+const VERT = WING + FOLD;
+const VPLACE = `{ float k = wingOf(position); if (k > 0.0) { float c = cos(uWing.z), s = sin(uWing.z); vec2 e = transformed.yz - uWingAt.xy; transformed.yz += k * (vec2(c * e.x - s * e.y, s * e.x + c * e.y) - e + uWing.xy); } }
+vHarm = vec4(0.0); if (uHn.x > 0.5) { mat4 hM = uCar * modelMatrix; vec3 p = (hM * vec4(position, 1.0)).xyz; vec4 a = fold(p); vHarm = vec4(p, a.w); if (a.w > 0.0) transformed += inverse(mat3(hM)) * a.xyz; }`;
 const FRAG = `uniform vec4 uScuff, uWeb; uniform sampler2D uMarks; float hBare, hDull, hCrack;\n#define HARM_FINE\n${FOLD}${NOISE}\n`;
 const FSKIN = `hBare = hDull = hCrack = 0.0; if (uHn.x > 0.5) { vec3 p = vHarm.xyz; float a = vHarm.w, y = p.y - uHn.y;
 #ifdef HARM_GLASS
@@ -99,14 +102,14 @@ const FSKIN = `hBare = hDull = hCrack = 0.0; if (uHn.x > 0.5) { vec3 p = vHarm.x
 function fit(m, U, glass) {
   if (m.userData.harm) return; Object.defineProperty(m.userData, 'harm', { value: true, enumerable: false }); const before = m.onBeforeCompile, key = m.customProgramCacheKey.call(m); if (glass) (m.defines ||= {}).HARM_GLASS = '';
   m.onBeforeCompile = function (sh, r) { before?.call(m, sh, r); Object.assign(sh.uniforms, U);
-    sh.vertexShader = VERT + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VPLACE);
+    sh.vertexShader = VERT + sh.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + VTILT).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VPLACE);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <clearcoat_normal_fragment_begin>', FSKIN + '\n#include <clearcoat_normal_fragment_begin>')
       .replace('#include <lights_physical_fragment>', 'totalEmissiveRadiance *= 1.0 - smoothstep(0.32, 0.5, vHarm.w);\n#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= (1.0 - hBare) * (1.0 - 0.45 * hDull); material.clearcoatRoughness = min(1.0, material.clearcoatRoughness + 0.35 * hDull);\n#endif').replace('#include <opaque_fragment>', '#ifdef HARM_GLASS\ndiffuseColor.a = max(diffuseColor.a, hCrack * 0.8);\n#endif\n#include <opaque_fragment>'); };
   m.customProgramCacheKey = () => key + '|harm';
 }
 // Once a car is put together. body: everything but its wheels
 export function fitHarm(root, body, ground) {
-  const V4 = () => Array.from({ length: SLOTS }, () => new THREE.Vector4()), U = { uCar: { value: new THREE.Matrix4() }, uHc: { value: V4() }, uHv: { value: V4() }, uHn: { value: new THREE.Vector2(0, ground) }, uScuff: { value: new THREE.Vector4() }, uWeb: { value: new THREE.Vector4() }, uMarks: { value: scratches() } }, own = new Set(), twin = new Map();
+  const V4 = () => Array.from({ length: SLOTS }, () => new THREE.Vector4()), U = { uCar: { value: new THREE.Matrix4() }, uHc: { value: V4() }, uHv: { value: V4() }, uHn: { value: new THREE.Vector2(0, ground) }, uScuff: { value: new THREE.Vector4() }, uWeb: { value: new THREE.Vector4() }, uMarks: { value: scratches() }, uWing: { value: new THREE.Vector4() }, uWingAt: { value: new THREE.Vector4() } }, own = new Set(), twin = new Map();
   let plate = null; body.traverse((o) => { if (o.isMesh && o.material.name === 'Plate') { if (!plate) { plate = o.material.clone(); plate.defines = { ...o.material.defines }; } o.material = plate; } }); // number plates are shared by all cars of a kind
   body.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (m.isMeshStandardMaterial) own.add(m); });
   // wheels keep their shape: where they share a material with the body they get one of their own
@@ -120,4 +123,42 @@ export function fitHarm(root, body, ground) {
 export function showHarm(mesh, car) {
   const h = mesh.userData.harm; if (!h) return; const H = car.harm || null, U = h.U; if (H) U.uCar.value.compose(mesh.position, mesh.quaternion, ONE).invert(); if (h.of === H) return; h.of = H; U.uHn.value.x = H ? 1 : 0; if (!H) return;
   for (let i = 0; i < SLOTS; i++) { const o = H.d[i]; if (o) { U.uHc.value[i].set(o[0], o[1], o[2], o[3]); U.uHv.value[i].set(o[4], o[5], o[6], o[7]); } else U.uHv.value[i].w = 0; } U.uScuff.value.fromArray(H.s); if (H.w) U.uWeb.value.fromArray(H.w); else U.uWeb.value.w = 0;
+}
+
+// ---------- rear wings that rise with speed ----------
+// at: the wing in the model's metres, lowest y and foremost z of its pieces; stem: corners below this y stay on the car (the feet of the struts); pivot: y and z it tilts about;
+// low, high: [up, forward, tilt in radians, rear edge up is positive] at rest and at speed, counted from how the car was modelled
+const WINGS = { lynx: { at: [0.90, -1.87], pivot: [0.94, -1.99], low: [0, 0, 0], high: [0.105, -0.03, 0.10], well: true }, // a flap in the boot lid
+  monarch: { at: [0.835, -1.70], stem: 1.0, min: 1.0, pivot: [1.1, -1.9], low: [-0.150, 0, -0.13], high: [0, 0, 0] } };
+export const UP_AT = 60 / 2.237, DOWN_AT = 45 / 2.237, RISE = 0.9; // m/s, and seconds from one end to the other
+// Once per loaded model: finds the pieces of the wing and marks their corners. Only what lies in the wing's corner of the car is looked at
+export function markWing(id, scene) {
+  const S = WINGS[id]; if (!S) return scene; const [Y, Z] = S.at;
+  scene.traverse((o) => { if (!o.isMesh) return; for (const g of new Set([o.geometry, ...(o.geometry.fine || []), ...(o.geometry.far || [])])) { if (!g || g.attributes.aWing) continue;
+    const P = g.attributes.position, n = P.count, W = new Uint8Array(n), I = g.index; g.setAttribute('aWing', new THREE.BufferAttribute(W, 1)); if (!I || /wheel/i.test(o.parent?.name + o.name)) continue;
+    const up = new Map(), key = new Map(), find = (i) => { while (up.get(i) !== i) { up.set(i, up.get(up.get(i))); i = up.get(i); } return i; }, bad = new Set(), inn = (i) => P.getY(i) > Y && P.getZ(i) < Z;
+    const add = (i) => { if (up.has(i)) return; up.set(i, i); const k = [P.getX(i), P.getY(i), P.getZ(i)].map((v) => Math.round(v * 2000)).join(); if (key.has(k)) up.set(find(i), find(key.get(k))); else key.set(k, i); }; // corners in one place are one corner
+    for (let t = 0; t < I.count; t += 3) { const v = [I.getX(t), I.getX(t + 1), I.getX(t + 2)], q = v.filter(inn); if (!q.length) continue; q.forEach(add); for (const i of q) up.set(find(i), find(q[0])); if (q.length < 3) bad.add(q[0]); }
+    const no = new Set([...bad].map(find)), top = new Map(); for (const i of up.keys()) { const r = find(i); top.set(r, Math.max(top.get(r) ?? -9, P.getY(i))); }
+    for (const i of up.keys()) { const r = find(i); if (!no.has(r) && top.get(r) > (S.min ?? 0) && P.getY(i) > (S.stem ?? 0)) W[i] = 1; }
+  } }); return scene;
+}
+// What a raised flap uncovers: the well it lay in, its own underside and two arms. Made once from the flap itself
+const WELLS = {};
+function well(id, body) {
+  if (WELLS[id]) return WELLS[id]; let g = null; body.traverse((o) => { if (!o.isMesh) return; const q = o.geometry.fine ? o.geometry.fine[1] : o.geometry; if (!g && q.attributes.aWing?.array.includes(1) && q.index && !/^(Cast|L2)$/.test(o.name)) g = q; }); if (!g) return null;
+  const P = g.attributes.position, W = g.attributes.aWing, I = g.index, pos = [], mark = [], idx = [], S = WINGS[id];
+  for (const [dy, dz, w] of [[-0.016, 0.004, 0], [-0.009, 0.003, 1]]) { const at = new Map(), corner = (i) => { if (!at.has(i)) { at.set(i, mark.length); pos.push(P.getX(i) * 0.985, P.getY(i) + dy, P.getZ(i) + dz); mark.push(w); } return at.get(i); }; for (let t = 0; t < I.count; t += 3) { const v = [I.getX(t), I.getX(t + 1), I.getX(t + 2)]; if (v.every((i) => W.getX(i))) idx.push(...v.map(corner)); } }
+  for (const x of [-0.31, 0.31]) { const b = mark.length, z = S.pivot[1]; for (const y of [S.pivot[0] - 0.03, S.pivot[0]]) for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(x + a * 0.022, y, z + 0.01 + c * 0.045); mark.push(y === S.pivot[0] ? 1 : 0); } for (let k = 0; k < 4; k++) { const n = (k + 1) % 4; idx.push(b + k, b + k + 4, b + n, b + n, b + k + 4, b + n + 4); } }
+  const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('aWing', new THREE.BufferAttribute(new Uint8Array(mark), 1)); q.setIndex(idx); q.computeVertexNormals(); return (WELLS[id] = q);
+}
+// before the damage is laid over the car. A bought wing stands on the flap, which then stays down
+export function fitWing(car, root, body, custom) {
+  const S = WINGS[car.id]; if (!S || S.well && custom.wing) return; root.userData.wing = { S, k: 0, up: false, t: null }; if (!S.well) return; const g = well(car.id, body); if (!g) return;
+  const m = new THREE.MeshStandardMaterial({ name: 'Well', color: '#0b0c0e', roughness: 0.8, metalness: 0.1, side: THREE.DoubleSide }); m.defines.LOCAL_PROBE = 1; const o = new THREE.Mesh(g, m); o.name = 'Well'; o.visible = false; root.userData.wing.well = o; body.add(o);
+}
+export function showWing(mesh, v) {
+  const w = mesh.userData.wing, h = mesh.userData.harm; if (!w || !h) return; const now = performance.now(), first = w.t === null, dt = first ? 0 : Math.min(0.1, Math.max(0, now - w.t) / 1000); w.t = now; v = Math.abs(v || 0); if (v > UP_AT) w.up = true; else if (v < DOWN_AT) w.up = false;
+  const to = w.up ? 1 : 0, was = w.k; w.k = first ? to : was < to ? Math.min(to, was + dt / RISE) : Math.max(to, was - dt / RISE); if (!first && w.k === was) return;
+  const { S } = w, e = soft(0, 1, w.k), [a, b, c] = S.low.map((q, i) => q + (S.high[i] - q) * e); h.U.uWing.value.set(a, b, c, 1); h.U.uWingAt.value.set(S.pivot[0], S.pivot[1], S.at[0] - 0.05, S.at[1] + 0.01); if (w.well) w.well.visible = w.k > 0;
 }

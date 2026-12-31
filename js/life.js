@@ -16,7 +16,7 @@ import { turfSpots, turfKnown, zones, outline, GANGS } from './turf.js';
 import { ZONES, lineOf } from './drift.js';
 import { seg } from './streets.js';
 
-import { recoil } from './crumple.js';
+import { recoil, showWing } from './crumple.js';
 const V3 = THREE.Vector3, PHONE = matchMedia('(pointer:coarse)').matches, B = 100, _a = new V3(), _b = new V3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _c = new THREE.Color(), UP = new V3(0, 1, 0), X1 = new V3(1, 0, 0), ONE = new V3(1, 1, 1), T = { n: new V3(), depth: 0, i: 0, j: 0 };
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), floor = (x, z) => Land.height(x, z) - (Land.at(x, z) ? 0 : 0.05);
 export const KIND = {
@@ -116,7 +116,7 @@ export class Life {
     const key = 'k' + k; let a = this.actors.find((q) => !q.used && q.id === key); if (!a) { const m = new THREE.InstancedMesh(standIn(k, 'full'), this.x.city.mats.prop, 1); dress(m, k, false); m.setColorAt(0, _c.set(color)); m.setMatrixAt(0, _m.identity()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.visible = false; this.x.scene.add(m); a = { id: key, mesh: m, up: 0, plain: true }; this.actors.push(a); } a.used = true; a.mesh.setColorAt(0, _c.set(color)); a.mesh.instanceColor.needsUpdate = true; return a;
   }
   free(b) { if (!b?.a) return; b.a.used = false; if (b.a.mesh) b.a.mesh.visible = false; }
-  show(b, eye, now, k) { const a = b.a, m = a?.mesh; if (!m) return; const d = Math.hypot(b.x - eye.x, b.z - eye.z); m.visible = d < (a.plain ? 420 : 380); if (!m.visible) return; m.position.set(b.x, b.g + (a.up || 0), b.z); m.quaternion.setFromAxisAngle(UP, b.h); if (b.pitch) m.quaternion.multiply(_q.setFromAxisAngle(X1, -b.pitch)); if (b.roll) m.quaternion.multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), b.roll)); if (a.plain) return; carLevel(m, Math.max(d, PHONE ? 9 : 0)); const W = m.userData.wheels; if (W && b.line) for (let i = 0; i < W.length; i++) if (W[i]) { W[i].spin.rotation.x = b.spin; if (i < 2) W[i].piv.rotation.y = clamp((b.turn || 0) * 3 - b.yaw * 0.8, -0.5, 0.5); } if (a.kit) flashKit(a.kit, now + k * 0.23, !b.off, clamp(0.35 + 0.035 * d, 0.55, 2.6)); }
+  show(b, eye, now, k) { const a = b.a, m = a?.mesh; if (!m) return; const d = Math.hypot(b.x - eye.x, b.z - eye.z); m.visible = d < (a.plain ? 420 : 380); if (!m.visible) return; m.position.set(b.x, b.g + (a.up || 0), b.z); m.quaternion.setFromAxisAngle(UP, b.h); if (b.pitch) m.quaternion.multiply(_q.setFromAxisAngle(X1, -b.pitch)); if (b.roll) m.quaternion.multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), b.roll)); if (a.plain) return; showWing(m, b.still ? 0 : b.v); carLevel(m, Math.max(d, PHONE ? 9 : 0)); const W = m.userData.wheels; if (W && b.line) for (let i = 0; i < W.length; i++) if (W[i]) { W[i].spin.rotation.x = b.spin; if (i < 2) W[i].piv.rotation.y = clamp((b.turn || 0) * 3 - b.yaw * 0.8, -0.5, 0.5); } if (a.kit) flashKit(a.kit, now + k * 0.23, !b.off, clamp(0.35 + 0.035 * d, 0.55, 2.6)); }
 
   // ---------- scenes that stand on a street ----------
   // which scene stands where at this time: the same for everybody

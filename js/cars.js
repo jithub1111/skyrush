@@ -3,7 +3,7 @@
 // a glass greenhouse with body-coloured roof and pillars, detailed wheels and lights.
 import * as THREE from 'three';
 import { model } from './unpack.js'; import { lamps } from './lamps.js'; import { BIKES } from './bikes.js'; import { bikeParts, syncBike } from './bike.js'; import { loadRider } from './rider.js';
-import { fitHarm, showHarm } from './crumple.js'; import { lampMat, coatMat, fitLamps, glassMat, coverMat, PANES, wheelPart, wheelMat, fitWheels, addPlates, shellPanes, TINT, setTint } from './finish.js';
+import { fitHarm, showHarm, markWing, fitWing, showWing } from './crumple.js'; import { lampMat, coatMat, fitLamps, glassMat, coverMat, PANES, wheelPart, wheelMat, fitWheels, addPlates, shellPanes, TINT, setTint } from './finish.js';
 import { fitKit } from './kits.js';
 import { dressBoss } from './boss.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -60,7 +60,7 @@ export const CARS = [
   { id: 'tormenta', name: 'Tormenta V12', blurb: 'Hybrid V12 with sharp edges everywhere. Four driven wheels and a wild launch.', ...base, rest: 0.28, sag: 0.42,
     paint: '#ff6a00', mass: 1550, dims: [2.03, 1.16, 4.95], track: 1.7, wheelbase: 2.78, wheelR: 0.335, power: 590, maxForce: 20000, grip: 1.43, downforce: 1.45, drag: 0.42, drive: 'awd',
     model: { url: './models/tormenta/model.json', wheelY: 0.335, midZ: 0, roof: 1.154, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Lamborghini Revuelto" by DRIVER-FIRE (Sketchfab), CC BY 4.0. Badges removed.' }, shape: stand('low', 4.95, 2.03, 1.16) },
-  { id: 'monarch', name: 'Monarch Super Sport', blurb: 'The record car: bare carbon above, colour below, roof ducts and a wing that stands up. Sixteen cylinders, brutally fast in a straight line.', ...base, rest: 0.28, sag: 0.42,
+  { id: 'monarch', name: 'Monarch Super Sport', blurb: 'The record car: bare carbon above, colour below, roof ducts and a wing that rises at speed. Sixteen cylinders, brutally fast in a straight line.', ...base, rest: 0.28, sag: 0.42,
     paint: '#ff6a00', mass: 1750, dims: [2.0, 1.2, 4.46], track: 1.66, wheelbase: 2.7, wheelR: 0.35, power: 690, maxForce: 22800, grip: 1.43, downforce: 1.35, drag: 0.46, drive: 'awd',
     model: { url: './models/monarch/model.json', wheelY: 0.35, midZ: 0, roof: 1.203, exact: true, wheels: ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'], hide: [], credit: '3D model: "Bugatti Veyron 16.4 Super Sport - Lowpoly" by andikapratamaw (Sketchfab), CC BY 4.0. Roof, wing, front and colours changed, badges removed.' }, shape: stand('low', 4.46, 2.0, 1.2) },
   { id: 'toro', name: 'Vendaval V12', blurb: 'Wide-body V12 with a huge rear wing. Loud, low and planted at any speed.', ...base, rest: 0.28, sag: 0.42,
@@ -137,7 +137,7 @@ export function loadCarModel(car, onProgress) {
   const m = MODELS[car.model.url] || (MODELS[car.model.url] = {}); m.used = ++clock;
   if (m.scene) return Promise.resolve(m.scene);
   // geometry travels packed inside the glTF JSON (see unpack.js), together with the pictures
-  if (!m.promise) m.promise = model(car.model.url).then((g) => { m.scene = levels(g.scene); trim(); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
+  if (!m.promise) m.promise = model(car.model.url).then((g) => { m.scene = markWing(car.id, levels(g.scene)); trim(); return m.scene; }).catch((e) => { m.error = e; m.promise = null; throw e; });
   return m.promise;
 }
 // A light copy of every car (tools/lite.mjs: same shape and colours, no pictures, about 100 KB) stands in until the full one is there. They are never let go.
@@ -145,7 +145,7 @@ const LITE = {}; const liteUrl = (car) => car.model.url.slice(0, car.model.url.l
 export const liteReady = (car) => !!LITE[car.id]?.scene;
 export function loadLite(car) {
   const m = LITE[car.id] ||= {}; if (m.scene || !car.model) return Promise.resolve(m.scene);
-  return m.promise ||= Promise.all([model(liteUrl(car)), car.bike && loadRider().catch(() => {})]).then(([g]) => (m.scene = shade(levels(g.scene)))).catch((e) => { m.promise = null; throw e; });
+  return m.promise ||= Promise.all([model(liteUrl(car)), car.bike && loadRider().catch(() => {})]).then(([g]) => (m.scene = markWing(car.id, shade(levels(g.scene))))).catch((e) => { m.promise = null; throw e; });
 }
 // A model file holds every piece at several levels of detail (tools/merge.mjs): 0 as modelled, 1 a few millimetres coarser, 2 and 3 for a
 // car well down the road, where all the small plain pieces of a part are one, with their colours in the corners. Hang them on the piece they stand for.
@@ -251,7 +251,7 @@ function buildModelCar(car, custom, lite) {
     f.pads.forEach((p) => { p.quaternion.premultiply(d); p.position.applyQuaternion(d); });
   }
   fitKit(car, root, body, custom, () => { const pm = new THREE.MeshPhysicalMaterial({ name: 'KitPaint' }); pm.defines = { STANDARD: '', PHYSICAL: '', LOCAL_PROBE: 1 }; finishMat(pm, custom, custom.color); return pm; });
-  fitHarm(root, body, car.look.g); underglow();
+  fitWing(car, root, body, custom); fitHarm(root, body, car.look.g); showWing(root, 0); underglow();
   root.userData.paint = [...mats.values()].find((m) => (m.name || '').startsWith('Paint'));
   if (custom.wrap) dressBoss(root, custom.wrap); // the livery of a boss, see boss.js
   return root;
@@ -549,7 +549,7 @@ function glowTex() {
 
 // sync mesh with physics state
 export function syncCarMesh(mesh, car) {
-  mesh.position.copy(car.pos); mesh.quaternion.copy(car.q); if (mesh.userData.bike) return syncBike(mesh, car); showHarm(mesh, car);
+  mesh.position.copy(car.pos); mesh.quaternion.copy(car.q); if (mesh.userData.bike) return syncBike(mesh, car); showHarm(mesh, car); showWing(mesh, car.vf ?? car.speed);
   const ws = mesh.userData.wheels;
   car.wheels.forEach((w, i) => {
     const m = ws[i]; if (!m) return; m.piv.position.y = w.local.y - w.len;
