@@ -17,8 +17,11 @@ export function outline(track) {
 export const shapeSvg = (o, a = '#ff6a1f', b = '#36e2ff') => `<svg class="shape" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="g${a.slice(1)}${b.slice(1)}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><path d="${o.d}" fill="none" stroke="rgba(0,0,0,.5)" stroke-width="7" stroke-linejoin="round"/><path d="${o.d}" fill="none" stroke="url(#g${a.slice(1)}${b.slice(1)})" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${o.start[0]}" cy="${o.start[1]}" r="4" fill="#fff"/></svg>`;
 function lazyShapes(root, find) { const els = [...root.querySelectorAll('[data-shape]')]; let i = 0; const go = () => { const e = els[i++]; if (!e || !e.isConnected) return; const t = find(e.dataset.shape); if (t) { const o = outline(t); e.innerHTML = shapeSvg(o, t.theme?.a, t.theme?.b); const l = e.parentElement.querySelector('.len'); if (l) l.textContent = `${(o.len / 1000).toFixed(1)} km`; } setTimeout(go, shapes[els[i]?.dataset.shape] ? 0 : 25); }; go(); }
 
-const PICS = 'harbor ring skyline loops tubes insane wall grandprix speedway crossover descent highway rooftops gravity airtime stratos redstone rattle raven gannet'.split(' ');
-export const pic = (t) => (!PICS.includes(t.id) ? '' : ` style="--pic:url(img/${t.id}.jpg)"`); // a picture taken on the track itself
+const PICS = 'harbor ring skyline loops tubes insane wall grandprix speedway crossover descent highway rooftops gravity airtime stratos'.split(' ');
+// the pictures of the newer tracks travel in one file (there is room for 512 files): each becomes a variable of the page, so cards already on screen get theirs too
+const MORE = 'redstone rattle raven gannet cloverleaf centrifuge bobsled helix limits'.split(' '); let more = null;
+const fetchMore = () => (more ||= fetch('./img/more.json').then((r) => r.json()).then((P) => { for (const k of MORE) if (P[k]) document.documentElement.style.setProperty(`--t-${k}`, `url(data:image/jpeg;base64,${P[k]})`); }).catch(() => (more = null)));
+export const pic = (t) => MORE.includes(t.id) ? (fetchMore(), ` style="--pic:var(--t-${t.id},none)"`) : (!PICS.includes(t.id) ? '' : ` style="--pic:url(img/${t.id}.jpg)"`); // a picture taken on the track itself
 export function badge(C) { return `<div class="wallet"><span class="lvl" title="Driver level"><b>${C.level}</b><i style="--p:${(C.progress * 100).toFixed(0)}%"></i></span><span class="cr">${C.d.credits.toLocaleString('en')}<small>cr</small></span><span class="st"><svg viewBox="0 0 24 24">${STAR}</svg>${C.stars}</span></div>`; }
 
 export function renderCareer(el, x, open) { // x: { career, esc, presets, pick(ev) }

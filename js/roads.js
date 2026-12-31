@@ -3,15 +3,15 @@ import { buildPath } from './track.js';
 import { plan, trace } from './route.js';
 const D2R = Math.PI / 180, turnTo = (a) => a - 360 * Math.round(a / 360);
 // the order in which the blue line takes you round: every track starts near the end of the one before it
-export const TOUR = ['skyline', 'rooftops', 'descent', 'highway', 'wall', 'gravity', 'tubes', 'insane', 'crossover', 'loops', 'ring', 'harbor', 'grandprix', 'airtime', 'speedway', 'stratos'];
+export const TOUR = ['skyline', 'rooftops', 'descent', 'highway', 'wall', 'gravity', 'tubes', 'insane', 'crossover', 'loops', 'ring', 'harbor', 'grandprix', 'airtime', 'speedway', 'stratos', 'cloverleaf', 'centrifuge', 'bobsled', 'helix', 'limits']; // new ones go at the end: friends' cars are sent with the number in this list
 // circuits open up after a lap: the last piece is left out and the road leads on to the streets
-const CUT = { harbor: -1, ring: -1, grandprix: -1, speedway: -1, crossover: -1 };
+const CUT = { harbor: -1, ring: -1, grandprix: -1, speedway: -1, crossover: -1, cloverleaf: -1, limits: -1 };
 const TAIL = { speedway: [{ type: 'ramp', len: 420, rise: -33.8, walls: true }], crossover: [{ type: 'turn', angle: 180, radius: 230, bank: 9, walls: true }] };
 // up to a start line high above the city: [heading at the street, pieces]
 const climb = (h, a = 34, runIn = 40) => { const s = Math.sin(a * D2R), ease = 60 * s * 0.52, L = Math.max(20, (h - 2 * ease) / s), n = Math.max(1, Math.round(L / 70)); return [{ type: 'straight', len: runIn, bank: 0 }, { type: 'incline', len: 60, angle: a, walls: true, boost: true }, ...Array.from({ length: n }, () => ({ type: 'straight', len: L / n, bank: 0, walls: true, boost: true })), { type: 'incline', len: 60, angle: 0, walls: true }, { type: 'straight', len: 30, bank: 0, walls: true }]; };
 const LEAD = {
   speedway: (h) => [0, [{ type: 'ramp', len: 230, rise: h - 0.06, walls: true }]],
-  descent: (h) => [90, climb(h)], rooftops: (h) => [0, climb(h, 30)],
+  descent: (h) => [90, climb(h)], bobsled: (h) => [90, climb(h)], rooftops: (h) => [0, climb(h, 30)],
   stratos: (h) => [180, [{ type: 'ramp', len: 430, rise: 74, walls: true, boost: true }, { type: 'spiral', angle: 180, radius: 25, rise: 6, bank: 12, walls: true }, ...climb(h - 80, 32, 20)]],
   airtime: () => [90, [{ type: 'straight', len: 34, bank: 0 }, { type: 'turn', angle: -90, radius: 24, bank: 0 }, { type: 'straight', len: 27.3, bank: 0 }]],
 };

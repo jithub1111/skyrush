@@ -134,6 +134,42 @@ export const PRESETS = [
       T(95, 160, 28, W), R(150, 55, WB), R(150, 55, WB), R(200, 70, WB), T(100, 170, 30, W), S(80, WB), // climb back up
       R(260, -50, WB), S(70, WB), S(60, WB), I(44, 24, W), GAP(520, -130, -20), S(160, W), I(130, 0, W), S(500, W)], // the big one, with a long strip to land on
   },
+  // -- five more --
+  {
+    id: 'cloverleaf', name: 'Cloverleaf', kind: 'Realistic', laps: 2, width: 16, theme: { a: '#00c853', b: '#ffd600' },
+    desc: 'A motorway junction turned into a race track: four giant loops, two tight and two wide, that cross over themselves on bridges.',
+    start: { pos: [-600, 0.25, -100], heading: 0 },
+    pieces: [S(190, W), SP(-270, 105, 11, 14, W), S(400, W), SP(-270, 150, -11, 11, W), S(400, W), SP(-270, 105, 11, 14, W), S(400, W), SP(-270, 150, -11, 11, W), S(210, W)],
+  },
+  {
+    id: 'limits', name: 'City Limits', kind: 'Realistic', laps: 1, width: 18, theme: { a: '#ff1744', b: '#40c4ff' },
+    desc: 'One enormous lap around the whole city, over ten kilometres long. Flat out down the shore, over the flyovers and through the fast esses.',
+    start: { pos: [-1380, 0.25, -800], heading: 0 },
+    pieces: [S(818, W), T(24, 320, 6, W), T(-24, 320, 6, W), S(300, WB), R(240, 16, W), R(240, -16, W), S(150, W), T(90, 200, 9, W),
+      S(300, W), T(-20, 300, 6, W), T(40, 300, 6, W), T(-20, 300, 6, W), S(260, WB), R(260, 18, W), S(300, W), R(260, -18, W), S(300, W), T(90, 190, 9, W),
+      S(329, W), T(45, 220, 8, W), S(200, W), T(-90, 170, 9, W), S(200, W), T(45, 220, 8, W), S(300, WB), R(260, 20, W), T(-25, 320, 5, W), T(25, 320, 5, W), R(260, -20, W), S(300, W), T(90, 180, 9, W),
+      S(300, W), T(-35, 240, 7, W), T(70, 240, 7, W), T(-35, 240, 7, W), S(300, WB), R(240, 14, W), R(240, -14, W), S(588.5, W), T(90, 200, 9, W), S(505, W)],
+  },
+  {
+    id: 'helix', name: 'Twin Helix', kind: 'Drift', laps: 1, width: 15, theme: { a: '#ff9100', b: '#d500f9' },
+    desc: 'Up one corkscrew and down the other, with hairpins and long sweepers on the deck between them. Two and a half turns of drifting each way.',
+    start: { pos: [-100, 0.25, 300], heading: 0 },
+    pieces: [S(130, W), T(40, 90, 8, W), T(-40, 90, 8, W), S(50, W), SP(900, 52, 46, 12, W), S(70, W), T(-165, 48, 14, W), S(90, W), T(165, 50, 14, W), S(60, W), T(-60, 80, 12, W), R(200, 8, W), S(80, W), T(150, 100, 14, W), S(70, W), T(-120, 60, 14, W), S(60, W),
+      SP(-900, 54, -46, 12, W), S(60, W), T(80, 60, 8, W), R(180, -7.7, W), T(-90, 58, 8, W), S(140, W)],
+  },
+  {
+    id: 'centrifuge', name: 'Centrifuge', kind: 'Stunt', laps: 1, width: 15, theme: { a: '#651fff', b: '#c6ff00' },
+    desc: 'The road stands on its side. Six wall rides up to 78 degrees, two loops and a jump: only speed keeps you up there.',
+    start: { pos: [300, 0.25, -700], heading: 0 },
+    pieces: [S(130, WB), R(260, 60, W), S(90, B), T(-130, 85, 66, W), S(70, B), T(170, 80, 72, W), S(80, B), L(23, 1), S(70, B), T(-190, 78, 78, W), S(80, B), R(200, 26, W), S(70, B), SP(450, 85, -50, 62, W), S(70, B), I(18, 12), GAP(50, -7), S(190, W),
+      S(80, B), T(-150, 80, 74, W), S(70, B), L(21, -1), S(70, B), T(100, 85, 66, W), S(50), R(320, -31.2, W), S(110, W)],
+  },
+  {
+    id: 'bobsled', name: 'Bobsled', kind: 'Stunt', laps: 1, width: 15, theme: { a: '#00e5ff', b: '#ffffff' },
+    desc: 'A glass bob run from the top of a tower: three kilometres downhill without a flat metre. Ride high through the bends and do not lift.',
+    start: { pos: [-700, 250, -900], heading: 90 },
+    pieces: [S(80, WB), S(60, W), I(60, -4.5, W), S(60, P), T(-70, 130, 0, P), T(120, 120, 0, P), S(80, PB), T(-150, 105, 0, P), S(60, P), T(140, 100, 0, P), S(80, PB), SP(-540, 95, -48, 0, P), I(50, -4.5, P), T(80, 120, 0, P), T(-80, 120, 0, P), S(80, PB), T(160, 110, 0, P), S(60, P), T(-90, 130, 0, P), I(50, 0, P), L(26, 1, P), S(60, P), S(60, W), R(300, -23.15, W), S(120, W)],
+  },
   RUN('redstone', 'Redstone Run', 'redstone', 420, 8420, '#ff6a2a', '#ffc53d', 'Eight kilometres through the red desert. Fast sweepers between sandstone walls, over two passes and down along the edge.'),
   RUN('rattle', 'Rattlesnake Drop', 'rattle', 2060, 6250, '#ffb12a', '#ff4b3e', 'From the top of the desert straight down: five hairpins stacked over each other, rock on one side and nothing on the other.'),
   RUN('raven', 'Raven Stairs', 'raven', 480, 6050, '#8fb8ff', '#ffffff', 'Up one staircase of hairpins to the summit and down another. Brake late and you will meet the ravens.'),
