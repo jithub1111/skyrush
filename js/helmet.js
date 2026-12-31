@@ -5,6 +5,7 @@ const V3 = THREE.Vector3, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), F = 
 const DIALS = {
   ronin: { at: [0.003, 0.9605, 0.5905], n: [0, 0.59, -0.81], w: 0.212, h: 0.074, up: 0.0085, face: 'sport' }, shiden: { at: [0.003, 0.9605, 0.5890], n: [0, 0.59, -0.81], w: 0.212, h: 0.074, up: 0.0085, face: 'sport', led: '#49b8ff' },
   nomad: { at: [0.001, 1.1245, 0.4495], n: [0, 0.50, -0.866], w: 0.156, h: 0.070, up: 0.0035, face: 'sport', led: '#ffb03a' }, dusty: { at: [0, 1.262, 0.262], n: [0, 0.76, -0.65], w: 0.104, h: 0.052, up: 0.0085, face: 'small', pitch: -0.05, on: 'fork', led: '#ffe14a' },
+  pocket: { at: [0, 0.492, 0.268], n: [0, 0.72, -0.69], w: 0.074, h: 0.037, up: 0.006, face: 'small', eye: [0.07, 0.02], pitch: -0.05, led: '#ff8a3a' },
   sentinel: { at: [0.003, 1.0045, 0.1975], n: [0, 0.90, -0.435], w: 0.090, h: 0.090, up: 0.003, face: 'round', eye: [0.06, -0.05], pitch: -0.13 },
 };
 // the glass of the mirrors, left and right: middle, which way it faces, outline in millimetres. The models have it cast in one piece with the housing, so a pane is laid on top

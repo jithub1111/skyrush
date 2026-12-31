@@ -1308,7 +1308,7 @@ function chaseCam0(dt) {
   const revT = off ? 0 : car.contacts > 0 && vf < -1.5 ? 1 : vf > -0.3 || car.contacts === 0 ? 0 : revCam;
   revCam += (revT - revCam) * (1 - Math.exp(-dt * 2.5));
   if (revCam > 0.001) { const th = Math.PI * (revCam * revCam * (3 - 2 * revCam)); _side.crossVectors(camUp, dir).normalize(); dir.multiplyScalar(Math.cos(th)).addScaledVector(_side, Math.sin(th)).normalize(); }
-  const tallScreen = camera.aspect < 0.8, [dist, hgt] = camMode === 2 ? [13, 4.5] : camMode === 5 ? (tallScreen ? [10.8, 3.5] : [9.2, 2.9]) : carSpec.bike ? (tallScreen ? [6.2, 2.1] : [3.9 + Math.min(0.7, car.speed * 0.01), 1.4]) : tallScreen ? [8.6, 2.5] : [5.5 + Math.min(0.7, car.speed * 0.01), 1.55];
+  const tallScreen = camera.aspect < 0.8, [dist, hgt] = camMode === 2 ? [13, 4.5] : camMode === 5 ? (tallScreen ? [10.8, 3.5] : [9.2, 2.9]) : carSpec.bike?.size && !tallScreen ? [3.3 + Math.min(0.7, car.speed * 0.01), 1.2] : carSpec.bike ? (tallScreen ? [6.2, 2.1] : [3.9 + Math.min(0.7, car.speed * 0.01), 1.4]) : tallScreen ? [8.6, 2.5] : [5.5 + Math.min(0.7, car.speed * 0.01), 1.55];
   // a tall car must not hide the road: the camera always stays clear above its roof, more so the taller and boxier it is
   const over = carSpec.bike ? 0 : (carSpec.model?.roof || carSpec.look?.roof || 1.2) - (carSpec.model?.wheelY || 0.34), tall = Math.max(0, over - 1.12), high = carSpec.bike ? hgt : Math.max(hgt, over + 0.55 + tall * 0.7);
   camera.near = 0.3;
@@ -1471,8 +1471,8 @@ function frame(now) {
     // frame the car in the part of the screen the garage panel does not cover
     const W = innerWidth, H = innerHeight, r = $(shop.on ? 'shop' : 'garage').querySelector('.side').getBoundingClientRect();
     const tall = H > W, B = garagePos.y, dx = tall ? 0 : W / 2 - (r.right + W) / 2, dy = tall ? H / 2 - r.top / 2 : 0;
-    const dist = (tall ? 8.6 + 5 * Math.max(0, 1 - r.top / H * 2) : 6.9) * (A.d + (tall ? 0.42 : 0.1) * Math.abs(Math.sin(A.a))) * (carSpec.bike ? 0.62 : 1) * (tall && shop.on ? 0.74 : 1);
-    camera.position.set(garagePos.x + Math.sin(A.a) * dist, B + A.h * (carSpec.bike ? 0.8 : 1), garagePos.z + Math.cos(A.a) * dist); camera.lookAt(garagePos.x, B + 0.55, garagePos.z);
+    const dist = (tall ? 8.6 + 5 * Math.max(0, 1 - r.top / H * 2) : 6.9) * (A.d + (tall ? 0.42 : 0.1) * Math.abs(Math.sin(A.a))) * (carSpec.bike ? carSpec.bike.size ? 0.46 : 0.62 : 1) * (tall && shop.on ? 0.74 : 1);
+    camera.position.set(garagePos.x + Math.sin(A.a) * dist, B + A.h * (carSpec.bike ? 0.8 : 1), garagePos.z + Math.cos(A.a) * dist); camera.lookAt(garagePos.x, B + (carSpec.bike?.size ? 0.36 : 0.55), garagePos.z);
     camera.fov = tall ? (shop.on ? 60 : 46) : 40; camera.setViewOffset(W, H, dx, dy, W, H); camera.updateProjectionMatrix(); } env.follow(garagePos);
     if (app.view) { const v = app.view; camera.clearViewOffset(); camera.position.set(v[0], v[1], v[2]).add(garagePos); camera.lookAt(_d.set(v[3], v[4], v[5]).add(garagePos)); camera.fov = v[6] || 60; camera.updateProjectionMatrix(); } showroom.update(dt, camera);
   } else if (mode === 'editor') {

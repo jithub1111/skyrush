@@ -40,9 +40,9 @@ export class Rider {
   pose(b, dt = 0.016) {
     const S = this.S, T = S.at, I = D.ix, d = this.d, p = this.p, P = this.P ||= {}; this.t += dt; const hang = b.hang || 0, up = Math.max(0, b.whl) * 0.55 + (b.brake ? 0.10 : 0); P.b = (P.b || 0) + (up - (P.b || 0)) * Math.min(1, dt * 6);
     const fwd = b.fwd || 0, bk = Math.max(0, -fwd), whl = Math.max(0, b.whl), nose = Math.max(0, -b.whl), fly = b.fly || 0, sq = b.sq || 0, pad = b.pad || 0; // weight back or forward, wheelie, stoppie, in the air, landing, walking backwards
-    let A = mix(S.sit, S.tuck, b.tuck) - P.b - bk * (0.16 + 0.30 * S.sit) + Math.max(0, fwd) * ((1 - b.tuck) * 0.3 + b.tuck * 0.2 * S.sit) - nose * 0.35 + (fly * 0.12 + sq * 0.22) * (1 - whl) + Math.sin(this.t * 1.7) * 0.008; const roll = -0.30 * hang; // forward, and into the bend
+    let A = mix(S.sit, S.tuck, b.tuck) - P.b - bk * (0.16 + 0.30 * S.sit) + Math.max(0, fwd) * ((1 - b.tuck) * 0.3 + b.tuck * 0.2 * S.sit) - nose * 0.35 + (fly * 0.12 + sq * 0.22) * (1 - whl) + Math.sin(this.t * 1.7) * 0.008; const roll = -0.30 * hang * (S.size ? 0.35 : 1), low1 = S.size ? Math.min(1, Math.abs(b.lean) / 0.8) : 0; // forward, and into the bend
     // hips: on the seat, moved to the inside of a bend, further back when tucked in
-    const hip = _g.set(T.seat[0] + 0.125 * hang, T.seat[1] + 0.085 - 0.02 * Math.abs(hang) + 0.14 * fly - 0.035 * sq + 0.03 * nose, T.seat[2] - 0.09 * b.tuck * S.tuck - 0.07 * bk - 0.12 * nose - 0.05 * fly + 0.01); p[I.root].copy(hip); p[I.Pelvis].copy(hip);
+    const hip = _g.set(T.seat[0] + 0.125 * hang * (S.size || 1), T.seat[1] + 0.085 - 0.02 * Math.abs(hang) + 0.14 * fly - 0.035 * sq + 0.03 * nose, T.seat[2] - 0.09 * b.tuck * S.tuck - 0.07 * bk - 0.12 * nose - 0.05 * fly + 0.01); p[I.root].copy(hip); p[I.Pelvis].copy(hip);
     const set = (n, a, r, y = 0) => d[I[n]].setFromAxisAngle(Z, r).multiply(_r.setFromAxisAngle(X, a)).multiply(_s.setFromAxisAngle(Y, y));
     const trunk = () => { set('root', A * 0.55, roll * 0.4, 0.12 * hang); d[I.Pelvis].copy(d[I.root]); this.fk(I.Spine); set('Spine', A * 0.78, roll * 0.6); this.fk(I.Spine1); set('Spine1', A * 0.98, roll * 0.85); this.fk(I.Spine2); set('Spine2', A * 1.12, roll); }; trunk();
     // the arms are only so long: a rider who leans back too far for them is held by the bars
@@ -53,13 +53,13 @@ export class Rider {
       // the hand closes round the grip: index finger inwards, wrist behind and a little above it
       const g = _a.set(T.grip[0] * sg, T.grip[1], T.grip[2]).sub(this.head).applyQuaternion(_q.setFromAxisAngle(this.axis, b.steer || 0)).add(this.head), along = _b.subVectors(g, p[U]).normalize(); along.y = along.y * 0.55 - 0.12; along.x *= 0.35; along.normalize();
       const kn = _c.set(-sg, 0.02, 0.16).applyQuaternion(_q), f0 = _d.copy(D.fist).sub(D.at[I.L_Hand]); f0.x *= sg; const k0 = _h.copy(D.knuck); k0.x *= sg; const fl = f0.length(); turn(d[H], _e.copy(f0).normalize().clone(), k0, along.clone(), kn); const wrist = g.sub(f0.applyQuaternion(d[H])), h1 = kn.clone();
-      this.limb(U, F, H, wrist, _c.set(sg * 0.80, -0.62 - 0.15 * b.tuck, -0.30), _d.set(0, 0, -1), h1, 0.55); p[H].copy(wrist);
+      this.limb(U, F, H, wrist, _c.set(sg * 0.80, -0.62 - 0.15 * b.tuck + 0.75 * low1 * (sg * b.lean > 0 ? 1 : 0), -0.30), _d.set(0, 0, -1), h1, 0.55); p[H].copy(wrist);
     }
     for (const s of ['L_', 'R_']) {
       const sg = s === 'L_' ? 1 : -1, H = I[s + 'Thigh'], K = I[s + 'Calf'], F = I[s + 'Foot'], O = I[s + 'Toe0']; this.fk0(H, I.root); const inn = Math.max(0, sg * hang), out = S.leg ? Math.max(0, Math.min(1, (sg * b.lean - 0.3) * 4)) * (1 - fly) * (b.slow || 0) : 0, down = Math.max(s === 'L_' ? b.foot || 0 : 0, pad, out), low = T.peg[2] > 0; // feet forward on a cruiser
-      const ank = _a.set(sg * T.peg[0] * 1.0 + sg * 0.012, T.peg[1] + (low ? 0.125 : 0.085), T.peg[2] - (low ? 0.05 : 0.115)); if (down > 0.001) ank.lerp(_b.set(sg * (0.33 + 0.12 * out), 0.115 + 0.12 * out + pad * 0.05 * Math.max(0, Math.cos(this.t * 5 + sg * 1.57)), T.peg[2] + (low ? -0.12 : 0.10) + 0.38 * out + pad * 0.13 * Math.sin(this.t * 5 + sg * 1.57)), down); // on the ground, walking the bike back, or out in front in a slow bend
+      const ank = _a.set(sg * T.peg[0] * 1.0 + sg * 0.012, T.peg[1] + (low ? 0.125 : 0.085), T.peg[2] - (low ? 0.05 : 0.115)); const near = low1 * (sg * b.lean > 0 ? 1 - down : 0); ank.x -= sg * 0.055 * near; ank.y += 0.10 * near; /* so close to the road the inside foot comes up */ if (down > 0.001) ank.lerp(_b.set(sg * (0.33 + 0.12 * out), 0.115 + 0.12 * out + pad * 0.05 * Math.max(0, Math.cos(this.t * 5 + sg * 1.57)), T.peg[2] + (low ? -0.12 : 0.10) + 0.38 * out + pad * 0.13 * Math.sin(this.t * 5 + sg * 1.57)), down); // on the ground, walking the bike back, or out in front in a slow bend
       set(s + 'Foot', mix(low ? -0.12 : 0.36, 0.04, down), 0, sg * mix(0.10 + inn * 0.25, 0.2, down)); d[O].copy(d[F]);
-      this.limb(H, K, F, ank, _c.set(sg * mix(0.24 + 0.75 * inn, 0.5, down), 0.55, 1), Z, null, 0); p[F].copy(ank); this.fk(O);
+      this.limb(H, K, F, ank, _c.set(sg * mix(0.24 + 0.75 * inn * (S.size ? 0 : 1) + (S.knee || 0) * (1 - 0.75 * near), 0.5 + (S.knee || 0) * 0.5, down), 0.55 + 0.9 * near, 1), Z, null, 0); p[F].copy(ank); this.fk(O);
     }
     const B = this.bones; for (let i = 0; i < B.length; i++) { B[i].position.copy(p[i]); B[i].quaternion.copy(d[i]).multiply(D.rq[i]); }
   }

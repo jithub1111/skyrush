@@ -42,6 +42,7 @@ export const VOICES = {
   shiden: { name: 'Inline four', idle: 1250, max: 13600, beat: 'LLLL', pipe: 'open', two: [0, 0], uneven: 0.32, pulse: 1.2, air: 0.28, low: 150, high: 9800, eq: [[520, 6, 1.5], [1400, 4, 2]], dirt: 2.0, lope: 0.08, horn: [900, 0.5], pops: 1.1, level: 1.02 },
   nomad: { name: 'Big twin', idle: 1150, max: 8900, beat: 'LL', at: [0, 0.375], pipe: 'street', two: [0, 0], uneven: 0.15, pulse: 2.4, air: 0.20, low: 80, high: 5200, eq: [[180, 5, 1.3], [620, 4, 1.6]], dirt: 2.0, lope: 0.14, pops: 0.8, level: 1.04 },
   dusty: { name: 'One big cylinder', idle: 1700, max: 11400, beat: 'L', pipe: 'open', two: [0, 0], uneven: 0, pulse: 2.2, air: 0.34, low: 110, high: 8200, eq: [[340, 6, 1.4], [1100, 5, 1.8]], dirt: 2.8, lope: 0.22, pops: 1.6, level: 1.06 },
+  pocket: { name: 'Tiny two-stroke', idle: 2300, max: 13800, beat: 'LL', at: [0, 0.5], pipe: 'sharp', two: [0, 0], uneven: 0.12, pulse: 1.0, air: 0.30, low: 260, high: 9000, eq: [[720, 7, 1.5], [1900, 5, 1.8]], dirt: 2.4, lope: 0.26, horn: [1000, 0.4], pops: 0.5, level: 0.92 }, // fires on every turn: it buzzes like an angry chainsaw
   sentinel: { name: 'V-twin', idle: 820, max: 5700, beat: 'LR', at: [0, 0.4375], pipe: 'deep', two: [2.0, 0.85], uneven: 0.25, pulse: 4.6, air: 0.12, low: 36, high: 5400, eq: [[85, 6, 1.1], [260, 3, 1.4], [800, 9, 1.3]], dirt: 2.6, lope: 0.20, pops: 1, level: 1.12 },
 };
 
